@@ -63,9 +63,20 @@ jobs:
           cd "$PROJECT_ROOT"
           gradle assembleDebug --stacktrace
 
+      - name: Collect APK
+        run: |
+          APK=$(find "$PROJECT_ROOT" -type f -path '*/build/outputs/apk/debug/*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "APK not found. Build output files:"
+            find "$PROJECT_ROOT" -type f | grep -E '\.(apk|aab) || true
+            exit 1
+          fi
+          cp "$APK" "$GITHUB_WORKSPACE/VOX.apk"
+          ls -lh "$GITHUB_WORKSPACE/VOX.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: VOX-APK
-          path: '**/build/outputs/apk/debug/*.apk'
+          path: VOX.apk
           if-no-files-found: error
