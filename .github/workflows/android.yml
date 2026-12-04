@@ -64,14 +64,19 @@ jobs:
           gradle assembleDebug --stacktrace
 
       - name: Collect APK
+        shell: bash
         run: |
-          APK=$(find "$PROJECT_ROOT" -type f -path '*/build/outputs/apk/debug/*.apk' | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "APK not found. Build output files:"
-            find "$PROJECT_ROOT" -type f | grep -E '\.(apk|aab) || true
+          set -euo pipefail
+          echo "Searching generated APK files..."
+          find /tmp/vox -type f -name '*.apk' -print
+          APK="$(find /tmp/vox -type f -name '*.apk' -print -quit)"
+          if [[ -z "$APK" ]]; then
+            echo "No APK was generated. Listing build directories:"
+            find /tmp/vox -type d -name build -print
             exit 1
           fi
           cp "$APK" "$GITHUB_WORKSPACE/VOX.apk"
+          test -s "$GITHUB_WORKSPACE/VOX.apk"
           ls -lh "$GITHUB_WORKSPACE/VOX.apk"
 
       - name: Upload APK
