@@ -33,29 +33,35 @@ jobs:
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
 
-      - name: Align Java and Kotlin targets
+      - name: Configure Android JVM targets
         run: |
-          cat > /tmp/vox-jvm17.init.gradle <<'EOF'
-          allprojects {
-            afterEvaluate {
-              tasks.configureEach { task ->
-                if (task.name.startsWith('compile') && task.name.endsWith('JavaWithJavac')) {
-                  task.options.release = 17
-                  task.sourceCompatibility = '17'
-                  task.targetCompatibility = '17'
-                }
-                if (task.name.startsWith('compile') && task.name.endsWith('Kotlin')) {
-                  task.kotlinOptions.jvmTarget = '17'
-                }
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("/tmp/vox")
+          candidates = list(root.glob("**/app/build.gradle.kts")) + list(root.glob("**/app/build.gradle"))
+          if not candidates:
+              raise SystemExit("Cannot find app/build.gradle(.kts) in VOX project")
+          p = candidates[0]
+          p.write_text(p.read_text(encoding="utf-8") + """
+
+          // CI compatibility: compile Java and Kotlin to the same JVM target.
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
               }
-            }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
           }
-          EOF
+          """, encoding="utf-8")
+          print(f"Configured JVM 17 in {p}")
+          PY
 
       - name: Build APK
         run: |
           cd "$PROJECT_ROOT"
-          gradle -I /tmp/vox-jvm17.init.gradle assembleDebug
+          gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
