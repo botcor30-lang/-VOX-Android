@@ -1,4 +1,3 @@
-
 name: Build VOX APK
 
 on:
@@ -31,14 +30,32 @@ jobs:
         run: |
           mkdir -p /tmp/vox
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
-          find /tmp/vox -name settings.gradle.kts -o -name settings.gradle
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+
+      - name: Align Java and Kotlin targets
+        run: |
+          cat > /tmp/vox-jvm17.init.gradle <<'EOF'
+          allprojects {
+            afterEvaluate {
+              tasks.configureEach { task ->
+                if (task.name.startsWith('compile') && task.name.endsWith('JavaWithJavac')) {
+                  task.options.release = 17
+                  task.sourceCompatibility = '17'
+                  task.targetCompatibility = '17'
+                }
+                if (task.name.startsWith('compile') && task.name.endsWith('Kotlin')) {
+                  task.kotlinOptions.jvmTarget = '17'
+                }
+              }
+            }
+          }
+          EOF
 
       - name: Build APK
         run: |
           cd "$PROJECT_ROOT"
-          gradle assembleDebug
+          gradle -I /tmp/vox-jvm17.init.gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -46,4 +63,3 @@ jobs:
           name: VOX-APK
           path: '**/build/outputs/apk/debug/*.apk'
           if-no-files-found: error
-          
