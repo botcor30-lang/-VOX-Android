@@ -235,6 +235,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         homePromptView = prompt
         body.addView(prompt, fullLp(top = 8, bottom = 8))
+        val recent = currentChat().optJSONArray("messages") ?: JSONArray()
+        val from = (recent.length() - 4).coerceAtLeast(0)
+        for (i in from until recent.length()) {
+            val msg = recent.optJSONObject(i) ?: continue
+            val userMessage = msg.optString("role") == "user"
+            body.addView(card().apply {
+                addView(label(if (userMessage) "ТЫ" else "VOX", 9f, accent, true))
+                addView(label(msg.optString("text"), 13f, white).apply { setPadding(0, dp(5), 0, 0) })
+            }, fullLp(bottom = 7))
+        }
         animateScreen()
     }
 
@@ -703,9 +713,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun conversationReply(raw: String): String {
         val q = raw.lowercase(Locale("ru")).trim().replace(Regex("[?!.,]+$"), "")
         val previous = currentChat().optJSONArray("messages")
-        val lastUser = if (previous != null && previous.length() >= 2) previous.optJSONObject(previous.length() - 2)?.optString("text", "").orEmpty() else ""
+        val lastUser = if (previous != null && previous.length() >= 3) previous.optJSONObject(previous.length() - 3)?.optString("text", "").orEmpty() else ""
         return when {
-            q.matches(Regex("^(привет|здравствуй|здравствуйте|хай|салют|доброе утро|добрый день|добрый вечер)(\s.*)?$")) ->
+            q.matches(Regex("^(привет|здравствуй|здравствуйте|хай|салют|доброе утро|добрый день|добрый вечер)(\\s.*)?$")) ->
                 "Привет. Я на связи. Можем обсудить идею, разобрать задачу или просто поболтать."
             q.contains("как дела") || q.contains("как ты") ->
                 "Работаю стабильно. А у тебя что происходит? Расскажи, чем сейчас занят."
