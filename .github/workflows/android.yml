@@ -11,22 +11,15 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-
       - name: Extract VOX project
         run: |
           mkdir -p /tmp/vox
@@ -35,55 +28,222 @@ jobs:
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+      - name: Add VOX island, expanded commands and app icon
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
 
+          root = Path("/tmp/vox")
+          main = next(root.glob("**/app/src/main/java/com/botcore/vox/MainActivity.kt"))
+          s = main.read_text(encoding="utf-8")
+
+          def once(old, new, label):
+              global s
+              if old not in s:
+                  raise SystemExit("Patch anchor not found: " + label)
+              s = s.replace(old, new, 1)
+
+          once("        buildUi()\n    }", """        buildUi()
+                  if (intent.getBooleanExtra("vox_listen_now", false)) {
+                      window.decorView.postDelayed({ showConversation(); startListening() }, 350)
+                      intent.removeExtra("vox_listen_now")
+                  }
+              }
+
+              override fun onNewIntent(intent: Intent?) {
+                  super.onNewIntent(intent)
+                  if (intent == null) return
+                  setIntent(intent)
+                  if (intent.getBooleanExtra("vox_listen_now", false)) {
+                      showConversation()
+                      window.decorView.postDelayed({ startListening() }, 250)
+                      intent.removeExtra("vox_listen_now")
+                  }
+              }""", "launch-from-island")
+
+          once('''        body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
+                      setPadding(0, dp(16), 0, dp(8))
+                  })''', '''        val autoPrepare = Switch(this).apply {
+                      text = "Готовить сообщения без диалога VOX"
+                      textSize = 13f
+                      setTextColor(white)
+                      isChecked = prefs.getBoolean("auto_prepare_message", true)
+                      setOnCheckedChangeListener { _, checked ->
+                          prefs.edit().putBoolean("auto_prepare_message", checked).apply()
+                      }
+                  }
+                  body.addView(card().apply {
+                      addView(autoPrepare)
+                      addView(label("При включении VOX сразу передаст текст в Telegram. Последнее нажатие «Отправить» всё равно остаётся за тобой.", 11f, muted).apply {
+                          setPadding(0, dp(5), 0, 0)
+                      })
+                  }, fullLp(top = 12, bottom = 8))
+                  body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
+                      setPadding(0, dp(16), 0, dp(8))
+                  })''', "auto-message-setting")
+
+          once('''        AlertDialog.Builder(this)
+                      .setTitle("Подтверди сообщение")''', '''        if (prefs.getBoolean("auto_prepare_message", true)) {
+                      launchTelegramShare(message, recipient, toFavorites, raw)
+                      return
+                  }
+
+                  AlertDialog.Builder(this)
+                      .setTitle("Подтверди сообщение")''', "auto-message-route")
+
+          once('''    private fun searchYandex(raw: String) {''', '''    private fun launchTelegramShare(message: String, recipient: String, toFavorites: Boolean, raw: String) {
+                  try {
+                      val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                          type = "text/plain"
+                          putExtra(Intent.EXTRA_TEXT, message)
+                          setPackage("org.telegram.messenger")
+                      }
+                      if (sendIntent.resolveActivity(packageManager) != null) {
+                          startActivity(sendIntent)
+                          setStatus(if (toFavorites) "Текст передан в Telegram. Выбери «Избранное» и отправь" else "Текст передан в Telegram. Выбери чат $recipient и отправь")
+                          addHistory(raw, "Текст подготовлен: $recipient")
+                      } else {
+                          setStatus("Не найдено приложение Telegram")
+                          speak("Не найдено приложение Telegram")
+                      }
+                  } catch (_: Exception) {
+                      setStatus("Не удалось открыть отправку в Telegram")
+                  }
+              }
+
+              private fun searchYandex(raw: String) {''', "telegram-share-helper")
+
+          once('''            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
+                          searchYandex(raw)''', '''            command.contains("позвони") || command.contains("набери номер") -> {
+                          val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
+                          if (number != null) {
+                              try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))) ; setStatus("Открываю набор номера") }
+                              catch (_: Exception) { setStatus("Не удалось открыть телефон") }
+                          } else { setStatus("Не расслышал номер"); speak("Назови номер телефона") }
+                      }
+                      command.contains("поставь таймер") || command.contains("таймер на") -> {
+                          val mins = Regex("(\\d+)\\s*(?:минут|мин)").find(command)?.groupValues?.get(1)?.toIntOrNull()
+                          val secs = Regex("(\\d+)\\s*(?:секунд|сек)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                          if (mins != null || secs > 0) {
+                              try {
+                                  startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, ((mins ?: 0) * 60 + secs)).putExtra(AlarmClock.EXTRA_MESSAGE, "VOX"))
+                                  setStatus("Передал таймер часам")
+                              } catch (_: Exception) { setStatus("Не удалось открыть таймер") }
+                          } else { setStatus("Скажи длительность таймера"); speak("На сколько минут поставить таймер?") }
+                      }
+                      command.contains("какое время") || command.contains("сколько времени") -> speak("Сейчас " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+                      command.contains("какая дата") || command.contains("какое сегодня число") -> speak(SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(Date()))
+                      command.contains("открой камеру") || command.contains("запусти камеру") -> {
+                          try { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)); setStatus("Открываю камеру") }
+                          catch (_: Exception) { launchByName("камера") }
+                      }
+                      command.contains("карты") || command.contains("маршрут") || command.contains("открой навигатор") -> {
+                          val q = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\s*(карты|навигатор|маршрут|маршрут до)"), "").trim()
+                          try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q.ifBlank { "рядом" })))); setStatus("Открываю карты") }
+                          catch (_: Exception) { searchYandex(raw) }
+                      }
+                      command.contains("открой календарь") || command.contains("запусти календарь") -> {
+                          try { startActivity(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CALENDAR")); setStatus("Открываю календарь") }
+                          catch (_: Exception) { setStatus("Календарь не найден") }
+                      }
+                      command.contains("открой контакты") || command.contains("запусти контакты") -> {
+                          try { startActivity(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)); setStatus("Открываю контакты") }
+                          catch (_: Exception) { setStatus("Контакты недоступны") }
+                      }
+                      command.contains("открой файлы") || command.contains("файловый менеджер") || command.contains("открой загрузки") -> {
+                          try { startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)); setStatus("Открываю файлы") }
+                          catch (_: Exception) { setStatus("Файловый менеджер недоступен") }
+                      }
+                      command.contains("открой bluetooth") || command.contains("открой блютуз") -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Открываю Bluetooth")
+                      command.contains("открой геолокацию") || command.contains("настройки местоположения") -> openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Открываю геолокацию")
+                      command.contains("открой батарею") || command.contains("состояние батареи") -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS, "Открываю настройки батареи")
+                      command.contains("открой экран") || command.contains("яркость") -> openSettings(Settings.ACTION_DISPLAY_SETTINGS, "Открываю настройки экрана")
+                      command.contains("открой звук") || command.contains("громкость") || command.contains("режим без звука") -> openSettings(Settings.ACTION_SOUND_SETTINGS, "Открываю настройки звука")
+                      command.contains("открой почту") || command.contains("написать письмо") -> {
+                          try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))); setStatus("Открываю почту") }
+                          catch (_: Exception) { setStatus("Почтовое приложение не найдено") }
+                      }
+                      command.contains("открой галерею") || command.contains("мои фотографии") || command.contains("открой фото") -> {
+                          try { startActivity(Intent(Intent.ACTION_VIEW).setType("image/*")); setStatus("Открываю фотографии") }
+                          catch (_: Exception) { launchByName("фото") }
+                      }
+                      command.contains("открой заметки") || command.contains("запусти заметки") -> launchByName("замет")
+                      command.contains("открой музыку") || command.contains("включи музыку") -> launchByName("музык")
+                      command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
+                          searchYandex(raw)''', "expanded-command-router")
+
+          main.write_text(s, encoding="utf-8")
+
+          # Add adaptive app icon and make the overlay service explicit in the manifest.
+          manifest = next(root.glob("**/app/src/main/AndroidManifest.xml"))
+          android = "{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          mroot = tree.getroot()
+          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO"]:
+              if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
+                  ET.SubElement(mroot, "uses-permission", {android+"name": p})
+          app = mroot.find("application")
+          if app is None: raise SystemExit("Manifest has no application element")
+          app.set(android+"icon", "@mipmap/ic_launcher")
+          app.set(android+"roundIcon", "@mipmap/ic_launcher")
+          if not any(x.get(android+"name") == ".FloatingService" for x in app.findall("service")):
+              ET.SubElement(app, "service", {android+"name": ".FloatingService", android+"exported": "false"})
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+          res = manifest.parent / "res"
+          (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
+          (res / "drawable").mkdir(parents=True, exist_ok=True)
+          (res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text("""<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+            <background android:drawable="@color/vox_icon_bg"/>
+            <foreground android:drawable="@drawable/vox_icon_fg"/>
+          </adaptive-icon>""", encoding="utf-8")
+          (res / "values").mkdir(parents=True, exist_ok=True)
+          colors = res / "values" / "vox_icon_colors.xml"
+          colors.write_text("""<resources><color name="vox_icon_bg">#0A0B0C</color></resources>""", encoding="utf-8")
+          (res / "drawable" / "vox_icon_fg.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:fillColor="#182324" android:pathData="M54,8 A46,46 0,1 0,54 100 A46,46 0,1 0,54 8"/>
+            <path android:fillColor="#00000000" android:strokeColor="#A9D2D0" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M28,33 L52,78 L80,29"/>
+            <path android:fillColor="#D9F0EE" android:pathData="M78,75 A5,5 0,1 0,78 85 A5,5 0,1 0,78 75"/>
+          </vector>""", encoding="utf-8")
+          print("VOX island, message preference, expanded commands and adaptive icon configured")
+          PY
       - name: Configure Android JVM targets
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          root = Path("/tmp/vox")
-          candidates = list(root.glob("**/app/build.gradle.kts")) + list(root.glob("**/app/build.gradle"))
+          candidates = list(Path("/tmp/vox").glob("**/app/build.gradle.kts")) + list(Path("/tmp/vox").glob("**/app/build.gradle"))
           if not candidates:
-              raise SystemExit("Cannot find app/build.gradle(.kts) in VOX project")
+              raise SystemExit("Cannot find app/build.gradle(.kts)")
           p = candidates[0]
           p.write_text(p.read_text(encoding="utf-8") + """
-
-          // CI compatibility: compile Java and Kotlin to the same JVM target.
           android {
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
               }
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
+              kotlinOptions { jvmTarget = "17" }
           }
           """, encoding="utf-8")
-          print(f"Configured JVM 17 in {p}")
           PY
-
       - name: Build APK
         run: |
           cd "$PROJECT_ROOT"
           gradle assembleDebug --stacktrace
-
       - name: Collect APK
         shell: bash
         run: |
           set -euo pipefail
-          echo "Searching generated APK files..."
-          find /tmp/vox -type f -name '*.apk' -print
           APK="$(find /tmp/vox -type f -name '*.apk' -print -quit)"
           if [[ -z "$APK" ]]; then
-            echo "No APK was generated. Listing build directories:"
             find /tmp/vox -type d -name build -print
             exit 1
           fi
           cp "$APK" "$GITHUB_WORKSPACE/VOX.apk"
           test -s "$GITHUB_WORKSPACE/VOX.apk"
           ls -lh "$GITHUB_WORKSPACE/VOX.apk"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: VOX-APK
           path: VOX.apk
