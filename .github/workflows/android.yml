@@ -288,11 +288,11 @@ jobs:
           ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
           tree = ET.parse(manifest)
           manifest_root = tree.getroot()
-          permission = "android.permission.INTERNET"
-          if not any(node.get(android + "name") == permission for node in manifest_root.findall("uses-permission")):
-              ET.SubElement(manifest_root, "uses-permission", {android + "name": permission})
+          for permission in ["android.permission.INTERNET", "android.permission.REQUEST_INSTALL_PACKAGES"]:
+              if not any(node.get(android + "name") == permission for node in manifest_root.findall("uses-permission")):
+                  ET.SubElement(manifest_root, "uses-permission", {android + "name": permission})
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
-          print("Local llama.cpp runtime and model-download permission configured")
+          print("Local llama.cpp runtime, model download and offline APK installer permissions configured")
           PY
       - name: Configure permanent VOX identity and signing
         env:
