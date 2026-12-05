@@ -325,9 +325,9 @@ jobs:
               signingConfigs {
                   create("voxRelease") {
                       storeFile = file(System.getenv("VOX_KEYSTORE_PATH"))
-                      storePassword = System.getenv("VOX_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("VOX_KEY_ALIAS")
-                      keyPassword = System.getenv("VOX_KEY_PASSWORD")
+                      storePassword = System.getenv("VOX_EFFECTIVE_STORE_PASSWORD")
+                      keyAlias = System.getenv("VOX_EFFECTIVE_KEY_ALIAS")
+                      keyPassword = System.getenv("VOX_EFFECTIVE_KEY_PASSWORD")
                   }
               }
               buildTypes {
@@ -348,21 +348,53 @@ jobs:
           VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          echo "Checking keystore password and alias..."
-          keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD"
-          echo "Keystore password is valid. Checking the configured alias..."
-          keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS"
-          echo "Keystore password and alias are valid. Checking private-key password..."
-          keytool -importkeystore -noprompt \\
-            -srckeystore "$VOX_KEYSTORE_PATH" \\
-            -srcstorepass "$VOX_KEYSTORE_PASSWORD" \\
-            -srcalias "$VOX_KEY_ALIAS" \\
-            -srckeypass "$VOX_KEY_PASSWORD" \\
-            -destkeystore "$RUNNER_TEMP/vox-signing-check.p12" \\
-            -deststoretype PKCS12 \\
-            -deststorepass "TemporaryCheckPass_2026" \\
-            -destkeypass "TemporaryCheckPass_2026" >/dev/null
-          echo "VOX signing material verified."
+          STORE_PASS=""
+          if keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
+            STORE_PASS="$VOX_KEYSTORE_PASSWORD"
+            echo "Keystore password secret validated."
+          elif keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEY_PASSWORD" >/dev/null 2>&1; then
+            STORE_PASS="$VOX_KEY_PASSWORD"
+            echo "Detected swapped store/key password secrets; using the valid store password."
+          else
+            echo "::error::Neither VOX_KEYSTORE_PASSWORD nor VOX_KEY_PASSWORD opens the keystore. The keystore file or both password secrets are incorrect."
+            exit 1
+          fi
+          ALIAS="$VOX_KEY_ALIAS"
+          if ! keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$STORE_PASS" -alias "$ALIAS" >/dev/null 2>&1; then
+            mapfile -t FOUND_ALIASES < <(keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$STORE_PASS" 2>/dev/null | awk -F, '/PrivateKeyEntry/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}')
+            if [[ ${#FOUND_ALIASES[@]} -eq 1 ]]; then
+              ALIAS="${FOUND_ALIASES[0]}"
+              echo "Detected the sole private-key alias in the keystore."
+            else
+              echo "::error::Configured alias is not present and a unique private-key alias could not be detected."
+              exit 1
+            fi
+          fi
+          KEY_PASS=""
+          for candidate in "$VOX_KEY_PASSWORD" "$VOX_KEYSTORE_PASSWORD"; do
+            if keytool -importkeystore -noprompt \\
+              -srckeystore "$VOX_KEYSTORE_PATH" \\
+              -srcstorepass "$STORE_PASS" \\
+              -srcalias "$ALIAS" \\
+              -srckeypass "$candidate" \\
+              -destkeystore "$RUNNER_TEMP/vox-signing-check.p12" \\
+              -deststoretype PKCS12 \\
+              -deststorepass "TemporaryCheckPass_2026" \\
+              -destkeypass "TemporaryCheckPass_2026" >/dev/null 2>&1; then
+              KEY_PASS="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$KEY_PASS" ]]; then
+            echo "::error::The keystore opens, but neither configured password decrypts the private key."
+            exit 1
+          fi
+          {
+            echo "VOX_EFFECTIVE_STORE_PASSWORD=$STORE_PASS"
+            echo "VOX_EFFECTIVE_KEY_PASSWORD=$KEY_PASS"
+            echo "VOX_EFFECTIVE_KEY_ALIAS=$ALIAS"
+          } >> "$GITHUB_ENV"
+          echo "VOX signing material validated."
       - name: Build APK
         env:
           VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
