@@ -301,12 +301,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             body.addView(progressBlock, fullLp(bottom = 10))
         }
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
-        val from = (recent.length() - 4).coerceAtLeast(0)
-        for (i in from until recent.length()) {
-            val msg = recent.optJSONObject(i) ?: continue
-            val userMessage = msg.optString("role") == "user"
-            body.addView(chatMessageCard(if (userMessage) "ТЫ" else "VOX", msg.optString("text")), fullLp(bottom = 7))
-        }
+        body.addView(chatHistoryScroll(recent))
         animateScreen()
     }
 
@@ -513,6 +508,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setPadding(dp(8), dp(5), dp(2), dp(2))
                 setOnClickListener { copyChatText(message) }
             })
+        }
+    }
+
+    private fun chatHistoryScroll(messages: JSONArray): ScrollView {
+        val historyContent = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        for (i in 0 until messages.length()) {
+            val message = messages.optJSONObject(i) ?: continue
+            val isUser = message.optString("role") == "user"
+            historyContent.addView(
+                chatMessageCard(if (isUser) "ТЫ" else "VOX", message.optString("text")),
+                fullLp(bottom = 7)
+            )
+        }
+
+        return ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isVerticalScrollBarEnabled = false
+            visibility = if (historyContent.childCount == 0) View.GONE else View.INVISIBLE
+            addView(historyContent, ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            layoutParams = fullLp().apply { height = dp(1) }
+            setOnTouchListener { view, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                    event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                false
+            }
+            post {
+                if (historyContent.childCount == 0) return@post
+                val firstVisible = (historyContent.childCount - 2).coerceAtLeast(0)
+                var visibleHeight = 0
+                for (index in firstVisible until historyContent.childCount) {
+                    val child = historyContent.getChildAt(index)
+                    val margins = child.layoutParams as? LinearLayout.LayoutParams
+                    visibleHeight += child.measuredHeight +
+                        (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
+                }
+                val params = layoutParams
+                params.height = visibleHeight.coerceAtLeast(dp(2))
+                layoutParams = params
+                visibility = View.VISIBLE
+                post { fullScroll(View.FOCUS_DOWN) }
+            }
         }
     }
 
@@ -2335,11 +2380,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ЧАТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(label(chat.optString("title", "Чат"), 22f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
         val messages = chat.optJSONArray("messages") ?: JSONArray()
-        for (i in 0 until messages.length()) {
-            val msg = messages.optJSONObject(i) ?: continue
-            val isUser = msg.optString("role") == "user"
-            body.addView(chatMessageCard(if (isUser) "ТЫ" else "VOX", msg.optString("text")), fullLp(bottom = 7))
-        }
+        body.addView(chatHistoryScroll(messages))
         body.addView(actionChip("← К ГЛАВНОМУ ЭКРАНУ") { showConversation() }, fullLp(top = 10))
         animateScreen()
     }
