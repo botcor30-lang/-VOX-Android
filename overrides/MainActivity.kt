@@ -150,29 +150,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(13), dp(8), dp(13), dp(8))
             setOnClickListener { showChatDrawer() }
         })
-        top.addView(label("Чем займёмся сегодня?", 25f, white, true).apply {
-            setPadding(dp(12), 0, 0, 0)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
         body.addView(top, fullLp(bottom = 8))
-        val latest = loadChats()
-        val recent = (0 until latest.length()).mapNotNull { latest.optJSONObject(it) }
-            .sortedByDescending { it.optLong("updated", 0L) }.take(3)
-        if (recent.isNotEmpty()) {
-            body.addView(label("ПОСЛЕДНИЕ ЧАТЫ", 10f, muted, true).apply {
-                setPadding(dp(2), dp(8), 0, dp(8))
-            })
-            recent.forEach { chat ->
-                val title = chat.optString("title", "Новый чат")
-                body.addView(quickCard(title, chatPreview(chat)) { openChat(chat.optString("id")) }, fullLp(bottom = 4))
-            }
-        }
-        val todayPlans = plansForToday()
-        if (todayPlans.isNotEmpty()) {
-            body.addView(label("СЕГОДНЯ", 10f, muted, true).apply { setPadding(dp(2), dp(18), 0, dp(8)) })
-            todayPlans.take(3).forEach { plan ->
-                body.addView(label("•  " + plan.optString("text"), 13f, white).apply { setPadding(dp(4), dp(5), 0, dp(5)) })
-            }
-        }
         animateScreen()
     }
 
@@ -412,6 +390,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
+        when (prefs.getString("awaiting_telegram_step", "") ?: "") {
+            "recipient" -> {
+                prefs.edit().putString("telegram_recipient", raw.trim())
+                    .putString("awaiting_telegram_step", "message").apply()
+                setStatus("Что написать для \${raw.trim()}?")
+                speak("Что написать?")
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
+                return
+            }
+            "message" -> {
+                val recipient = prefs.getString("telegram_recipient", "") ?: ""
+                prefs.edit().remove("awaiting_telegram_step").remove("telegram_recipient").apply()
+                prepareTelegramToRecipient(recipient, raw.trim(), raw)
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
+                return
+            }
+        }
         if (prefs.getBoolean("awaiting_plan_text", false) &&
             command != "/план" && !command.startsWith("запиши план") && !command.startsWith("добавь план")) {
             prefs.edit().putBoolean("awaiting_plan_text", false).apply()
@@ -492,40 +489,57 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun prepareTelegramMessage(raw: String) {
         val cleaned = raw.trim()
+        val normalized = cleaned.replace(Regex("(?i)^\\s*(?:открой|запусти)\\s+(?:телеграмм?|telegram)\\s*(?:и\\s+)?"), "").trim()
         val favoriteMatch = Regex(
-            "(?is)(?:напиши|отправь(?:\\s+сообщение)?)\\s+(?:мне\\s+)?(?:в\\s+)?(?:избранное|сохранённые сообщения|сохраненные сообщения)\\s*[:,]?\\s*(.+)"
-        ).find(cleaned)
-
-        val recipient: String
-        val message: String
-        val toFavorites: Boolean
+            "(?is)(?:напиши|отправь(?:\\s+сообщение)?)\\s+(?:мне\\s+)?(?:в\\s+)?(?:избранное|сохранённые сообщения|сохраненные сообщения)\\s*[:,]?\\s*(.*)"
+        ).find(normalized)
         if (favoriteMatch != null) {
-            recipient = "Избранное"
-            message = favoriteMatch.groupValues[1].trim().trim(' ', ',', '.', ':', ';')
-            toFavorites = true
-        } else {
-            val match = Regex(
-                "(?is)(?:напиши|отправь(?:\\s+сообщение)?)\\s+(?:в\\s+telegram\\s+)?(.+?)\\s*(?:[:,]\\s*|\\s+(?:что|текст)\\s+)(.+)"
-            ).find(cleaned)
-            if (match == null) {
-                setStatus("Не понял текст. Например: «Открой Telegram и напиши в Избранное привет»")
-                speak("Скажи: напиши в избранное, затем текст сообщения")
-                return
-            }
-            recipient = match.groupValues[1].trim().trim(',', '.', ' ')
-            message = match.groupValues[2].trim()
-            toFavorites = false
-        }
-
-        if (message.isBlank()) {
-            setStatus("Не услышал текст сообщения")
-            speak("Продиктуй текст сообщения")
+            val message = favoriteMatch.groupValues[1].trim().trim(' ', ',', '.', ':', ';')
+            if (message.isBlank()) {
+                prefs.edit().putString("telegram_recipient", "Избранное")
+                    .putString("awaiting_telegram_step", "message").apply()
+                setStatus("Что написать в Избранное?")
+                speak("Что написать в избранное?")
+            } else prepareTelegramToRecipient("Избранное", message, raw)
             return
         }
+        val content = normalized.replace(Regex("(?i)^(?:напиши|отправь(?:\\s+сообщение)?)\\s*"), "").trim()
+        if (content.isBlank()) {
+            prefs.edit().putString("awaiting_telegram_step", "recipient").apply()
+            setStatus("Кому написать в Telegram?")
+            speak("Кому написать?")
+            return
+        }
+        val match = Regex("(?is)^(.+?)(?:\\s*[:,]\\s*|\\s+(?:что|текст)\\s+)(.+)$").find(content)
+        if (match != null) {
+            val recipient = match.groupValues[1].trim().trim(',', '.', ' ')
+            val message = match.groupValues[2].trim()
+            if (recipient.isNotBlank() && message.isNotBlank()) {
+                prepareTelegramToRecipient(recipient, message, raw)
+                return
+            }
+        }
+        val words = content.split(Regex("\\s+"), limit = 2)
+        if (words.size == 2 && words[0].length > 1) {
+            prepareTelegramToRecipient(words[0], words[1], raw)
+        } else {
+            prefs.edit().putString("awaiting_telegram_step", "recipient").apply()
+            setStatus("Кому написать в Telegram?")
+            speak("Кому написать?")
+        }
+    }
 
+    private fun prepareTelegramToRecipient(recipient: String, message: String, originalCommand: String) {
+        if (message.isBlank()) {
+            prefs.edit().putString("telegram_recipient", recipient)
+                .putString("awaiting_telegram_step", "message").apply()
+            setStatus("Что написать для $recipient?")
+            speak("Что написать?")
+            return
+        }
         AlertDialog.Builder(this)
             .setTitle("Подтверди сообщение")
-            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. В Telegram выбери нужный чат и нажми отправить.")
+            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. Выбери нужный чат и нажми «Отправить».")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Продолжить") { _, _ ->
                 try {
@@ -536,8 +550,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     if (sendIntent.resolveActivity(packageManager) != null) {
                         startActivity(sendIntent)
-                        setStatus(if (toFavorites) "Выбери «Избранное» в Telegram и отправь текст" else "Выбери чат $recipient и отправь текст")
-                        addHistory(raw, "Подготовлено сообщение: $recipient")
+                        setStatus("Выбери чат $recipient и отправь текст")
+                        addHistory(originalCommand, "Подготовлено сообщение: $recipient")
                     } else {
                         setStatus("Не найдено приложение Telegram")
                         speak("Не найдено приложение Telegram")
