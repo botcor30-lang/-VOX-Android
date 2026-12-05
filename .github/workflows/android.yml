@@ -327,7 +327,7 @@ jobs:
                       storeFile = file(System.getenv("VOX_KEYSTORE_PATH"))
                       storePassword = System.getenv("VOX_KEYSTORE_PASSWORD")
                       keyAlias = System.getenv("VOX_KEY_ALIAS")
-                      keyPassword = System.getenv("VOX_KEY_PASSWORD")
+                      keyPassword = System.getenv("VOX_KEYSTORE_PASSWORD")
                   }
               }
               buildTypes {
