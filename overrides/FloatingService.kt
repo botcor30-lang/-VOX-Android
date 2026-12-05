@@ -351,7 +351,7 @@ class FloatingService : Service() {
             when {
 
                 c.contains("telegram") || c.contains("телеграм") -> {
-                    val msg = raw.substringAfter(Regex("(?i)(напиши|отправь|сообщение)"), "").trim()
+                    val msg = (Regex("(?i)(напиши|отправь|сообщение)").find(raw)?.let { raw.substring(it.range.last + 1) } ?: "").trim()
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, msg.ifBlank { raw })
