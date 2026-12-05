@@ -33,15 +33,6 @@ jobs:
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
 
-      - name: Inspect VOX source layout
-        run: |
-          echo "=== SOURCE FILES ==="
-          find /tmp/vox -type f | sort | sed -n '1,160p'
-          echo "=== KOTLIN SOURCES ==="
-          find /tmp/vox -type f \\( -name '*.kt' -o -name '*.java' \\) -print -exec sed -n '1,260p' {} \\;
-          echo "=== HTML / XML / RESOURCE SOURCES ==="
-          find /tmp/vox -type f \\( -name '*.html' -o -name '*.xml' -o -name '*.css' -o -name '*.js' \\) -print | sed -n '1,100p'
-
       - name: Configure Android JVM targets
         run: |
           python3 - <<'PY'
@@ -94,5 +85,3 @@ jobs:
           name: VOX-APK
           path: VOX.apk
           if-no-files-found: error
-
-# UI redesign build inspection
