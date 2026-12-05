@@ -42,6 +42,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val muted = Color.rgb(151, 158, 162)
     private val accent = Color.rgb(170, 207, 207)
     private lateinit var body: LinearLayout
+    private lateinit var rootView: LinearLayout
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
@@ -76,6 +77,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
+        rootView = root
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
@@ -1055,6 +1057,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         GiftPalette("Black",0xFF303236.toInt(),0xFF090A0C.toInt(),0xFF7D858F.toInt(),Color.WHITE)
     )
 
+    private fun tuneColor(color: Int): Int {
+        val brightness = prefs.getInt("backdrop_brightness", 0).coerceIn(-70, 70)
+        val r = (Color.red(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val g = (Color.green(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val b = (Color.blue(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val saturation = prefs.getInt("backdrop_saturation", 100).coerceIn(0,180) / 100f
+        val gray = (r * .299f + g * .587f + b * .114f)
+        return Color.rgb((gray+(r-gray)*saturation).toInt().coerceIn(0,255),(gray+(g-gray)*saturation).toInt().coerceIn(0,255),(gray+(b-gray)*saturation).toInt().coerceIn(0,255))
+    }
+
     private inner class GiftBackdropDrawable(
         private val palette: GiftPalette,
         private val radius: Int = 0,
@@ -1063,44 +1075,67 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         override fun draw(canvas: android.graphics.Canvas) {
             val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
             val save = canvas.save()
             val path = android.graphics.Path().apply {
                 addRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), android.graphics.Path.Direction.CW)
             }
             canvas.clipPath(path)
-            p.shader = android.graphics.LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
-                intArrayOf(palette.center, palette.edge, Color.rgb(7,9,12)), null, android.graphics.Shader.TileMode.CLAMP)
-            canvas.drawRect(b, p)
+            val c1 = tuneColor(palette.center)
+            val c2 = tuneColor(palette.edge)
+            val c3 = tuneColor(Color.rgb(7,9,12))
+            val angle = prefs.getInt("backdrop_gradient", 0)
+            val x0 = if (angle % 2 == 0) b.left.toFloat() else b.right.toFloat()
+            val y0 = if (angle < 2) b.top.toFloat() else b.bottom.toFloat()
+            p.shader = android.graphics.LinearGradient(x0,y0,b.right.toFloat(),b.bottom.toFloat(),intArrayOf(c1,c2,c3),null,android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(b,p)
             p.shader = null
-            p.color = palette.symbol
-            p.alpha = 42
-            p.style = android.graphics.Paint.Style.STROKE
-            p.strokeWidth = 1.2f
-            val step = (38 * resources.displayMetrics.density).coerceAtLeast(24f)
-            var y = b.top.toFloat() - step
-            var row = 0
-            while (y < b.bottom + step) {
-                var x = b.left.toFloat() - step
-                while (x < b.right + step) {
-                    val offset = if (row % 2 == 0) 0f else step / 2f
-                    canvas.drawCircle(x + offset, y, step * .19f, p)
-                    canvas.drawCircle(x + offset, y, step * .07f, p)
-                    x += step
-                }
-                y += step
-                row++
+
+            val glow = prefs.getInt("backdrop_glow", 45).coerceIn(0,100)
+            if (glow > 0) {
+                p.shader = android.graphics.RadialGradient(b.left + b.width()*.76f,b.top + b.height()*.18f,
+                    b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(tuneColor(palette.symbol)),Color.green(tuneColor(palette.symbol)),Color.blue(tuneColor(palette.symbol))),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
+                canvas.drawRect(b,p)
+                p.shader = null
             }
-            p.style = android.graphics.Paint.Style.FILL
-            p.alpha = 24
-            canvas.drawOval(b.left - b.width() * .15f, b.top - b.height() * .25f, b.right + b.width() * .15f, b.top + b.height() * .45f, p)
-            if (borderColor != Color.TRANSPARENT) {
-                p.alpha = 255
-                p.color = borderColor
+
+            val opacity = prefs.getInt("backdrop_pattern_opacity", 24).coerceIn(0,100)
+            val style = prefs.getInt("backdrop_pattern", 0)
+            if (opacity > 0) {
+                p.color = palette.symbol
+                p.alpha = opacity * 2
                 p.style = android.graphics.Paint.Style.STROKE
-                p.strokeWidth = 1.4f * resources.displayMetrics.density
-                canvas.drawRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), p)
+                p.strokeWidth = (1.0f + opacity / 70f) * resources.displayMetrics.density
+                val step = (42 * resources.displayMetrics.density).coerceAtLeast(25f)
+                when(style) {
+                    0 -> {
+                        var y=b.top.toFloat()-step
+                        while(y<b.bottom+step) { var x=b.left.toFloat()-step; while(x<b.right+step) { canvas.drawCircle(x,y,step*.2f,p); x+=step }; y+=step }
+                    }
+                    1 -> {
+                        var y=b.top.toFloat()-step
+                        while(y<b.bottom+step) { canvas.drawLine(b.left.toFloat(),y,b.right.toFloat(),y+step,p); y+=step }
+                    }
+                    2 -> {
+                        var y=b.top.toFloat(); while(y<b.bottom) { canvas.drawLine(b.left.toFloat(),y,b.right.toFloat(),y,p); y+=step*.55f }
+                        var x=b.left.toFloat(); while(x<b.right) { canvas.drawLine(x,b.top.toFloat(),x,b.bottom.toFloat(),p); x+=step*.55f }
+                    }
+                    3 -> {
+                        var y=b.top.toFloat()+step/2; var row=0
+                        while(y<b.bottom) { var x=b.left.toFloat()+step/2+(if(row%2==0)0f else step/2); while(x<b.right) { canvas.drawLine(x-step*.12f,y,x+step*.12f,y,p); canvas.drawLine(x,y-step*.12f,x,y+step*.12f,p); x+=step }; y+=step; row++ }
+                    }
+                    4 -> {
+                        var y=b.top.toFloat(); while(y<b.bottom) { var x=b.left.toFloat(); while(x<b.right) { canvas.drawCircle(x,y,step*.08f,p); x+=step }; y+=step }
+                    }
+                }
+                p.style = android.graphics.Paint.Style.FILL
             }
-            p.style = android.graphics.Paint.Style.FILL
+            if (borderColor != Color.TRANSPARENT) {
+                p.alpha=255; p.color=borderColor; p.style=android.graphics.Paint.Style.STROKE
+                p.strokeWidth=1.4f*resources.displayMetrics.density
+                canvas.drawRoundRect(b.left.toFloat(),b.top.toFloat(),b.right.toFloat(),b.bottom.toFloat(),radius.toFloat(),radius.toFloat(),p)
+            }
+            p.style=android.graphics.Paint.Style.FILL
             canvas.restoreToCount(save)
         }
         override fun setAlpha(alpha: Int) { p.alpha = alpha }
@@ -1113,6 +1148,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
         val palette = giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
         return GiftBackdropDrawable(palette)
+    }
+
+    private fun applyBackdrop() {
+        if (::rootView.isInitialized) {
+            rootView.background = selectedBackdrop()
+            rootView.invalidate()
+        }
+        val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
+        window.statusBarColor = tuneColor(palette.edge)
+        window.navigationBarColor = tuneColor(palette.edge)
     }
 
     private fun showInterfaceCustomization() {
@@ -1133,17 +1178,65 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (palette.name == selected) addView(label("✓", 18f, palette.text, true))
                 setOnClickListener {
                     prefs.edit().putString("interface_backdrop", palette.name).apply()
-                    window.statusBarColor = palette.edge
-                    window.navigationBarColor = palette.edge
-                    window.decorView.findViewById<View>(android.R.id.content)?.let { content ->
-                        if (content is ViewGroup && content.childCount > 0) content.getChildAt(0).background = selectedBackdrop()
-                    }
+                    applyBackdrop()
                     showInterfaceCustomization()
                 }
             }
             body.addView(swatch, fullLp(bottom = 7))
         }
         body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
+        body.addView(label("ТОНКАЯ НАСТРОЙКА ФОНА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        fun addTuning(title: String, key: String, min: Int, max: Int, initial: Int) {
+            body.addView(label(title, 13f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+            val seek = SeekBar(this).apply {
+                this.max = max-min
+                progress = (prefs.getInt(key, initial)-min).coerceIn(0,max-min)
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (fromUser) { prefs.edit().putInt(key,value+min).apply(); applyBackdrop() }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            body.addView(seek, fullLp(bottom = 5))
+        }
+        addTuning("Яркость", "backdrop_brightness", -70, 70, 0)
+        addTuning("Насыщенность", "backdrop_saturation", 0, 180, 100)
+        addTuning("Сила свечения", "backdrop_glow", 0, 100, 45)
+        addTuning("Прозрачность узора", "backdrop_pattern_opacity", 0, 100, 24)
+        body.addView(label("ТИП УЗОРА", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(6)) })
+        val patterns = listOf("Круги", "Диагонали", "Сетка", "Звёзды", "Точки")
+        val patternPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, patterns)
+            setSelection(prefs.getInt("backdrop_pattern",0).coerceIn(0,patterns.lastIndex))
+            onItemSelectedListener = object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("backdrop_pattern",position).apply(); applyBackdrop()
+                }
+            }
+        }
+        body.addView(patternPicker, fullLp(bottom = 8))
+        body.addView(label("НАПРАВЛЕНИЕ ГРАДИЕНТА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val gradients = listOf("Сверху вниз", "Слева направо", "Диагональ ↘", "Диагональ ↗")
+        val gradientPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, gradients)
+            setSelection(prefs.getInt("backdrop_gradient",0).coerceIn(0,3))
+            onItemSelectedListener = object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("backdrop_gradient",position).apply(); applyBackdrop()
+                }
+            }
+        }
+        body.addView(gradientPicker, fullLp(bottom = 8))
+        body.addView(actionChip("СБРОСИТЬ НАСТРОЙКИ ФОНА") {
+            prefs.edit().remove("backdrop_brightness").remove("backdrop_saturation").remove("backdrop_glow").remove("backdrop_pattern_opacity").remove("backdrop_pattern").remove("backdrop_gradient").apply()
+            applyBackdrop(); showInterfaceCustomization()
+        }, fullLp(top = 8))
         body.addView(label("СНЕГ В ДИАЛОГАХ", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
         val snowSwitch = Switch(this).apply {
             text = "Снегопад в чате"
