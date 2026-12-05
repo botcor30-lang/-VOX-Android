@@ -125,8 +125,8 @@ jobs:
                           } else { setStatus("Не расслышал номер"); speak("Назови номер телефона") }
                       }
                       command.contains("поставь таймер") || command.contains("таймер на") -> {
-                          val mins = Regex("(\\d+)\\s*(?:минут|мин)").find(command)?.groupValues?.get(1)?.toIntOrNull()
-                          val secs = Regex("(\\d+)\\s*(?:секунд|сек)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                          val mins = Regex("(\\\\d+)\\\\s*(?:минут|мин)").find(command)?.groupValues?.get(1)?.toIntOrNull()
+                          val secs = Regex("(\\\\d+)\\\\s*(?:секунд|сек)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
                           if (mins != null || secs > 0) {
                               try {
                                   startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, ((mins ?: 0) * 60 + secs)).putExtra(AlarmClock.EXTRA_MESSAGE, "VOX"))
@@ -141,7 +141,7 @@ jobs:
                           catch (_: Exception) { launchByName("камера") }
                       }
                       command.contains("карты") || command.contains("маршрут") || command.contains("открой навигатор") -> {
-                          val q = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\s*(карты|навигатор|маршрут|маршрут до)"), "").trim()
+                          val q = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\\\s*(карты|навигатор|маршрут|маршрут до)"), "").trim()
                           try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q.ifBlank { "рядом" })))); setStatus("Открываю карты") }
                           catch (_: Exception) { searchYandex(raw) }
                       }
