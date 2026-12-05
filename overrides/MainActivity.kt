@@ -1373,7 +1373,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setSelection(prefs.getInt("font_color_index", 0).coerceIn(0, fontColors.lastIndex))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-                override fun onItemSelected(parent: android.widget.AdapterView<*>?, position: Int, id: Long) {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     prefs.edit().putInt("font_color_index", position).apply()
                     applyTypography(rootView)
                 }
@@ -1408,10 +1408,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
+
     private inner class SnowOverlay(context: Context) : View(context) {
-        private data class Flake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val flakes = mutableListOf<Flake>()
+        private val flakes = mutableListOf<SnowFlake>()
         private var lastFrame = 0L
         private var lastGrowth = System.currentTimeMillis()
         private var randomSeed = 9173
@@ -1436,11 +1437,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             2 -> 130
             else -> 180
         }
-        private fun createFlake(): Flake {
+        private fun createFlake(): SnowFlake {
             val w = width.coerceAtLeast(1).toFloat()
             val h = height.coerceAtLeast(1).toFloat()
             val size = prefs.getInt("snow_size", 3).coerceIn(1,8) * resources.displayMetrics.density
-            return Flake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
+            return SnowFlake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
         }
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
