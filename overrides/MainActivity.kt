@@ -1359,7 +1359,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setSelection(prefs.getInt("font_style", 0).coerceIn(0, 3))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-                override fun onItemSelected(parent: android.widget.AdapterView<*>?, position: Int, id: Long) {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     prefs.edit().putInt("font_style", position).apply()
                     applyTypography(rootView)
                 }
