@@ -49,6 +49,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
+    private var pendingUpdateUri: Uri? = null
     private var statusText = "Готов к работе"
     private var isListening = false
     private var mainOrb: TextView? = null
@@ -1179,6 +1180,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ОБНОВЛЕНИЕ", 9f, muted, true))
+            addView(label("Установить обновление из файла", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбери APK, уже сохранённый на телефоне. Установка проходит через Android, без сервера.", 12f, muted))
+            setOnClickListener { chooseLocalUpdate() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
         animateScreen()
     }
 
@@ -2100,8 +2109,53 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun chooseLocalUpdate() {
+        try {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/vnd.android.package-archive"
+            }
+            startActivityForResult(picker, 911)
+        } catch (_: Exception) {
+            setStatus("Не удалось открыть выбор APK-файла")
+        }
+    }
+
+    private fun installLocalUpdate(uri: Uri) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                pendingUpdateUri = uri
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                    912
+                )
+                setStatus("Разреши установку APK для VOX и вернись сюда")
+                return
+            }
+            val install = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(install)
+        } catch (_: Exception) {
+            setStatus("Не удалось запустить установщик Android")
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 911 && resultCode == RESULT_OK) {
+            data?.data?.let { installLocalUpdate(it) }
+            return
+        }
+        if (requestCode == 912) {
+            val uri = pendingUpdateUri
+            pendingUpdateUri = null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                uri?.let { installLocalUpdate(it) }
+            } else setStatus("Разрешение на установку APK не выдано")
+            return
+        }
         if (requestCode == 200) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
                 try {
