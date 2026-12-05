@@ -246,10 +246,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = glass(17)
-        elevation = dp(3).toFloat()
+        background = selectableGlass()
+        elevation = 0f
         setPadding(dp(2), dp(5), dp(2), dp(5))
-        addView(label(icon, 23f, white, true).apply { gravity = Gravity.CENTER; setShadowLayer(dp(5).toFloat(), 0f, dp(2).toFloat(), Color.argb(75, 0, 0, 0)) })
+        addView(label(icon, 23f, white, true).apply { gravity = Gravity.CENTER })
         addView(label(title, 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
         setOnClickListener { action() }
     }
