@@ -26,6 +26,7 @@ jobs:
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
           cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
+          cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
       - name: Add VOX island, expanded commands and app icon
@@ -192,6 +193,8 @@ jobs:
           app.set(android+"roundIcon", "@mipmap/ic_launcher")
           if not any(x.get(android+"name") == ".FloatingService" for x in app.findall("service")):
               ET.SubElement(app, "service", {android+"name": ".FloatingService", android+"exported": "false"})
+          if not any(x.get(android+"name") == ".ScheduledActionReceiver" for x in app.findall("receiver")):
+              ET.SubElement(app, "receiver", {android+"name": ".ScheduledActionReceiver", android+"exported": "false"})
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
           res = manifest.parent / "res"
