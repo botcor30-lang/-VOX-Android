@@ -1263,55 +1263,263 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.edit().remove("backdrop_brightness").remove("backdrop_saturation").remove("backdrop_glow").remove("backdrop_pattern_opacity").remove("backdrop_pattern").remove("backdrop_gradient").apply()
             applyBackdrop(); showInterfaceCustomization()
         }, fullLp(top = 8))
-        body.addView(label("СНЕГ В ДИАЛОГАХ", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
+        body.addView(dividerLine(), fullLp(top = 14, bottom = 12))
+        body.addView(label("СНЕГОПАД", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
         val snowSwitch = Switch(this).apply {
-            text = "Снегопад в чате"
+            text = "Включить снегопад"
             setTextColor(white)
             isChecked = prefs.getBoolean("snow_enabled", false)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean("snow_enabled", checked).apply()
                 snowMachineButton?.visibility = if (checked) View.VISIBLE else View.GONE
-                snowOverlay?.invalidate()
+                snowOverlay?.visibility = if (checked) View.VISIBLE else View.GONE
+                snowOverlay?.resetAnimation()
                 setStatus(if (checked) "Снегопад включён" else "Снегопад выключен")
             }
         }
         body.addView(snowSwitch, fullLp(bottom = 8))
-        body.addView(label("Снежинки будут падать и накапливаться внизу диалога. Машинка в строке ввода очищает снег. Накопление хранится на телефоне.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+        fun snowSlider(title: String, key: String, min: Int, max: Int, initial: Int, suffix: String = "") {
+            val valueLabel = label("", 12f, muted)
+            fun updateLabel(v: Int) { valueLabel.text = "$title: $v$suffix" }
+            updateLabel(prefs.getInt(key, initial).coerceIn(min, max))
+            body.addView(valueLabel, fullLp(top = 7, bottom = 2))
+            val seek = SeekBar(this).apply {
+                this.max = max - min
+                progress = (prefs.getInt(key, initial).coerceIn(min, max) - min)
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        val v = value + min
+                        updateLabel(v)
+                        if (fromUser) {
+                            prefs.edit().putInt(key, v).apply()
+                            snowOverlay?.resetAnimation()
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            body.addView(seek, fullLp(bottom = 4))
+        }
+        snowSlider("Скорость падения", "snow_speed", 30, 300, 100, "%")
+        snowSlider("Размер снежинок", "snow_size", 1, 8, 3, " dp")
+        snowSlider("Накопление снега", "snow_accumulation_rate", 0, 100, 35, "%")
+        body.addView(label("КАЧЕСТВО / КОЛИЧЕСТВО ЧАСТИЦ", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(6)) })
+        val qualityOptions = listOf("Экономное · 35", "Стандартное · 75", "Высокое · 130", "Максимальное · 180")
+        val qualityPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, qualityOptions)
+            setSelection(prefs.getInt("snow_quality", 1).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("snow_quality", 1) != position) {
+                        prefs.edit().putInt("snow_quality", position).apply()
+                        snowOverlay?.resetAnimation()
+                    }
+                }
+            }
+        }
+        body.addView(qualityPicker, fullLp(bottom = 8))
+        body.addView(label("ВИД СНЕЖИНОК", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val snowStyles = listOf("Классические", "Кристаллы", "Звёздочки", "Мягкие хлопья")
+        val snowStylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, snowStyles)
+            setSelection(prefs.getInt("snow_style", 0).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("snow_style", 0) != position) {
+                        prefs.edit().putInt("snow_style", position).apply()
+                        snowOverlay?.invalidate()
+                    }
+                }
+            }
+        }
+        body.addView(snowStylePicker, fullLp(bottom = 8))
+        body.addView(label("ШРИФТ И ТЕКСТ", 10f, accent, true).apply { setPadding(0, dp(14), 0, dp(8)) })
+        val fontFamilies = listOf("Системный" to "sans-serif", "Современный" to "sans-serif-medium", "Тонкий" to "sans-serif-light", "Узкий" to "sans-serif-condensed", "С засечками" to "serif", "Моноширинный" to "monospace")
+        val familyPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontFamilies.map { it.first })
+            setSelection(fontFamilies.indexOfFirst { it.second == (prefs.getString("font_family", "sans-serif") ?: "sans-serif") }.coerceAtLeast(0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, position: Int, id: Long) {
+                    prefs.edit().putString("font_family", fontFamilies[position].second).apply()
+                    applyTypography(rootView)
+                }
+            }
+        }
+        body.addView(label("Семейство шрифта", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        body.addView(familyPicker, fullLp(bottom = 8))
+        val fontStyles = listOf("Обычный", "Жирный", "Курсив", "Жирный курсив")
+        val stylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontStyles)
+            setSelection(prefs.getInt("font_style", 0).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, position: Int, id: Long) {
+                    prefs.edit().putInt("font_style", position).apply()
+                    applyTypography(rootView)
+                }
+            }
+        }
+        body.addView(label("Начертание", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        body.addView(stylePicker, fullLp(bottom = 8))
+        val fontColors = listOf("Белый" to Color.rgb(240,242,243), "Ледяной" to Color.rgb(180,225,235), "Мятный" to Color.rgb(170,225,205), "Лавандовый" to Color.rgb(205,190,245), "Тёплый" to Color.rgb(245,220,190), "Серебро" to Color.rgb(185,192,200))
+        val colorPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontColors.map { it.first })
+            setSelection(prefs.getInt("font_color_index", 0).coerceIn(0, fontColors.lastIndex))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, position: Int, id: Long) {
+                    prefs.edit().putInt("font_color_index", position).apply()
+                    applyTypography(rootView)
+                }
+            }
+        }
+        body.addView(label("Цвет основного текста", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        body.addView(colorPicker, fullLp(bottom = 8))
+        val fontSizeLabel = label("", 12f, muted)
+        fun updateFontSize(v: Int) { fontSizeLabel.text = "Размер текста: $v%" }
+        updateFontSize(prefs.getInt("font_scale", 100).coerceIn(75, 145))
+        body.addView(fontSizeLabel, fullLp(top = 7, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 70
+            progress = prefs.getInt("font_scale", 100).coerceIn(75,145) - 75
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value + 75
+                    updateFontSize(v)
+                    if (fromUser) { prefs.edit().putInt("font_scale", v).apply(); applyTypography(rootView) }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+        body.addView(actionChip("СБРОСИТЬ ШРИФТ") {
+            prefs.edit().remove("font_family").remove("font_style").remove("font_color_index").remove("font_scale").apply()
+            applyTypography(rootView); showInterfaceCustomization()
+        }, fullLp(top = 4, bottom = 8))
         body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 8))
         animateScreen()
     }
 
     private inner class SnowOverlay(context: Context) : View(context) {
+        private data class Flake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val flakes = mutableListOf<Flake>()
+        private var lastFrame = 0L
         private var lastGrowth = System.currentTimeMillis()
+        private var randomSeed = 9173
+        init {
+            setWillNotDraw(false)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
+        }
+        private fun randomUnit(): Float {
+            randomSeed = (randomSeed * 1103515245 + 12345) and 0x7fffffff
+            return randomSeed.toFloat() / Int.MAX_VALUE.toFloat()
+        }
+        fun resetAnimation() {
+            flakes.clear()
+            lastFrame = 0L
+            lastGrowth = System.currentTimeMillis()
+            invalidate()
+        }
+        private fun targetCount(): Int = when (prefs.getInt("snow_quality", 1).coerceIn(0,3)) {
+            0 -> 35
+            1 -> 75
+            2 -> 130
+            else -> 180
+        }
+        private fun createFlake(): Flake {
+            val w = width.coerceAtLeast(1).toFloat()
+            val h = height.coerceAtLeast(1).toFloat()
+            val size = prefs.getInt("snow_size", 3).coerceIn(1,8) * resources.displayMetrics.density
+            return Flake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
+        }
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            if (!prefs.getBoolean("snow_enabled", false) || currentTab != "conversation") return
-            val now = System.currentTimeMillis()
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
+            val now = System.nanoTime()
+            val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
+            lastFrame = now
             val density = resources.displayMetrics.density
-            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
-            if (now - lastGrowth > 3500L && level < 100) {
-                prefs.edit().putInt("snow_accumulation", level + 1).apply()
-                lastGrowth = now
-            }
-            val base = (height * (0.012f + level / 100f * 0.19f)).coerceAtMost(height * 0.22f)
-            paint.color = Color.argb(225, 238, 247, 255)
+            val speed = prefs.getInt("snow_speed", 100).coerceIn(30,300) / 100f
+            val count = targetCount()
+            while (flakes.size < count) flakes.add(createFlake())
+            while (flakes.size > count) flakes.removeAt(flakes.lastIndex)
+            val style = prefs.getInt("snow_style", 0).coerceIn(0,3)
+            val alpha = if (style == 3) 125 else 220
+            paint.color = Color.argb(alpha, 245, 250, 255)
             paint.style = android.graphics.Paint.Style.FILL
-            val mound = android.graphics.Path().apply {
-                moveTo(0f, height.toFloat())
-                cubicTo(width * .18f, height - base * .75f, width * .28f, height - base * 1.1f, width * .48f, height - base * .72f)
-                cubicTo(width * .68f, height - base * .35f, width * .82f, height - base * 1.25f, width.toFloat(), height - base * .65f)
-                lineTo(width.toFloat(), height.toFloat()); close()
+            val maxY = height.toFloat()
+            flakes.forEachIndexed { index, flake ->
+                flake.phase += dt * (1.2f + index%5*.18f)
+                flake.x += (flake.vx + kotlin.math.sin(flake.phase)*10f) * dt * speed * density
+                flake.y += flake.vy * dt * speed
+                if (flake.y > maxY + 12f || flake.x < -20f || flake.x > width+20f) {
+                    val fresh = createFlake()
+                    flake.x = fresh.x; flake.y = -fresh.radius*2
+                    flake.vx = fresh.vx; flake.vy = fresh.vy; flake.phase = fresh.phase; flake.radius = fresh.radius
+                }
+                when (style) {
+                    1 -> {
+                        paint.strokeWidth = (flake.radius*.42f).coerceAtLeast(1f)
+                        paint.strokeCap = android.graphics.Paint.Cap.ROUND
+                        paint.style = android.graphics.Paint.Style.STROKE
+                        canvas.save()
+                        canvas.rotate(flake.phase*18f, flake.x, flake.y)
+                        canvas.drawLine(flake.x-flake.radius,flake.y,flake.x+flake.radius,flake.y,paint)
+                        canvas.drawLine(flake.x,flake.y-flake.radius,flake.x,flake.y+flake.radius,paint)
+                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y-flake.radius*.7f,flake.x+flake.radius*.7f,flake.y+flake.radius*.7f,paint)
+                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y+flake.radius*.7f,flake.x+flake.radius*.7f,flake.y-flake.radius*.7f,paint)
+                        canvas.restore()
+                        paint.style = android.graphics.Paint.Style.FILL
+                    }
+                    2 -> {
+                        val path = android.graphics.Path()
+                        for (p in 0 until 10) {
+                            val radius = if (p%2==0) flake.radius*1.5f else flake.radius*.55f
+                            val angle = -Math.PI/2 + p*Math.PI/5
+                            val px = flake.x + kotlin.math.cos(angle).toFloat()*radius
+                            val py = flake.y + kotlin.math.sin(angle).toFloat()*radius
+                            if (p==0) path.moveTo(px,py) else path.lineTo(px,py)
+                        }
+                        path.close(); canvas.drawPath(path,paint)
+                    }
+                    else -> canvas.drawCircle(flake.x, flake.y, flake.radius*(if(style==3) 1.25f else 1f), paint)
+                }
             }
-            canvas.drawPath(mound, paint)
-            paint.color = Color.argb(235, 255, 255, 255)
-            val phase = now / 28f
-            for (i in 0 until 34) {
-                val x = ((i * 73f + (i % 5) * 17f) % width.coerceAtLeast(1)).toFloat()
-                val y = ((i * 47f + phase * (0.55f + (i % 4) * .13f)) % height.coerceAtLeast(1)).toFloat()
-                canvas.drawCircle(x, y, (1.1f + (i % 4) * .55f) * density, paint)
+            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0,100)
+            val growthRate = prefs.getInt("snow_accumulation_rate",35).coerceIn(0,100)
+            if (growthRate > 0 && level < 100 && System.currentTimeMillis()-lastGrowth > (6500L-(growthRate*55L)).coerceAtLeast(1000L)) {
+                prefs.edit().putInt("snow_accumulation",(level+1).coerceAtMost(100)).apply()
+                lastGrowth = System.currentTimeMillis()
             }
-            postInvalidateDelayed(70)
+            if (level > 0) {
+                val base = height * (.004f + level/100f*.12f)
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.color = Color.argb(215,238,247,255)
+                val mound = android.graphics.Path().apply {
+                    moveTo(0f,height.toFloat())
+                    cubicTo(width*.16f,height-base*.7f,width*.3f,height-base*1.15f,width*.5f,height-base*.75f)
+                    cubicTo(width*.7f,height-base*.4f,width*.84f,height-base*1.2f,width.toFloat(),height-base*.65f)
+                    lineTo(width.toFloat(),height.toFloat()); close()
+                }
+                canvas.drawPath(mound,paint)
+                paint.color = Color.argb(210,255,255,255)
+                for (i in 0 until 24) {
+                    val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
+                    val y = height-base*(.15f+((i*17)%80)/100f)
+                    canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
+                }
+            }
+            postInvalidateOnAnimation()
         }
     }
 
@@ -1795,10 +2003,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         this.text = text
-        textSize = size
-        setTextColor(color)
-        if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        val scale = prefs.getInt("font_scale", 100).coerceIn(75,145) / 100f
+        textSize = size * scale
+        val family = prefs.getString("font_family", "sans-serif") ?: "sans-serif"
+        val chosenStyle = prefs.getInt("font_style", 0).coerceIn(0,3)
+        val style = when (chosenStyle) {
+            1 -> Typeface.BOLD
+            2 -> Typeface.ITALIC
+            3 -> Typeface.BOLD_ITALIC
+            else -> if (bold) Typeface.BOLD else Typeface.NORMAL
+        }
+        typeface = Typeface.create(family, if (bold && chosenStyle == 0) Typeface.BOLD else style)
+        val palette = intArrayOf(Color.rgb(240,242,243),Color.rgb(180,225,235),Color.rgb(170,225,205),Color.rgb(205,190,245),Color.rgb(245,220,190),Color.rgb(185,192,200))
+        setTextColor(if (color == white) palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)] else color)
+        tag = Pair(size, color)
         includeFontPadding = false
+    }
+
+    private fun applyTypography(view: View) {
+        if (view is TextView) {
+            val meta = view.tag as? Pair<*, *>
+            val baseSize = meta?.first as? Float
+            val originalColor = meta?.second as? Int
+            if (baseSize != null) view.textSize = baseSize * prefs.getInt("font_scale",100).coerceIn(75,145) / 100f
+            val family = prefs.getString("font_family","sans-serif") ?: "sans-serif"
+            val selectedStyle = prefs.getInt("font_style",0).coerceIn(0,3)
+            val boldByDefault = selectedStyle == 1 || selectedStyle == 3
+            val style = when (selectedStyle) { 1 -> Typeface.BOLD; 2 -> Typeface.ITALIC; 3 -> Typeface.BOLD_ITALIC; else -> if (view.typeface?.isBold == true) Typeface.BOLD else Typeface.NORMAL }
+            view.typeface = Typeface.create(family, if (boldByDefault) style else if (selectedStyle == 0 && view.typeface?.isBold == true) Typeface.BOLD else style)
+            if (originalColor == white) {
+                val palette = intArrayOf(Color.rgb(240,242,243),Color.rgb(180,225,235),Color.rgb(170,225,205),Color.rgb(205,190,245),Color.rgb(245,220,190),Color.rgb(185,192,200))
+                view.setTextColor(palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)])
+            }
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
     private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
