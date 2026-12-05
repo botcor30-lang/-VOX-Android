@@ -2168,6 +2168,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         editor.putString("chats", remaining.toString()).apply()
+        if (currentId == chatId) showConversation()
         chatDrawer?.dismiss()
         showChatDrawer()
     }
