@@ -87,16 +87,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
             snowMachineButton = TextView(this@MainActivity).apply {
                 text = "🚜"
-                textSize = 21f
+                textSize = 36f
                 gravity = Gravity.CENTER
                 visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(16).toFloat()
-                    setColor(Color.argb(225, 22, 25, 28))
-                    setStroke(dp(1), Color.argb(95, 225, 240, 245))
-                }
-                elevation = dp(8).toFloat()
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                elevation = 0f
                 setOnClickListener { snowOverlay?.startSnowRemoval() }
             }
             addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply {
@@ -957,7 +952,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(card().apply {
             addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
             addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Фоны в стиле коллекционных подарков Telegram, градиенты и снег в диалогах.", 12f, muted))
             setOnClickListener { showInterfaceCustomization() }
             isClickable = true
             isFocusable = true
@@ -1194,7 +1188,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.removeAllViews()
         body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
-        body.addView(label("Палитра фонов коллекционных подарков Telegram. Градиенты и декоративные оттенки.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
         val selected = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
         giftPalettes().forEach { palette ->
             val swatch = LinearLayout(this).apply {
@@ -1449,8 +1442,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (width <= 0) return
             removalAnimator?.cancel()
             val density = resources.displayMetrics.density
-            sweepX = -dp(12).toFloat()
-            removalAnimator = android.animation.ValueAnimator.ofFloat(-dp(12).toFloat(), width.toFloat() + dp(12)).apply {
+            sweepX = width.toFloat() + dp(12)
+            removalAnimator = android.animation.ValueAnimator.ofFloat(width.toFloat() + dp(12), -dp(70).toFloat()).apply {
                 duration = 2100L
                 interpolator = android.view.animation.LinearInterpolator()
                 addUpdateListener { animation ->
@@ -1579,9 +1572,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
                     var remaining = 1f
-                    if (sweepX >= 0f) {
-                        val behindTractor = sweepX - x
-                        if (behindTractor > 0f) remaining = (1f - behindTractor / (dp(72).toFloat())).coerceIn(0f, 1f)
+                    if (sweepX >= 0f && x > sweepX) {
+                        val behindTractor = x - sweepX
+                        remaining = (1f - behindTractor / dp(72).toFloat()).coerceIn(0f, 1f)
                     }
                     val y = height - base * surfaceFactor * remaining
                     if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
@@ -1599,10 +1592,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
                     var remaining = 1f
-                    if (sweepX >= 0f && sweepX > x) remaining = (1f - (sweepX-x)/dp(72).toFloat()).coerceIn(0f,1f)
+                    if (sweepX >= 0f && x > sweepX) remaining = (1f - (x-sweepX)/dp(72).toFloat()).coerceIn(0f,1f)
                     val y = height - base * surfaceFactor * remaining
                     if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
                 }
+            }
+            if (sweepX >= 0f) {
+                // The tractor moves right-to-left and throws loose snow forward, to the left.
+                paint.color = Color.argb(225, 245, 250, 255)
+                paint.strokeWidth = (1.2f * density).coerceAtLeast(1f)
+                paint.strokeCap = android.graphics.Paint.Cap.ROUND
+                paint.style = android.graphics.Paint.Style.STROKE
+                val snowBase = height * (.004f + level/100f*.12f)
+                for (i in 0 until 22) {
+                    val travel = ((i * 31f + now / 5_000_000f) % dp(125).toFloat())
+                    val x = sweepX - dp(8).toFloat() - travel
+                    if (x < 0f || x > width) continue
+                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
+                    val y = height - snowBase * surfaceFactor - dp(3 + i % 5).toFloat()
+                    val length = dp(8 + i % 7).toFloat()
+                    canvas.drawLine(x, y, x - length, y - dp(1 + i % 3).toFloat(), paint)
+                }
+                paint.style = android.graphics.Paint.Style.FILL
             }
             postInvalidateOnAnimation()
         }
