@@ -41,7 +41,7 @@ jobs:
           import re
           def once(old, new, label):
               global s
-              pattern = r"\\s+".join(re.escape(part) for part in old.split())
+              pattern = r"\s+".join(re.escape(part) for part in old.split())
               s, count = re.subn(pattern, lambda _: new, s, count=1)
               if count != 1:
                   raise SystemExit("Patch anchor not found: " + label)
