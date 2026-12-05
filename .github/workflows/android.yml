@@ -331,7 +331,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APK="$(find /tmp/vox -type f -path '*/outputs/apk/release/*.apk' -print -quit)"
+          APK="$(find /tmp/vox -type f -path '*/outputs/apk/debug/*.apk' -print -quit)"
           if [[ -z "$APK" ]]; then
             find /tmp/vox -type d -name build -print
             exit 1
