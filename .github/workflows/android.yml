@@ -294,25 +294,31 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("Local llama.cpp runtime, model download and offline APK installer permissions configured")
           PY
-      - name: Generate fresh VOX signing identity
+      - name: Restore persistent VOX signing identity
         shell: bash
+        env:
+          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }}
+          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
+          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
+          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
         run: |
           set -euo pipefail
+          set +x
+          : "${VOX_KEYSTORE_BASE64:?Missing GitHub secret VOX_KEYSTORE_BASE64}"
+          : "${VOX_KEYSTORE_PASSWORD:?Missing GitHub secret VOX_KEYSTORE_PASSWORD}"
+          : "${VOX_KEY_PASSWORD:?Missing GitHub secret VOX_KEY_PASSWORD}"
+          : "${VOX_KEY_ALIAS:?Missing GitHub secret VOX_KEY_ALIAS}"
           KEYSTORE="$RUNNER_TEMP/vox-release.jks"
-          STORE_PASS="$(openssl rand -hex 24)"
-          KEY_PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -v \
-            -keystore "$KEYSTORE" -storetype JKS \
-            -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
-            -alias vox-release -keyalg RSA -keysize 4096 -validity 10000 \
-            -dname "CN=VOX, OU=BotCore, O=BotCore, L=Online, ST=Online, C=US"
+          printf '%s' "$VOX_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          keytool -list -keystore "$KEYSTORE" -storetype JKS -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS" >/dev/null
           {
             echo "VOX_KEYSTORE_PATH=$KEYSTORE"
-            echo "VOX_KEYSTORE_PASSWORD=$STORE_PASS"
-            echo "VOX_KEY_PASSWORD=$KEY_PASS"
-            echo "VOX_KEY_ALIAS=vox-release"
+            echo "VOX_KEYSTORE_PASSWORD=$VOX_KEYSTORE_PASSWORD"
+            echo "VOX_KEY_PASSWORD=$VOX_KEY_PASSWORD"
+            echo "VOX_KEY_ALIAS=$VOX_KEY_ALIAS"
           } >> "$GITHUB_ENV"
-          echo "A new signing identity was generated for this build."
+          echo "Persistent VOX signing identity restored and validated."
       - name: Configure VOX identity and release signing
         run: |
           set -euo pipefail
@@ -332,6 +338,7 @@ jobs:
               signingConfigs {
                   create("voxRelease") {
                       storeFile = file(System.getenv("VOX_KEYSTORE_PATH"))
+                      storeType = "JKS"
                       storePassword = System.getenv("VOX_KEYSTORE_PASSWORD")
                       keyAlias = System.getenv("VOX_KEY_ALIAS")
                       keyPassword = System.getenv("VOX_KEY_PASSWORD")
