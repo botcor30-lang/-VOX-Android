@@ -1,0 +1,593 @@
+package com.botcore.vox
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.AlarmClock
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private var speech: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
+    private val bg = Color.rgb(10, 11, 12)
+    private val surface = Color.rgb(22, 24, 26)
+    private val surface2 = Color.rgb(29, 32, 34)
+    private val line = Color.rgb(65, 69, 72)
+    private val white = Color.rgb(240, 242, 243)
+    private val muted = Color.rgb(151, 158, 162)
+    private val accent = Color.rgb(170, 207, 207)
+    private lateinit var body: LinearLayout
+    private var statusView: TextView? = null
+    private var transcriptView: TextView? = null
+    private var currentTab = "home"
+    private var statusText = "Готов к работе"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        tts = TextToSpeech(this, this)
+        buildUi()
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(dp(20), dp(18), dp(20), dp(12))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(18))
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(label("VOX", 29f, white, true))
+        brand.addView(label("ГОЛОСОВОЕ УПРАВЛЕНИЕ", 9f, muted, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val local = label("●  LOCAL", 10f, accent, true).apply {
+            background = glass(16)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        header.addView(local)
+        root.addView(header)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            setPadding(0, 0, 0, dp(12))
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = glass(30)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            elevation = dp(12).toFloat()
+        }
+        dock.addView(navItem("◉", "Разговор") { startListening() }, weightLp())
+        dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
+        dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
+        dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(76)))
+        setContentView(root)
+        showHome()
+    }
+
+    private fun showHome() {
+        currentTab = "home"
+        body.removeAllViews()
+        body.addView(label("ТВОЙ ГОЛОС. ТВОИ ПРАВИЛА.", 10f, accent, true).apply {
+            setPadding(0, dp(10), 0, dp(12))
+        })
+        val hero = card().apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(25), dp(20), dp(25))
+        }
+        hero.addView(label("Готов слушать", 24f, white, true).apply { gravity = Gravity.CENTER })
+        hero.addView(label("Нажми «Разговор» в нижней панели\nи произнеси команду.", 14f, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(18))
+        })
+        val mic = label("◉", 34f, white, true).apply {
+            gravity = Gravity.CENTER
+            background = glass(100)
+            setPadding(dp(22), dp(15), dp(22), dp(15))
+            setOnClickListener { startListening() }
+        }
+        hero.addView(mic)
+        hero.addView(label(statusText, 13f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
+            statusView = this
+        })
+        hero.addView(label(prefs.getString("last_transcript", "Здесь появится распознанная команда") ?: "", 13f, muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(9), 0, 0)
+            transcriptView = this
+        })
+        body.addView(hero, fullLp(bottom = 16))
+
+        body.addView(label("БЫСТРЫЙ ДОСТУП", 10f, muted, true).apply {
+            setPadding(0, dp(8), 0, dp(10))
+        })
+        val quick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quick.addView(quickCard("Команды", "Подсказки и примеры") { showCommands() }, weightLp())
+        quick.addView(quickCard("Приложения", "Открыть на телефоне") { openAppsDialog() }, weightLp())
+        body.addView(quick, fullLp(bottom = 12))
+
+        body.addView(card().apply {
+            addView(label("ВСЁ ОСТАЁТСЯ НА ТЕЛЕФОНЕ", 11f, accent, true))
+            addView(label("История и созданные команды хранятся локально. VOX не отправляет их на собственный сервер.", 13f, muted).apply {
+                setPadding(0, dp(7), 0, 0)
+            })
+        }, fullLp(bottom = 16))
+        body.addView(label("ПОСЛЕДНЯЯ АКТИВНОСТЬ", 10f, muted, true).apply {
+            setPadding(0, dp(4), 0, dp(9))
+        })
+        body.addView(card().apply {
+            addView(label(prefs.getString("history", "")?.lineSequence()?.firstOrNull() ?: "Пока команд нет", 13f, white))
+        }, fullLp(bottom = 14))
+    }
+
+    private fun showCommands() {
+        currentTab = "commands"
+        body.removeAllViews()
+        body.addView(label("КОМАНДЫ И ВОЗМОЖНОСТИ", 10f, accent, true).apply {
+            setPadding(0, dp(10), 0, dp(8))
+        })
+        body.addView(label("Встроенные действия", 22f, white, true).apply {
+            setPadding(0, 0, 0, dp(12))
+        })
+        val examples = listOf(
+            "«Открой Telegram»" to "Запускает установленное приложение",
+            "«Открой Wi-Fi»" to "Переходит в системные настройки Wi-Fi",
+            "«Открой настройки»" to "Открывает настройки телефона",
+            "«Поставь будильник на 07:30»" to "Передаёт время системному приложению часов",
+            "«Покажи мои команды»" to "Напоминает о локальной истории"
+        )
+        examples.forEach { (title, desc) -> body.addView(card().apply {
+            addView(label(title, 15f, white, true))
+            addView(label(desc, 12f, muted).apply { setPadding(0, dp(5), 0, 0) }
+        }, fullLp(bottom = 8)) }
+
+        body.addView(label("МОИ КОМАНДЫ", 10f, muted, true).apply {
+            setPadding(0, dp(20), 0, dp(9))
+        })
+        val commands = loadCommands()
+        if (commands.length() == 0) {
+            body.addView(card().apply {
+                addView(label("Пока нет своих команд", 14f, white, true))
+                addView(label("Создай команду через кнопку «Создать» снизу. Например: «Открой рабочее» → запуск нужного приложения.", 12f, muted).apply {
+                    setPadding(0, dp(6), 0, 0)
+                })
+            }, fullLp(bottom = 10))
+        } else {
+            for (i in 0 until commands.length()) {
+                val item = commands.optJSONObject(i) ?: continue
+                body.addView(card().apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    val textCol = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                    textCol.addView(label(item.optString("phrase"), 14f, white, true))
+                    textCol.addView(label(actionDescription(item), 11f, muted).apply { setPadding(0, dp(4), 0, 0) })
+                    addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label("×", 22f, muted).apply {
+                        setPadding(dp(12), dp(4), dp(4), dp(4))
+                        setOnClickListener { deleteCommand(i); showCommands() }
+                    })
+                }, fullLp(bottom = 8))
+            }
+        }
+        body.addView(label("ПЛАВАЮЩАЯ КНОПКА", 10f, muted, true).apply {
+            setPadding(0, dp(20), 0, dp(9))
+        })
+        body.addView(card().apply {
+            addView(label("Быстрый доступ поверх приложений", 14f, white, true))
+            addView(label("Android отдельно спросит разрешение на отображение поверх других окон.", 12f, muted).apply {
+                setPadding(0, dp(5), 0, dp(12))
+            })
+            addView(actionChip("Включить плавающую кнопку") { enableFloating() })
+        }, fullLp(bottom = 12))
+        body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
+            setPadding(0, dp(16), 0, dp(8))
+        })
+        body.addView(card().apply {
+            addView(label(prefs.getString("history", "Пока команд нет")?.ifBlank { "Пока команд нет" } ?: "Пока команд нет", 12f, muted))
+            addView(actionChip("Очистить историю") {
+                prefs.edit().remove("history").apply()
+                showCommands()
+            }.apply { setPadding(0, dp(12), 0, 0) })
+        }, fullLp(bottom = 12))
+    }
+
+    private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        background = selectableGlass()
+        addView(label(icon, 22f, white, true).apply { gravity = Gravity.CENTER })
+        addView(label(title, 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+        setOnClickListener { action() }
+    }
+
+    private fun quickCard(title: String, desc: String, action: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = glass(18)
+        setPadding(dp(13), dp(15), dp(13), dp(15))
+        addView(label(title, 14f, white, true))
+        addView(label(desc, 11f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        setOnClickListener { action() }
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = glass(22)
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+    }
+
+    private fun actionChip(text: String, action: () -> Unit) = label(text, 13f, white, true).apply {
+        gravity = Gravity.CENTER
+        background = glass(14)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        setOnClickListener { action() }
+    }
+
+    private fun startListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
+            setStatus("Нужно разрешение на микрофон")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setStatus("Распознавание речи недоступно")
+            speak("Распознавание речи недоступно")
+            return
+        }
+        try {
+            speech?.destroy()
+            speech = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            else SpeechRecognizer.createSpeechRecognizer(this)
+            speech?.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { setStatus("Слушаю тебя…") }
+                override fun onBeginningOfSpeech() { setStatus("Говори…") }
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { setStatus("Обрабатываю команду…") }
+                override fun onError(error: Int) { setStatus("Не удалось распознать речь. Попробуй ещё раз.") }
+                override fun onResults(results: Bundle?) {
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (spoken.isNullOrBlank()) setStatus("Команда не распознана")
+                    else {
+                        prefs.edit().putString("last_transcript", "«$spoken»").apply()
+                        transcriptView?.text = "«$spoken»"
+                        execute(spoken)
+                    }
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!partial.isNullOrBlank()) transcriptView?.text = partial
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+            speech?.startListening(intent)
+        } catch (_: Exception) {
+            setStatus("Не удалось запустить микрофон")
+        }
+    }
+
+    private fun execute(raw: String) {
+        val command = raw.lowercase(Locale("ru")).trim()
+        val custom = loadCommands()
+        for (i in 0 until custom.length()) {
+            val item = custom.optJSONObject(i) ?: continue
+            val phrase = item.optString("phrase").lowercase(Locale("ru")).trim()
+            if (phrase.isNotBlank() && command.contains(phrase)) {
+                addHistory(raw, "Своя команда")
+                runCustom(item, raw)
+                return
+            }
+        }
+        when {
+            command.contains("telegram") -> launchByName("telegram")
+            command.contains("whatsapp") -> launchByName("whatsapp")
+            command.contains("youtube") -> launchByName("youtube")
+            command.contains("браузер") || command.contains("chrome") || command.contains("интернет") -> launchByName("chrome")
+            command.contains("калькулятор") -> launchByName("калькулятор")
+            command.contains("wi-fi") || command.contains("wifi") || command.contains("вайф") -> openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi")
+            command.contains("настройк") -> openSettings(Settings.ACTION_SETTINGS, "Открываю настройки")
+            command.contains("будильник") || command.contains("будиль") -> setAlarmFrom(command)
+            command.contains("мои команд") || command.contains("истори") -> { showCommands(); setStatus("Твои команды на этом телефоне") }
+            command.contains("без звука") || command.contains("режим тишины") -> openSettings(Settings.ACTION_SOUND_SETTINGS, "Открой настройки звука")
+            else -> { setStatus("Пока не знаю эту команду. Создай её в VOX."); speak("Пока я не знаю эту команду. Её можно создать в приложении.") }
+        }
+        addHistory(raw, statusText)
+    }
+
+    private fun createCommandDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), 0)
+        }
+        val phrase = EditText(this).apply {
+            hint = "Например: открой рабочее"
+            setSingleLine(true)
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(12)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+        val typeLabel = label("ДЕЙСТВИЕ", 10f, muted, true).apply { setPadding(0, dp(14), 0, dp(6)) }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Открыть приложение", "Открыть Wi-Fi", "Открыть настройки", "Поставить будильник"))
+        }
+        val payload = EditText(this).apply {
+            hint = "Приложение или время, например Telegram / 07:30"
+            setSingleLine(true)
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(12)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+        box.addView(label("ФРАЗА ДЛЯ АКТИВАЦИИ", 10f, muted, true))
+        box.addView(phrase, fullLp(top = 6))
+        box.addView(typeLabel)
+        box.addView(spinner, fullLp())
+        box.addView(label("ПАРАМЕТР ДЕЙСТВИЯ", 10f, muted, true).apply { setPadding(0, dp(14), 0, dp(6)) })
+        box.addView(payload, fullLp())
+        val dialog = AlertDialog.Builder(this).setTitle("Новая команда")
+            .setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(muted)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val p = phrase.text.toString().trim()
+                val v = payload.text.toString().trim()
+                if (p.length < 2) { phrase.error = "Напиши фразу для команды"; return@setOnClickListener }
+                val kind = when (spinner.selectedItemPosition) { 0 -> "app"; 1 -> "wifi"; 2 -> "settings"; else -> "alarm" }
+                if ((kind == "app" || kind == "alarm") && v.isBlank()) { payload.error = "Укажи приложение или время"; return@setOnClickListener }
+                val arr = loadCommands()
+                arr.put(JSONObject().put("phrase", p).put("type", kind).put("value", v))
+                prefs.edit().putString("custom_commands", arr.toString()).apply()
+                dialog.dismiss()
+                setStatus("Команда сохранена на телефоне")
+                if (currentTab == "commands") showCommands()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun loadCommands(): JSONArray = try {
+        JSONArray(prefs.getString("custom_commands", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun deleteCommand(index: Int) {
+        val old = loadCommands()
+        val next = JSONArray()
+        for (i in 0 until old.length()) if (i != index) next.put(old.optJSONObject(i))
+        prefs.edit().putString("custom_commands", next.toString()).apply()
+    }
+
+    private fun actionDescription(item: JSONObject): String = when (item.optString("type")) {
+        "app" -> "Открыть приложение: " + item.optString("value")
+        "wifi" -> "Открыть настройки Wi-Fi"
+        "settings" -> "Открыть настройки телефона"
+        "alarm" -> "Поставить будильник: " + item.optString("value")
+        else -> "Действие"
+    }
+
+    private fun runCustom(item: JSONObject, raw: String) {
+        when (item.optString("type")) {
+            "app" -> launchByName(item.optString("value"))
+            "wifi" -> openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi")
+            "settings" -> openSettings(Settings.ACTION_SETTINGS, "Открываю настройки")
+            "alarm" -> setAlarmFrom(item.optString("value").ifBlank { raw })
+        }
+    }
+
+    private fun openAppsDialog() {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .sortedBy { pm.getApplicationLabel(it).toString().lowercase(Locale.getDefault()) }
+        if (apps.isEmpty()) { setStatus("Не нашёл приложений для запуска"); return }
+        val labels = apps.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Открыть приложение")
+            .setItems(labels) { _, which ->
+                val app = apps[which]
+                val launch = pm.getLaunchIntentForPackage(app.packageName)
+                if (launch != null) {
+                    startActivity(launch)
+                    setStatus("Открыто: " + labels[which])
+                    addHistory("Открыть " + labels[which], "Выполнено")
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun launchByName(name: String) {
+        val pm = packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val match = apps.firstOrNull {
+            pm.getApplicationLabel(it.activityInfo.applicationInfo).toString().contains(name, ignoreCase = true) ||
+                it.activityInfo.packageName.contains(name, ignoreCase = true)
+        }
+        if (match != null) {
+            val pkg = match.activityInfo.packageName
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                startActivity(launch)
+                setStatus("Открыто: " + pm.getApplicationLabel(match.activityInfo.applicationInfo))
+                speak("Открываю приложение")
+                return
+            }
+        }
+        setStatus("Не нашёл приложение: $name")
+        speak("Не нашёл приложение $name")
+    }
+
+    private fun openSettings(action: String, message: String) {
+        try {
+            startActivity(Intent(action))
+            setStatus(message)
+            speak(message)
+        } catch (_: Exception) { setStatus("Это действие недоступно на устройстве") }
+    }
+
+    private fun setAlarmFrom(command: String) {
+        val match = Regex("(\\d{1,2})[:.](\\d{2})").find(command)
+        if (match == null) {
+            setStatus("Укажи время, например 07:30")
+            speak("Назови время, например семь тридцать")
+            return
+        }
+        val hour = match.groupValues[1].toIntOrNull() ?: return
+        val minute = match.groupValues[2].toIntOrNull() ?: return
+        if (hour !in 0..23 || minute !in 0..59) { setStatus("Некорректное время"); return }
+        try {
+            val alarm = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            }
+            startActivity(alarm)
+            setStatus("Передал будильник системным часам")
+            speak("Открываю создание будильника")
+        } catch (_: Exception) { setStatus("Не удалось открыть приложение часов") }
+    }
+
+    private fun enableFloating() {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 200)
+        } else {
+            startService(Intent(this, FloatingService::class.java))
+            setStatus("Плавающая кнопка включена")
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 200) {
+            if (Settings.canDrawOverlays(this)) {
+                startService(Intent(this, FloatingService::class.java))
+                setStatus("Плавающая кнопка включена")
+                if (currentTab == "commands") showCommands()
+            } else setStatus("Разрешение не выдано")
+        }
+    }
+
+    private fun addHistory(command: String, result: String) {
+        val old = prefs.getString("history", "") ?: ""
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val line = "$time  ·  $command  ·  $result"
+        prefs.edit().putString("history", (line + "\n" + old).lines().take(20).joinToString("\n")).apply()
+        prefs.edit().putString("last_transcript", "«$command»").apply()
+    }
+
+    private fun setStatus(value: String) {
+        statusText = value
+        statusView?.text = value
+    }
+
+    private fun speak(text: String) {
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vox-${System.currentTimeMillis()}")
+    }
+
+    override fun onInit(code: Int) {
+        if (code == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                setStatus("Микрофон разрешён. Можно говорить.")
+                startListening()
+            } else setStatus("Без микрофона голосовые команды недоступны")
+        }
+    }
+
+    override fun onDestroy() {
+        speech?.destroy()
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        if (bold) typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        includeFontPadding = false
+    }
+
+    private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(224, 25, 27, 29))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(115, 115, 122, 126))
+    }
+
+    private fun selectableGlass(): android.graphics.drawable.Drawable {
+        val pressed = GradientDrawable().apply { setColor(Color.argb(190, 75, 82, 85)); cornerRadius = dp(18).toFloat() }
+        val normal = GradientDrawable().apply { setColor(Color.TRANSPARENT); cornerRadius = dp(18).toFloat() }
+        return android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), pressed)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun fullLp(top: Int = 0, bottom: Int = 0) =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(top); bottomMargin = dp(bottom)
+        }
+
+    private fun weightLp() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+}
