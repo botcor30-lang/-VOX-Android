@@ -12,6 +12,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.AlarmClock
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -48,6 +50,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var mainOrb: TextView? = null
     private var chatDrawer: PopupWindow? = null
     private var showingChatId: String? = null
+    private val promptHandler = Handler(Looper.getMainLooper())
+    private var promptRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -138,6 +142,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showConversation() {
         currentTab = "conversation"
+        promptRunnable?.let { promptHandler.removeCallbacks(it) }
         body.removeAllViews()
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -151,6 +156,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { showChatDrawer() }
         })
         body.addView(top, fullLp(bottom = 8))
+
+        val prompts = listOf(
+            "Какие планы?",
+            "Чем займёмся?",
+            "О чём думаешь?",
+            "Что делаем?",
+            "С чего начнём?",
+            "Есть идеи?",
+            "Что у тебя на уме?",
+            "Куда направим энергию?",
+            "Что сегодня создаём?",
+            "Готов что-нибудь замутить?"
+        )
+        val prompt = label(prompts.first(), 25f, white, true).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setPadding(dp(12), dp(110), dp(12), dp(110))
+            alpha = 1f
+        }
+        body.addView(prompt, fullLp(top = 8, bottom = 8))
+
+        var promptIndex = 0
+        val rotator = object : Runnable {
+            override fun run() {
+                if (currentTab != "conversation" || isFinishing) return
+                promptIndex = (promptIndex + 1) % prompts.size
+                prompt.animate().alpha(0f).setDuration(220).withEndAction {
+                    prompt.text = prompts[promptIndex]
+                    prompt.animate().alpha(1f).setDuration(320).start()
+                }.start()
+                promptHandler.postDelayed(this, 3200)
+            }
+        }
+        promptRunnable = rotator
+        promptHandler.postDelayed(rotator, 3200)
         animateScreen()
     }
 
