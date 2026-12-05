@@ -394,7 +394,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "recipient" -> {
                 prefs.edit().putString("telegram_recipient", raw.trim())
                     .putString("awaiting_telegram_step", "message").apply()
-                setStatus("Что написать для \${raw.trim()}?")
+                setStatus("Что написать для " + raw.trim() + "?")
                 speak("Что написать?")
                 appendChatMessage("assistant", statusText)
                 if (currentTab == "conversation") showConversation()
