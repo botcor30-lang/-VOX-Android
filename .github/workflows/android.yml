@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'VOX_Android_MVP.zip'
+      - 'overrides/**'
       - '.github/workflows/android.yml'
 
 jobs:
@@ -30,21 +31,10 @@ jobs:
         run: |
           mkdir -p /tmp/vox
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
+          cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
+          cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
-
-      - name: Inspect VOX source layout
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root=Path('/tmp/vox')
-          for p in sorted(root.rglob('*')):
-              if p.is_file():
-                  print('\\n===== '+str(p)+' =====')
-                  if p.suffix in ('.kt','.java','.xml','.md','.kts'):
-                      try: print(p.read_text(encoding='utf-8'))
-                      except Exception as e: print(e)
-          PY
 
       - name: Configure Android JVM targets
         run: |
