@@ -94,3 +94,5 @@ jobs:
           name: VOX-APK
           path: VOX.apk
           if-no-files-found: error
+
+# UI redesign build inspection
