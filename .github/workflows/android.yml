@@ -199,6 +199,16 @@ jobs:
           if not has_speech_query:
               intent_query = ET.SubElement(queries, "intent")
               ET.SubElement(intent_query, "action", {android+"name": "android.speech.RecognitionService"})
+          has_launcher_query = any(
+              intent.find("action") is not None and
+              intent.find("action").get(android+"name") == "android.intent.action.MAIN" and
+              any(cat.get(android+"name") == "android.intent.category.LAUNCHER" for cat in intent.findall("category"))
+              for intent in queries.findall("intent")
+          )
+          if not has_launcher_query:
+              launcher_query = ET.SubElement(queries, "intent")
+              ET.SubElement(launcher_query, "action", {android+"name": "android.intent.action.MAIN"})
+              ET.SubElement(launcher_query, "category", {android+"name": "android.intent.category.LAUNCHER"})
           for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
@@ -225,9 +235,10 @@ jobs:
           colors = res / "values" / "vox_icon_colors.xml"
           colors.write_text("""<resources><color name="vox_icon_bg">#0A0B0C</color></resources>""", encoding="utf-8")
           (res / "drawable" / "vox_icon_fg.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-            <path android:fillColor="#182324" android:pathData="M54,8 A46,46 0,1 0,54 100 A46,46 0,1 0,54 8"/>
-            <path android:fillColor="#00000000" android:strokeColor="#A9D2D0" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M28,33 L52,78 L80,29"/>
-            <path android:fillColor="#D9F0EE" android:pathData="M78,75 A5,5 0,1 0,78 85 A5,5 0,1 0,78 75"/>
+            <path android:fillColor="#101718" android:pathData="M54,8 A46,46 0,1 0,54 100 A46,46 0,1 0,54 8"/>
+            <path android:fillColor="#00000000" android:strokeColor="#426866" android:strokeWidth="3" android:pathData="M54,13 A41,41 0,1 0,54 95 A41,41 0,1 0,54 13"/>
+            <path android:fillColor="#00000000" android:strokeColor="#B5E2DE" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M30,47 L30,61 M42,35 L42,73 M54,25 L54,83 M66,35 L66,73 M78,47 L78,61"/>
+            <path android:fillColor="#E1F5F2" android:pathData="M54,49 A5,5 0,1 0,54 59 A5,5 0,1 0,54 49"/>
           </vector>""", encoding="utf-8")
           print("VOX island, message preference, expanded commands and adaptive icon configured")
           PY
