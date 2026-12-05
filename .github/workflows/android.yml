@@ -1,4 +1,5 @@
 name: Build VOX APK
+# Rebuild requested for the snowplow animation update
 
 on:
   workflow_dispatch:
