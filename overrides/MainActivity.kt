@@ -1345,7 +1345,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setSelection(fontFamilies.indexOfFirst { it.second == (prefs.getString("font_family", "sans-serif") ?: "sans-serif") }.coerceAtLeast(0))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
-                override fun onItemSelected(parent: android.widget.AdapterView<*>?, position: Int, id: Long) {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     prefs.edit().putString("font_family", fontFamilies[position].second).apply()
                     applyTypography(rootView)
                 }
@@ -1444,7 +1444,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
+            if (!prefs.getBoolean("snow_enabled", false) || currentTab != "conversation" || visibility != View.VISIBLE || width <= 0 || height <= 0) return
             val now = System.nanoTime()
             val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
             lastFrame = now
@@ -2016,21 +2016,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         typeface = Typeface.create(family, if (bold && chosenStyle == 0) Typeface.BOLD else style)
         val palette = intArrayOf(Color.rgb(240,242,243),Color.rgb(180,225,235),Color.rgb(170,225,205),Color.rgb(205,190,245),Color.rgb(245,220,190),Color.rgb(185,192,200))
         setTextColor(if (color == white) palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)] else color)
-        tag = Pair(size, color)
+        tag = Triple(size, color, bold)
         includeFontPadding = false
     }
 
     private fun applyTypography(view: View) {
         if (view is TextView) {
-            val meta = view.tag as? Pair<*, *>
+            val meta = view.tag as? Triple<*, *, *>
             val baseSize = meta?.first as? Float
             val originalColor = meta?.second as? Int
+            val originalBold = meta?.third as? Boolean ?: false
             if (baseSize != null) view.textSize = baseSize * prefs.getInt("font_scale",100).coerceIn(75,145) / 100f
             val family = prefs.getString("font_family","sans-serif") ?: "sans-serif"
             val selectedStyle = prefs.getInt("font_style",0).coerceIn(0,3)
             val boldByDefault = selectedStyle == 1 || selectedStyle == 3
-            val style = when (selectedStyle) { 1 -> Typeface.BOLD; 2 -> Typeface.ITALIC; 3 -> Typeface.BOLD_ITALIC; else -> if (view.typeface?.isBold == true) Typeface.BOLD else Typeface.NORMAL }
-            view.typeface = Typeface.create(family, if (boldByDefault) style else if (selectedStyle == 0 && view.typeface?.isBold == true) Typeface.BOLD else style)
+            val style = when (selectedStyle) { 1 -> Typeface.BOLD; 2 -> Typeface.ITALIC; 3 -> Typeface.BOLD_ITALIC; else -> if (originalBold) Typeface.BOLD else Typeface.NORMAL }
+            view.typeface = Typeface.create(family, style)
             if (originalColor == white) {
                 val palette = intArrayOf(Color.rgb(240,242,243),Color.rgb(180,225,235),Color.rgb(170,225,205),Color.rgb(205,190,245),Color.rgb(245,220,190),Color.rgb(185,192,200))
                 view.setTextColor(palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)])
