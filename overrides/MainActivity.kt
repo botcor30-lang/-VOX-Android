@@ -1054,7 +1054,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         GiftPalette("Marine Blue",0xFF315A87.toInt(),0xFF11243F.toInt(),0xFFAAC8E8.toInt(),Color.WHITE),
         GiftPalette("Mustard",0xFFD4A53D.toInt(),0xFF6C4818.toInt(),0xFFFFE1A0.toInt(),0xFF38270D.toInt()),
         GiftPalette("Old Gold",0xFFC39A43.toInt(),0xFF61451D.toInt(),0xFFFFE4A2.toInt(),0xFF30230D.toInt()),
-        GiftPalette("Black",0xFF303236.toInt(),0xFF090A0C.toInt(),0xFF7D858F.toInt(),Color.WHITE)
+        GiftPalette("Black",0xFF303236.toInt(),0xFF090A0C.toInt(),0xFF7D858F.toInt(),Color.WHITE),
+        GiftPalette("Arctic Ice",0xFFB6E2F2.toInt(),0xFF315C78.toInt(),0xFFE9FAFF.toInt(),0xFF142D3A.toInt()),
+        GiftPalette("Solar Flare",0xFFFFB84D.toInt(),0xFF8A2E22.toInt(),0xFFFFE5A8.toInt(),Color.WHITE),
+        GiftPalette("Obsidian Violet",0xFF553A75.toInt(),0xFF100E1C.toInt(),0xFFC6A2F2.toInt(),Color.WHITE),
+        GiftPalette("Glacier Mint",0xFF9DE8D2.toInt(),0xFF276B68.toInt(),0xFFE2FFF4.toInt(),0xFF163B37.toInt()),
+        GiftPalette("Solaris",0xFFFFD27D.toInt(),0xFFB34C37.toInt(),0xFFFFF0C2.toInt(),0xFF49271A.toInt()),
+        GiftPalette("Deep Space",0xFF384B72.toInt(),0xFF090D1B.toInt(),0xFF9EB9F2.toInt(),Color.WHITE),
+        GiftPalette("Aurora",0xFF5CC9A7.toInt(),0xFF433A83.toInt(),0xFFD3FFE9.toInt(),Color.WHITE),
+        GiftPalette("Blood Moon",0xFFB44750.toInt(),0xFF240E1A.toInt(),0xFFFFB6A8.toInt(),Color.WHITE),
+        GiftPalette("Opal",0xFFC9D7E7.toInt(),0xFF746A9D.toInt(),0xFFFFF5FF.toInt(),0xFF29243B.toInt()),
+        GiftPalette("Graphite",0xFF626B75.toInt(),0xFF15191F.toInt(),0xFFD2DAE2.toInt(),Color.WHITE),
+        GiftPalette("Lava",0xFFFF7048.toInt(),0xFF491426.toInt(),0xFFFFC18E.toInt(),Color.WHITE),
+        GiftPalette("Blueberry",0xFF6375D6.toInt(),0xFF20234E.toInt(),0xFFD1D8FF.toInt(),Color.WHITE),
+        GiftPalette("Peach Pearl",0xFFFFC6A8.toInt(),0xFF8D5263.toInt(),0xFFFFF0E5.toInt(),0xFF3C2630.toInt()),
+        GiftPalette("Glowing Moss",0xFF8DAE62.toInt(),0xFF263B2B.toInt(),0xFFE1F6A9.toInt(),0xFF1D2A1C.toInt()),
+        GiftPalette("Cosmic Pink",0xFFE76AB5.toInt(),0xFF37205D.toInt(),0xFFFFD3F1.toInt(),Color.WHITE),
+        GiftPalette("Frozen Steel",0xFF9AB4C7.toInt(),0xFF344B63.toInt(),0xFFE8F7FF.toInt(),0xFF172C3C.toInt()),
+        GiftPalette("Royal Teal",0xFF218F91.toInt(),0xFF102D42.toInt(),0xFFB5F4E9.toInt(),Color.WHITE),
+        GiftPalette("Velvet Red",0xFFB94C63.toInt(),0xFF42182D.toInt(),0xFFFFC0C9.toInt(),Color.WHITE),
+        GiftPalette("Lemon Ice",0xFFE0E887.toInt(),0xFF68713B.toInt(),0xFFF9FFD2.toInt(),0xFF30351B.toInt()),
+        GiftPalette("Neon Orchid",0xFFD34DDB.toInt(),0xFF39165D.toInt(),0xFFFFC7FF.toInt(),Color.WHITE)
     )
 
     private fun tuneColor(color: Int): Int {
