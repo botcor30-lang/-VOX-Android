@@ -296,10 +296,10 @@ jobs:
           PY
       - name: Configure permanent VOX identity and signing
         env:
-          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }
+          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }}
+          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
+          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
+          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           if [[ -z "${VOX_KEYSTORE_BASE64:-}" || -z "${VOX_KEYSTORE_PASSWORD:-}" || -z "${VOX_KEY_ALIAS:-}" || -z "${VOX_KEY_PASSWORD:-}" ]]; then
@@ -343,9 +343,9 @@ jobs:
       - name: Build APK
         env:
           VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }
+          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
+          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
+          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
         run: |
           cd "$PROJECT_ROOT"
           gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
