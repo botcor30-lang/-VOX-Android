@@ -179,7 +179,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
         examples.forEach { (title, desc) -> body.addView(card().apply {
             addView(label(title, 15f, white, true))
-            addView(label(desc, 12f, muted).apply { setPadding(0, dp(5), 0, 0) }
+            addView(label(desc, 12f, muted).apply { setPadding(0, dp(5), 0, 0) })
         }, fullLp(bottom = 8)) }
 
         body.addView(label("МОИ КОМАНДЫ", 10f, muted, true).apply {
