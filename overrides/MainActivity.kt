@@ -95,6 +95,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         shortcuts.addView(actionChip("Приложения") { openAppsDialog() }, LinearLayout.LayoutParams(0, dp(44), 1f))
         shortcuts.addView(actionChip("История") { showHistory() }, LinearLayout.LayoutParams(0, dp(44), 1f))
         body.addView(shortcuts, fullLp(bottom = 16))
+        body.addView(card().apply {
+            addView(label("ПЛАВАЮЩИЙ ОСТРОВОК", 10f, accent, true).apply { letterSpacing = .12f })
+            addView(label("Мини-панель VOX поверх других приложений. Нажми на неё, чтобы сразу запустить прослушивание.", 12f, muted).apply {
+                setPadding(0, dp(7), 0, dp(12))
+            })
+            addView(actionChip("ВКЛЮЧИТЬ ОСТРОВОК") { enableFloating() }, fullLp(bottom = 4))
+            addView(actionChip("ВЫКЛЮЧИТЬ ОСТРОВОК") {
+                stopService(Intent(this@MainActivity, FloatingService::class.java))
+                setStatus("Плавающий островок выключен")
+            })
+        }, fullLp(bottom = 16))
         body.addView(label("ПОСЛЕДНЯЯ АКТИВНОСТЬ",9f,muted,true).apply{letterSpacing=.14f;setPadding(dp(2),0,0,dp(10))})
         val last=prefs.getString("history","")?.lineSequence()?.firstOrNull() ?: "Пока нет активности"
         body.addView(label(last,12f,white).apply{background=glass(16);setPadding(dp(14),dp(14),dp(14),dp(14))},fullLp(bottom=12))
@@ -655,21 +666,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun enableFloating() {
-        if (!Settings.canDrawOverlays(this)) {
-            startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 200)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            try {
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 200)
+            } catch (_: Exception) {
+                setStatus("Не удалось открыть разрешение «Поверх других окон»")
+            }
         } else {
-            startService(Intent(this, FloatingService::class.java))
-            setStatus("Плавающая кнопка включена")
+            try {
+                startService(Intent(this, FloatingService::class.java))
+                setStatus("Плавающий островок включён")
+            } catch (_: Exception) {
+                setStatus("Не удалось запустить островок")
+            }
         }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == 200) {
-            if (Settings.canDrawOverlays(this)) {
-                startService(Intent(this, FloatingService::class.java))
-                setStatus("Плавающая кнопка включена")
-                if (currentTab == "commands") showCommands()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                try {
+                    startService(Intent(this, FloatingService::class.java))
+                    setStatus("Плавающий островок включён")
+                    if (currentTab == "commands") showCommands() else if (currentTab == "home") showHome()
+                } catch (_: Exception) {
+                    setStatus("Не удалось запустить островок")
+                }
             } else setStatus("Разрешение не выдано")
         }
     }
