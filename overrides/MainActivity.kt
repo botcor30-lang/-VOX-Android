@@ -46,7 +46,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
-        updateSnowControls()
     private var statusText = "Готов к работе"
     private var isListening = false
     private var mainOrb: TextView? = null
