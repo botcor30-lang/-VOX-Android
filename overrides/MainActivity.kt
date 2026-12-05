@@ -1099,7 +1099,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private inner class GiftBackdropDrawable(
         private val palette: GiftPalette,
         private val radius: Int = 0,
-        private val borderColor: Int = Color.TRANSPARENT
+        private val borderColor: Int = Color.TRANSPARENT,
+        private val applyGlow: Boolean = true
     ) : android.graphics.drawable.Drawable() {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         override fun draw(canvas: android.graphics.Canvas) {
@@ -1126,7 +1127,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             canvas.drawRect(b,p)
             p.shader = null
 
-            val glow = prefs.getInt("backdrop_glow", 45).coerceIn(0,100)
+            val glow = if (applyGlow) prefs.getInt("backdrop_glow", 45).coerceIn(0,100) else 0
             if (glow > 0) {
                 p.shader = android.graphics.RadialGradient(b.left + b.width()*.76f,b.top + b.height()*.18f,
                     b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(tuneColor(palette.symbol)),Color.green(tuneColor(palette.symbol)),Color.blue(tuneColor(palette.symbol))),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
@@ -1206,7 +1207,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val swatch = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GiftBackdropDrawable(palette, dp(16), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255))
+                background = GiftBackdropDrawable(palette, dp(16), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255), applyGlow = false)
                 setPadding(dp(14), dp(14), dp(14), dp(14))
                 addView(label("✦", 19f, palette.text, true))
                 addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
