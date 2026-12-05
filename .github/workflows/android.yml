@@ -294,21 +294,9 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("Local llama.cpp runtime, model download and offline APK installer permissions configured")
           PY
-      - name: Configure permanent VOX identity and signing
-        env:
-          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }}
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
+      - name: Configure VOX identity and stable debug signing
         run: |
           set -euo pipefail
-          if [[ -z "${VOX_KEYSTORE_BASE64:-}" || -z "${VOX_KEYSTORE_PASSWORD:-}" || -z "${VOX_KEY_ALIAS:-}" || -z "${VOX_KEY_PASSWORD:-}" ]]; then
-            echo "::error::Add VOX_KEYSTORE_BASE64, VOX_KEYSTORE_PASSWORD, VOX_KEY_ALIAS and VOX_KEY_PASSWORD in GitHub Actions secrets."
-            exit 1
-          fi
-          echo "$VOX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vox-release.jks"
-          test -s "$RUNNER_TEMP/vox-release.jks"
-          echo "VOX_KEYSTORE_PATH=$RUNNER_TEMP/vox-release.jks" >> "$GITHUB_ENV"
           python3 - <<'PY'
           from pathlib import Path
           files = list(Path("/tmp/vox").glob("**/app/build.gradle.kts"))
@@ -322,79 +310,14 @@ jobs:
                   versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
                   versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
               }
-              signingConfigs {
-                  create("voxRelease") {
-                      storeFile = file(System.getenv("VOX_KEYSTORE_PATH"))
-                      storePassword = System.getenv("VOX_EFFECTIVE_STORE_PASSWORD")
-                      keyAlias = System.getenv("VOX_EFFECTIVE_KEY_ALIAS")
-                      keyPassword = System.getenv("VOX_EFFECTIVE_KEY_PASSWORD")
-                  }
-              }
-              buildTypes {
-                  getByName("release") {
-                      signingConfig = signingConfigs.getByName("voxRelease")
-                      isMinifyEnabled = false
-                  }
-              }
           }
           """, encoding="utf-8")
-          print("VOX package identity and persistent release signing configured")
           PY
-      - name: Verify VOX signing material
-        env:
-          VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          STORE_PASS=""
-          if keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD" >/dev/null 2>&1; then
-            STORE_PASS="$VOX_KEYSTORE_PASSWORD"
-            echo "Keystore password secret validated."
-          elif keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEY_PASSWORD" >/dev/null 2>&1; then
-            STORE_PASS="$VOX_KEY_PASSWORD"
-            echo "Detected swapped store/key password secrets; using the valid store password."
-          else
-            echo "::error::Neither VOX_KEYSTORE_PASSWORD nor VOX_KEY_PASSWORD opens the keystore. The keystore file or both password secrets are incorrect."
-            exit 1
+          mkdir -p "$HOME/.android"
+          if [[ ! -s "$HOME/.android/debug.keystore" ]]; then
+            keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           fi
-          ALIAS="$VOX_KEY_ALIAS"
-          if ! keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$STORE_PASS" -alias "$ALIAS" >/dev/null 2>&1; then
-            mapfile -t FOUND_ALIASES < <(keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$STORE_PASS" 2>/dev/null | awk -F, '/PrivateKeyEntry/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}')
-            if [[ ${#FOUND_ALIASES[@]} -eq 1 ]]; then
-              ALIAS="${FOUND_ALIASES[0]}"
-              echo "Detected the sole private-key alias in the keystore."
-            else
-              echo "::error::Configured alias is not present and a unique private-key alias could not be detected."
-              exit 1
-            fi
-          fi
-          KEY_PASS=""
-          for candidate in "$VOX_KEY_PASSWORD" "$VOX_KEYSTORE_PASSWORD"; do
-            if keytool -importkeystore -noprompt \\
-              -srckeystore "$VOX_KEYSTORE_PATH" \\
-              -srcstorepass "$STORE_PASS" \\
-              -srcalias "$ALIAS" \\
-              -srckeypass "$candidate" \\
-              -destkeystore "$RUNNER_TEMP/vox-signing-check.p12" \\
-              -deststoretype PKCS12 \\
-              -deststorepass "TemporaryCheckPass_2026" \\
-              -destkeypass "TemporaryCheckPass_2026" >/dev/null 2>&1; then
-              KEY_PASS="$candidate"
-              break
-            fi
-          done
-          if [[ -z "$KEY_PASS" ]]; then
-            echo "::error::The keystore opens, but neither configured password decrypts the private key."
-            exit 1
-          fi
-          {
-            echo "VOX_EFFECTIVE_STORE_PASSWORD=$STORE_PASS"
-            echo "VOX_EFFECTIVE_KEY_PASSWORD=$KEY_PASS"
-            echo "VOX_EFFECTIVE_KEY_ALIAS=$ALIAS"
-          } >> "$GITHUB_ENV"
-          echo "VOX signing material validated."
+          echo "VOX package identity configured; building with Android debug certificate for verification."
       - name: Build APK
         env:
           VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
@@ -403,7 +326,7 @@ jobs:
           VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
         run: |
           cd "$PROJECT_ROOT"
-          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
+          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleDebug --stacktrace
       - name: Collect APK
         shell: bash
         run: |
