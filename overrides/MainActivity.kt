@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -62,11 +64,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
     private var snowMachineButton: TextView? = null
+    private var generationProgressBar: ProgressBar? = null
+    private var generationProgressLabel: TextView? = null
+    private var aiProgressPercent: Int = -1
+    private var aiProgressStage: String = ""
+    private var aiProgressRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
@@ -181,7 +189,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
         dock.addView(navItem("⚙", "Настройки") { showSettings() }, weightLp())
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
-        setContentView(root); showConversation()
+        setContentView(root)
+        root.isFocusableInTouchMode = true
+        root.requestFocus()
+        showConversation()
     }
 
     private fun promptOptions(): List<String> = listOf(
@@ -267,15 +278,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         homePromptView = prompt
         body.addView(prompt, fullLp(top = 8, bottom = 8))
+        generationProgressBar = null
+        generationProgressLabel = null
+        if (aiProgressPercent >= 0) {
+            val progressBlock = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = glass(14)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            generationProgressLabel = label("QWEN · $aiProgressPercent%", 10f, accent, true)
+            progressBlock.addView(generationProgressLabel)
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = aiProgressPercent
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 52, 54))
+            }
+            generationProgressBar = bar
+            progressBlock.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
+            progressBlock.addView(label(aiProgressStage, 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            body.addView(progressBlock, fullLp(bottom = 10))
+        }
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         val from = (recent.length() - 4).coerceAtLeast(0)
         for (i in from until recent.length()) {
             val msg = recent.optJSONObject(i) ?: continue
             val userMessage = msg.optString("role") == "user"
-            body.addView(card().apply {
-                addView(label(if (userMessage) "ТЫ" else "VOX", 9f, accent, true))
-                addView(label(msg.optString("text"), 13f, white).apply { setPadding(0, dp(5), 0, 0) })
-            }, fullLp(bottom = 7))
+            body.addView(chatMessageCard(if (userMessage) "ТЫ" else "VOX", msg.optString("text")), fullLp(bottom = 7))
         }
         animateScreen()
     }
@@ -459,7 +488,67 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(commandFieldView?.windowToken ?: window.decorView.windowToken, 0)
+            rootView.clearFocus()
+        } catch (_: Exception) {}
+    }
+
+    private fun copyChatText(text: String) {
+        if (text.isBlank()) return
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("VOX message", text))
+        setStatus("Сообщение скопировано")
+    }
+
+    private fun chatMessageCard(author: String, message: String): LinearLayout {
+        return card().apply {
+            addView(label(author, 9f, accent, true))
+            addView(label(message, 13f, white).apply { setPadding(0, dp(5), 0, dp(5)) })
+            addView(label("Копировать", 10f, muted, true).apply {
+                gravity = Gravity.END
+                setPadding(dp(8), dp(5), dp(2), dp(2))
+                setOnClickListener { copyChatText(message) }
+            })
+        }
+    }
+
+    private fun updateAiProgress(percent: Int, stage: String) {
+        aiProgressPercent = percent.coerceIn(0, 100)
+        aiProgressStage = stage
+        generationProgressBar?.progress = aiProgressPercent
+        generationProgressLabel?.text = "QWEN · $aiProgressPercent%"
+        if (currentTab == "conversation" && generationProgressBar == null) showConversation()
+    }
+
+    private fun stopAiProgress() {
+        aiProgressRunnable?.let { promptHandler.removeCallbacks(it) }
+        aiProgressRunnable = null
+    }
+
+    private fun startAiGenerationEstimate() {
+        stopAiProgress()
+        val started = android.os.SystemClock.elapsedRealtime()
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                val elapsedSeconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000L
+                // llama.cpp wrapper returns a complete response, not token events.
+                // This is an explicitly approximate elapsed-time indicator, capped until completion.
+                val estimate = (12 + (elapsedSeconds / 2L).toInt()).coerceIn(12, 90)
+                updateAiProgress(estimate, "Qwen генерирует ответ · примерный прогресс")
+                promptHandler.postDelayed(this, 1500L)
+            }
+        }
+        aiProgressRunnable = task
+        updateAiProgress(12, "Qwen генерирует ответ · примерный прогресс")
+        promptHandler.postDelayed(task, 1500L)
+    }
+
     private fun animateScreen() {
+        hideKeyboard()
         body.alpha = 0f
         body.translationY = dp(10).toFloat()
         body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
@@ -771,6 +860,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun runLocalAi(raw: String) {
+        stopAiProgress()
+        updateAiProgress(3, "Подготовка локальной модели…")
         setStatus("Локальная модель готовится к ответу…")
         homePromptView?.text = "Локальная модель готовится к ответу…"
         Thread {
@@ -781,22 +872,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         runOnUiThread {
                             if (!isFinishing && !isDestroyed) {
                                 setStatus(stage)
-                                homePromptView?.text = stage
+                                if (stage.contains("думает локально", ignoreCase = true)) {
+                                    startAiGenerationEstimate()
+                                } else {
+                                    val downloadPercent = Regex("(\\d{1,3})%").find(stage)?.groupValues?.get(1)?.toIntOrNull()
+                                    if (downloadPercent != null) updateAiProgress(downloadPercent, "Загрузка модели Qwen на телефон")
+                                    else if (aiProgressPercent < 12) updateAiProgress(8, stage)
+                                }
                             }
                         }
                     }
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
+                    stopAiProgress()
+                    updateAiProgress(100, "Готово")
                     setStatus(answer)
                     speak(answer)
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
+                    promptHandler.postDelayed({
+                        aiProgressPercent = -1
+                        generationProgressBar = null
+                        generationProgressLabel = null
+                        if (!isFinishing && !isDestroyed && currentTab == "conversation") showConversation()
+                    }, 1800L)
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
+                    stopAiProgress()
+                    aiProgressPercent = -1
+                    generationProgressBar = null
+                    generationProgressLabel = null
                     val fallback = conversationReply(raw)
                     val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
                     setStatus(message)
@@ -2175,10 +2284,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         for (i in 0 until messages.length()) {
             val msg = messages.optJSONObject(i) ?: continue
             val isUser = msg.optString("role") == "user"
-            body.addView(card().apply {
-                addView(label(if (isUser) "ТЫ" else "VOX", 9f, accent, true))
-                addView(label(msg.optString("text"), 13f, white).apply { setPadding(0, dp(5), 0, 0) })
-            }, fullLp(bottom = 7))
+            body.addView(chatMessageCard(if (isUser) "ТЫ" else "VOX", msg.optString("text")), fullLp(bottom = 7))
         }
         body.addView(actionChip("← К ГЛАВНОМУ ЭКРАНУ") { showConversation() }, fullLp(top = 10))
         animateScreen()
