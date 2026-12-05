@@ -184,7 +184,7 @@ jobs:
           ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
           tree = ET.parse(manifest)
           mroot = tree.getroot()
-          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO"]:
+          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
           app = mroot.find("application")
@@ -192,7 +192,9 @@ jobs:
           app.set(android+"icon", "@mipmap/ic_launcher")
           app.set(android+"roundIcon", "@mipmap/ic_launcher")
           if not any(x.get(android+"name") == ".FloatingService" for x in app.findall("service")):
-              ET.SubElement(app, "service", {android+"name": ".FloatingService", android+"exported": "false"})
+              ET.SubElement(app, "service", {android+"name": ".FloatingService", android+"exported": "false", android+"foregroundServiceType": "dataSync"})
+          else:
+              next(x for x in app.findall("service") if x.get(android+"name") == ".FloatingService").set(android+"foregroundServiceType", "dataSync")
           if not any(x.get(android+"name") == ".ScheduledActionReceiver" for x in app.findall("receiver")):
               ET.SubElement(app, "receiver", {android+"name": ".ScheduledActionReceiver", android+"exported": "false"})
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
