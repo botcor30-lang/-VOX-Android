@@ -157,11 +157,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         sendButtonView = sendButton
-        sendButton.visibility = View.GONE
+        sendButton.visibility = View.VISIBLE
         commandField.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                sendButton.visibility = if (!voiceDictationActive && !isListening && !s.isNullOrBlank()) View.VISIBLE else View.GONE
+                refreshSendButton()
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
@@ -358,6 +358,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         field.setSelection(field.text.length)
     }
 
+    private fun refreshSendButton() {
+        val button = sendButtonView ?: return
+        val hasText = !commandFieldView?.text.isNullOrBlank()
+        button.visibility = View.VISIBLE
+        button.isEnabled = hasText && !voiceDictationActive && !isListening
+        button.alpha = if (button.isEnabled) 1f else 0.42f
+    }
+
     private fun stopListening() {
         try { speech?.stopListening(); speech?.cancel(); speech?.destroy() } catch (_: Exception) {}
         speech = null
@@ -435,7 +443,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("Android отдельно спросит разрешение на отображение поверх других окон.", 12f, muted).apply {
                 setPadding(0, dp(5), 0, dp(12))
             })
-            addView(actionChip("Включить плавающую кнопку") { enableFloating() })
+            addView(actionChip("Включить плавающую кнопку") { enableFloating() }, fullLp(bottom = 7))
+            addView(actionChip("Выключить плавающую кнопку") { disableFloating() })
         }, fullLp(bottom = 12))
         body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
             setPadding(0, dp(16), 0, dp(8))
@@ -501,17 +510,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun startListening() {
         voiceDictationActive = true
-        sendButtonView?.visibility = View.GONE
+        refreshSendButton()
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             voiceDictationActive = false
-            sendButtonView?.visibility = if (commandFieldView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            refreshSendButton()
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
             setStatus("Нужно разрешение на микрофон")
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             voiceDictationActive = false
-            sendButtonView?.visibility = if (commandFieldView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            refreshSendButton()
             setStatus("На телефоне не найден сервис распознавания речи. Проверь Google Speech Services.")
             speak("Не найден сервис распознавания речи")
             return
@@ -529,7 +538,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onError(error: Int) {
                     isListening = false
                     voiceDictationActive = false
-                    sendButtonView?.visibility = if (commandFieldView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+                    refreshSendButton()
                     mainOrb?.text = "◉"
                     animateComposerMic(false)
                     val reason = when (error) {
@@ -553,13 +562,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     animateComposerMic(false)
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (spoken.isNullOrBlank()) {
-                        sendButtonView?.visibility = View.GONE
+                        refreshSendButton()
                         setStatus("Не удалось разобрать речь")
                     } else {
                         prefs.edit().putString("last_transcript", spoken).apply()
                         transcriptView?.text = spoken
                         commandFieldView?.text?.clear()
-                        sendButtonView?.visibility = View.GONE
+                        refreshSendButton()
                         setStatus("Распознано. Выполняю…")
                         execute(spoken)
                     }
@@ -590,7 +599,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
             isListening = false
             voiceDictationActive = false
-            sendButtonView?.visibility = if (commandFieldView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+            refreshSendButton()
             animateComposerMic(false)
             setStatus("Не удалось запустить микрофон")
         }
@@ -1970,6 +1979,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) {
                 setStatus("Не удалось запустить островок")
             }
+        }
+    }
+
+    private fun disableFloating() {
+        try {
+            stopService(Intent(this, FloatingService::class.java))
+            setStatus("Плавающий островок выключен")
+        } catch (_: Exception) {
+            setStatus("Не удалось выключить островок")
         }
     }
 
