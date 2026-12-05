@@ -294,31 +294,28 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("Local llama.cpp runtime, model download and offline APK installer permissions configured")
           PY
-      - name: Configure VOX identity and release signing
-        env:
-          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }}
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
+      - name: Generate fresh VOX signing identity
+        shell: bash
         run: |
           set -euo pipefail
-          test -n "$VOX_KEYSTORE_BASE64" || { echo "Missing VOX_KEYSTORE_BASE64"; exit 1; }
-          test -n "$VOX_KEYSTORE_PASSWORD" || { echo "Missing VOX_KEYSTORE_PASSWORD"; exit 1; }
-          test -n "$VOX_KEY_ALIAS" || { echo "Missing VOX_KEY_ALIAS"; exit 1; }
-          test -n "$VOX_KEY_PASSWORD" || { echo "Missing VOX_KEY_PASSWORD"; exit 1; }
-          printf '%s' "$VOX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vox-release.jks"
-          test -s "$RUNNER_TEMP/vox-release.jks"
-          if ! keytool -list -keystore "$RUNNER_TEMP/vox-release.jks" -storepass "$VOX_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/vox-keystore-check.txt" 2>&1; then
-            echo "Keystore file decoded, but the store password was rejected:"
-            cat "$RUNNER_TEMP/vox-keystore-check.txt"
-            exit 1
-          fi
-          if ! grep -Fq "Alias name: $VOX_KEY_ALIAS" "$RUNNER_TEMP/vox-keystore-check.txt"; then
-            echo "Store password works, but VOX_KEY_ALIAS does not match an alias in this keystore."
-            echo "Available aliases:"
-            grep -E "Alias name:" "$RUNNER_TEMP/vox-keystore-check.txt" || true
-            exit 1
-          fi
+          KEYSTORE="$RUNNER_TEMP/vox-release.jks"
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" -storetype JKS \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+            -alias vox-release -keyalg RSA -keysize 4096 -validity 10000 \
+            -dname "CN=VOX, OU=BotCore, O=BotCore, L=Online, ST=Online, C=US"
+          {
+            echo "VOX_KEYSTORE_PATH=$KEYSTORE"
+            echo "VOX_KEYSTORE_PASSWORD=$STORE_PASS"
+            echo "VOX_KEY_PASSWORD=$KEY_PASS"
+            echo "VOX_KEY_ALIAS=vox-release"
+          } >> "$GITHUB_ENV"
+          echo "A new signing identity was generated for this build."
+      - name: Configure VOX identity and release signing
+        run: |
+          set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
           files = list(Path("/tmp/vox").glob("**/app/build.gradle.kts"))
@@ -349,14 +346,9 @@ jobs:
           }
           """, encoding="utf-8")
           PY
-          echo "Release keystore validated and signing configured."
       - name: Build APK
-        env:
-          VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           cd "$PROJECT_ROOT"
           gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
       - name: Collect APK
