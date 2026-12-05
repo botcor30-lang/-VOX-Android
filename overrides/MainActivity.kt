@@ -232,6 +232,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showConversation() {
         currentTab = "conversation"
+        snowOverlay?.invalidate()
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         homePromptView = null
         refreshHomePrompt()
@@ -1579,6 +1580,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("current_chat_id", id).apply()
         showingChatId = id
         currentTab = "conversation"
+        snowOverlay?.invalidate()
         body.removeAllViews()
         val chat = currentChat()
         body.addView(label("ЧАТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
