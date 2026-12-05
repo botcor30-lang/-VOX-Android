@@ -530,7 +530,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = false
             visibility = if (historyContent.childCount == 0) View.GONE else View.INVISIBLE
-            addView(historyContent, ScrollView.LayoutParams(
+            addView(historyContent, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
