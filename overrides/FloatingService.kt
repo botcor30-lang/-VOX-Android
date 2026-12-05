@@ -2,6 +2,13 @@ package com.botcore.vox
 
 import android.Manifest
 import android.app.Service
+import android.app.AlertDialog
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.widget.EditText
+import android.text.InputType
+import java.util.Calendar
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -53,7 +60,11 @@ class FloatingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
-        if (island != null) return START_STICKY
+        val scheduled = intent?.getStringExtra("vox_scheduled_command")
+        if (island != null) {
+            if (!scheduled.isNullOrBlank()) handleCommand(scheduled)
+            return START_STICKY
+        }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val root = LinearLayout(this).apply {
@@ -115,7 +126,8 @@ class FloatingService : Service() {
         root.addView(mic, LinearLayout.LayoutParams(dp(32), dp(32)))
 
         root.setOnClickListener { if (listening) stopListening() else startListening() }
-        root.setOnLongClickListener { stopListening(); stopSelf(); true }
+        root.setOnLongClickListener { showTextInput(); true }
+        root.contentDescription = "VOX. Нажми для голоса, удерживай для ввода текста"
         root.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -155,6 +167,7 @@ class FloatingService : Service() {
         try {
             wm?.addView(root, params)
             island = root
+            if (!scheduled.isNullOrBlank()) root.postDelayed({ handleCommand(scheduled) }, 350)
             root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
                 .setInterpolator(DecelerateInterpolator()).start()
         } catch (_: Exception) { stopSelf() }
@@ -251,7 +264,60 @@ class FloatingService : Service() {
         }
     }
 
+
+    private fun showTextInput() {
+        try {
+            val field = EditText(this).apply {
+                hint = "Команда или: в 10:40 ..."
+                setTextColor(Color.WHITE)
+                setHintTextColor(Color.LTGRAY)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = black(14)
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Команда VOX")
+                .setView(field)
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Выполнить") { _, _ ->
+                    val value = field.text?.toString()?.trim().orEmpty()
+                    if (value.isNotBlank()) handleCommand(value)
+                }.create()
+            dialog.window?.setType(if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE)
+            dialog.show()
+            dialog.window?.setType(if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE)
+            dialog.window?.setLayout(dp(320), -2)
+            field.requestFocus()
+            setState("ВВОД ТЕКСТА")
+        } catch (_: Exception) { setState("НЕ УДАЛОСЬ ОТКРЫТЬ ВВОД") }
+    }
+
+    private fun scheduleIfRequested(raw: String): Boolean {
+        val match = Regex("(?i)\\bв\\s+(\\d{1,2}):(\\d{2})\\b").find(raw) ?: return false
+        val hour = match.groupValues[1].toIntOrNull() ?: return false
+        val minute = match.groupValues[2].toIntOrNull() ?: return false
+        if (hour !in 0..23 || minute !in 0..59) { setState("НЕВЕРНОЕ ВРЕМЯ"); return true }
+        val command = raw.removeRange(match.range).trim()
+        if (command.isBlank()) { setState("ДОБАВЬ КОМАНДУ"); return true }
+        val calendar = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
+        }
+        try {
+            val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
+            val alarmIntent = Intent(this, ScheduledActionReceiver::class.java).putExtra("command", command).putExtra("id", id)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            val pending = PendingIntent.getBroadcast(this, id, alarmIntent, flags)
+            val alarms = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, calendar.timeInMillis, pending)
+            getSharedPreferences("vox_scheduled", Context.MODE_PRIVATE).edit().putString(id.toString(), "$hour:$minute|$command").apply()
+            setState("ЗАПЛАНИРОВАНО НА %02d:%02d".format(hour, minute))
+            return true
+        } catch (_: Exception) { setState("НЕ УДАЛОСЬ ЗАПЛАНИРОВАТЬ"); return true }
+    }
+
     private fun handleCommand(raw: String) {
+        if (scheduleIfRequested(raw)) return
         val c = raw.lowercase(Locale("ru")).trim()
         setState("ВЫПОЛНЯЮ")
         try {
