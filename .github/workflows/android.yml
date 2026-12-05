@@ -294,29 +294,36 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("Local llama.cpp runtime, model download and offline APK installer permissions configured")
           PY
-      - name: Restore persistent VOX signing identity
+      - name: Restore persistent VOX signing identity (single secret)
         shell: bash
         env:
-          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }}
-          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
-          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
-          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
+          VOX_SIGNING_BUNDLE: ${{ secrets.VOX_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
           set +x
-          : "${VOX_KEYSTORE_BASE64:?Missing GitHub secret VOX_KEYSTORE_BASE64}"
-          : "${VOX_KEYSTORE_PASSWORD:?Missing GitHub secret VOX_KEYSTORE_PASSWORD}"
-          : "${VOX_KEY_PASSWORD:?Missing GitHub secret VOX_KEY_PASSWORD}"
-          : "${VOX_KEY_ALIAS:?Missing GitHub secret VOX_KEY_ALIAS}"
-          KEYSTORE="$RUNNER_TEMP/vox-release.jks"
-          printf '%s' "$VOX_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          : "${VOX_SIGNING_BUNDLE:?Missing GitHub secret VOX_SIGNING_BUNDLE}"
+          BUNDLE="$RUNNER_TEMP/vox-signing-bundle.zip"
+          SIGNING_DIR="$RUNNER_TEMP/vox-signing"
+          printf '%s' "$VOX_SIGNING_BUNDLE" | base64 --decode > "$BUNDLE"
+          test -s "$BUNDLE"
+          mkdir -p "$SIGNING_DIR"
+          unzip -q "$BUNDLE" -d "$SIGNING_DIR"
+          KEYSTORE="$SIGNING_DIR/vox-release.jks"
+          PROPERTIES="$SIGNING_DIR/bundle.properties"
           test -s "$KEYSTORE"
-          keytool -list -keystore "$KEYSTORE" -storetype JKS -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS" >/dev/null
+          test -s "$PROPERTIES"
+          STORE_PASSWORD="$(sed -n 's/^STORE_PASSWORD=//p' "$PROPERTIES")"
+          KEY_PASSWORD="$(sed -n 's/^KEY_PASSWORD=//p' "$PROPERTIES")"
+          KEY_ALIAS="$(sed -n 's/^KEY_ALIAS=//p' "$PROPERTIES")"
+          : "${STORE_PASSWORD:?Missing store password in signing bundle}"
+          : "${KEY_PASSWORD:?Missing key password in signing bundle}"
+          : "${KEY_ALIAS:?Missing key alias in signing bundle}"
+          keytool -list -keystore "$KEYSTORE" -storetype JKS -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           {
             echo "VOX_KEYSTORE_PATH=$KEYSTORE"
-            echo "VOX_KEYSTORE_PASSWORD=$VOX_KEYSTORE_PASSWORD"
-            echo "VOX_KEY_PASSWORD=$VOX_KEY_PASSWORD"
-            echo "VOX_KEY_ALIAS=$VOX_KEY_ALIAS"
+            echo "VOX_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "VOX_KEY_PASSWORD=$KEY_PASSWORD"
+            echo "VOX_KEY_ALIAS=$KEY_ALIAS"
           } >> "$GITHUB_ENV"
           echo "Persistent VOX signing identity restored and validated."
       - name: Configure VOX identity and release signing
