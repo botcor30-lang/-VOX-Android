@@ -1100,7 +1100,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val palette: GiftPalette,
         private val radius: Int = 0,
         private val borderColor: Int = Color.TRANSPARENT,
-        private val applyGlow: Boolean = true
+        private val applyGlow: Boolean = true,
+        private val applyTuning: Boolean = true
     ) : android.graphics.drawable.Drawable() {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         override fun draw(canvas: android.graphics.Canvas) {
@@ -1111,9 +1112,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), android.graphics.Path.Direction.CW)
             }
             canvas.clipPath(path)
-            val c1 = tuneColor(palette.center)
-            val c2 = tuneColor(palette.edge)
-            val c3 = tuneColor(Color.rgb(7,9,12))
+            // Palette previews stay at their original colors, independent of backdrop tuning.
+            val c1 = if (applyTuning) tuneColor(palette.center) else palette.center
+            val c2 = if (applyTuning) tuneColor(palette.edge) else palette.edge
+            val c3 = if (applyTuning) tuneColor(Color.rgb(7,9,12)) else Color.rgb(7,9,12)
             val angle = prefs.getInt("backdrop_gradient", 0)
             val cx = b.exactCenterX()
             val cy = b.exactCenterY()
@@ -1129,8 +1131,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
             val glow = if (applyGlow) prefs.getInt("backdrop_glow", 45).coerceIn(0,100) else 0
             if (glow > 0) {
+                val glowColor = if (applyTuning) tuneColor(palette.symbol) else palette.symbol
                 p.shader = android.graphics.RadialGradient(b.left + b.width()*.76f,b.top + b.height()*.18f,
-                    b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(tuneColor(palette.symbol)),Color.green(tuneColor(palette.symbol)),Color.blue(tuneColor(palette.symbol))),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
+                    b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(glowColor),Color.green(glowColor),Color.blue(glowColor)),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
                 canvas.drawRect(b,p)
                 p.shader = null
             }
@@ -1138,7 +1141,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val opacity = prefs.getInt("backdrop_pattern_opacity", 24).coerceIn(0,100)
             val style = prefs.getInt("backdrop_pattern", 0)
             if (opacity > 0) {
-                p.color = palette.symbol
+                p.color = if (applyTuning) tuneColor(palette.symbol) else palette.symbol
                 p.alpha = opacity * 2
                 p.style = android.graphics.Paint.Style.STROKE
                 p.strokeWidth = (1.0f + opacity / 70f) * resources.displayMetrics.density
@@ -1207,7 +1210,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val swatch = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GiftBackdropDrawable(palette, dp(16), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255), applyGlow = false)
+                background = GiftBackdropDrawable(palette, dp(16), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255), applyGlow = false, applyTuning = false)
                 setPadding(dp(14), dp(14), dp(14), dp(14))
                 addView(label("✦", 19f, palette.text, true))
                 addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
