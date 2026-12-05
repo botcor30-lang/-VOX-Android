@@ -340,6 +340,27 @@ jobs:
           """, encoding="utf-8")
           print("VOX package identity and persistent release signing configured")
           PY
+      - name: Verify VOX signing material
+        env:
+          VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
+          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }}
+          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }}
+          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          echo "Checking keystore password and alias..."
+          keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS" >/dev/null
+          echo "Keystore password and alias are valid. Checking private-key password..."
+          keytool -importkeystore -noprompt \\
+            -srckeystore "$VOX_KEYSTORE_PATH" \\
+            -srcstorepass "$VOX_KEYSTORE_PASSWORD" \\
+            -srcalias "$VOX_KEY_ALIAS" \\
+            -srckeypass "$VOX_KEY_PASSWORD" \\
+            -destkeystore "$RUNNER_TEMP/vox-signing-check.p12" \\
+            -deststoretype PKCS12 \\
+            -deststorepass "TemporaryCheckPass_2026" \\
+            -destkeypass "TemporaryCheckPass_2026" >/dev/null
+          echo "VOX signing material verified."
       - name: Build APK
         env:
           VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
