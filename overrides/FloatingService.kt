@@ -10,46 +10,129 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
 
 class FloatingService : Service() {
     private var wm: WindowManager? = null
-    private var bubble: TextView? = null
+    private var island: LinearLayout? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var downX = 0
+    private var downY = 0
+    private var startX = 0
+    private var startY = 0
+    private var moved = false
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
-        if (bubble != null) return START_STICKY
+        if (island != null) return START_STICKY
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val view = TextView(this).apply {
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(7), dp(15), dp(7))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.rgb(13, 15, 17))
+                setStroke(dp(1), Color.argb(210, 116, 157, 158))
+            }
+            elevation = dp(12).toFloat()
+        }
+        val mark = TextView(this).apply {
             text = "V"
-            textSize = 18f
+            textSize = 16f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(235, 239, 240))
+            setTextColor(Color.rgb(190, 225, 222))
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.argb(235, 27, 29, 31))
-                setStroke(2, Color.argb(180, 130, 137, 140))
+                setColor(Color.rgb(31, 42, 43))
+                setStroke(dp(1), Color.argb(170, 125, 190, 187))
             }
-            elevation = 12f
-            setOnClickListener {
-                val i = packageManager.getLaunchIntentForPackage(packageName)
-                i?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                if (i != null) startActivity(i)
-            }
-            setOnLongClickListener { stopSelf(); true }
         }
+        root.addView(mark, LinearLayout.LayoutParams(dp(32), dp(32)))
+        val title = TextView(this).apply {
+            text = "VOX"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(dp(10), 0, dp(9), 0)
+        }
+        root.addView(title)
+        val mic = TextView(this).apply {
+            text = "●"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(174, 220, 216))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(32, 43, 44))
+            }
+        }
+        root.addView(mic, LinearLayout.LayoutParams(dp(30), dp(30)))
+
+        root.setOnClickListener {
+            if (!moved) {
+                val launch = packageManager.getLaunchIntentForPackage(packageName)
+                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                launch?.putExtra("vox_listen_now", true)
+                if (launch != null) startActivity(launch)
+            }
+        }
+        root.setOnLongClickListener { stopSelf(); true }
+        root.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    moved = false
+                    downX = event.rawX.toInt()
+                    downY = event.rawY.toInt()
+                    startX = params?.x ?: 0
+                    startY = params?.y ?: 0
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX.toInt() - downX
+                    val dy = event.rawY.toInt() - downY
+                    if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) moved = true
+                    params?.let { p ->
+                        p.x = (startX - dx).coerceAtLeast(0)
+                        p.y = (startY + dy).coerceAtLeast(0)
+                        try { wm?.updateViewLayout(root, p) } catch (_: Exception) {}
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) root.performClick()
+                    true
+                }
+                else -> true
+            }
+        }
+
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                    else WindowManager.LayoutParams.TYPE_PHONE
-        val params = WindowManager.LayoutParams(
-            58, 58, type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.END; x = 24; y = 220 }
-        wm?.addView(view, params)
-        bubble = view
+        params = WindowManager.LayoutParams(
+            dp(142), dp(48), type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = dp(12) }
+        try {
+            wm?.addView(root, params)
+            island = root
+        } catch (_: Exception) { stopSelf() }
         return START_STICKY
     }
 
-    override fun onDestroy() { bubble?.let { wm?.removeView(it) }; bubble = null; super.onDestroy() }
+    override fun onDestroy() {
+        island?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
+        island = null
+        super.onDestroy()
+    }
     override fun onBind(intent: Intent?): IBinder? = null
 }
