@@ -318,7 +318,7 @@ jobs:
           p.write_text(p.read_text(encoding="utf-8") + """
           android {
               defaultConfig {
-                  applicationId = "com.botcore.vox.next"
+                  applicationId = "com.botcore.vox"
                   versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
                   versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
               }
@@ -327,7 +327,7 @@ jobs:
                       storeFile = file(System.getenv("VOX_KEYSTORE_PATH"))
                       storePassword = System.getenv("VOX_KEYSTORE_PASSWORD")
                       keyAlias = System.getenv("VOX_KEY_ALIAS")
-                      keyPassword = System.getenv("VOX_KEYSTORE_PASSWORD")
+                      keyPassword = System.getenv("VOX_KEY_PASSWORD")
                   }
               }
               buildTypes {
