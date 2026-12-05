@@ -58,6 +58,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var micButtonView: TextView? = null
     private var sendButtonView: TextView? = null
     private var voiceDictationActive = false
+    private var snowOverlay: SnowOverlay? = null
+    private var snowMachineButton: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,10 +75,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(18), dp(14), dp(18), dp(12)) }
-        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        scroll.addView(body)
+        val contentFrame = FrameLayout(this).apply {
+            addView(scroll, FrameLayout.LayoutParams(-1, -1))
+            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
+            addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
+        }
+        root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -105,6 +113,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         commandFieldView = commandField
         composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
+        val machineButton = TextView(this).apply {
+            text = "🚜"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
+            setPadding(dp(2), 0, dp(2), 0)
+            setOnClickListener {
+                prefs.edit().putInt("snow_accumulation", 0).apply()
+                snowOverlay?.invalidate()
+                setStatus("Снег убран")
+            }
+        }
+        snowMachineButton = machineButton
+        composer.addView(machineButton, LinearLayout.LayoutParams(dp(38), dp(44)))
         val micButton = TextView(this).apply {
             text = "●"
             textSize = 17f
@@ -149,7 +171,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dock.addView(navItem("▤", "Планы") { showPlans() }, weightLp())
         dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
-        dock.addView(navItem("⚙", "Голос") { showVoiceSettings() }, weightLp())
+        dock.addView(navItem("⚙", "Настройки") { showSettings() }, weightLp())
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root); showConversation()
     }
@@ -920,6 +942,187 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             launchByName("яндекс")
         }
     }
+
+    private fun showSettings() {
+        currentTab = "settings"
+        body.removeAllViews()
+        body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
+        body.addView(card().apply {
+            addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
+            addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Фоны в стиле коллекционных подарков Telegram, градиенты и снег в диалогах.", 12f, muted))
+            setOnClickListener { showInterfaceCustomization() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ГОЛОС", 9f, muted, true))
+            addView(label("Голос и озвучка", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбор системного голоса и проверка звучания.", 12f, muted))
+            setOnClickListener { showVoiceSettings() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        animateScreen()
+    }
+
+    private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)
+
+    private fun giftPalettes(): List<GiftPalette> = listOf(
+        GiftPalette("Onyx Black",0xFF24272B.toInt(),0xFF080A0D.toInt(),0xFF68717C.toInt(),Color.WHITE),
+        GiftPalette("Midnight Blue",0xFF263B65.toInt(),0xFF09152E.toInt(),0xFF8EA9E8.toInt(),Color.WHITE),
+        GiftPalette("Silver Blue",0xFFB5C8D8.toInt(),0xFF536C82.toInt(),0xFFE8F2FA.toInt(),Color.WHITE),
+        GiftPalette("Strawberry",0xFFFF7897.toInt(),0xFF9C2348.toInt(),0xFFFFD5DF.toInt(),Color.WHITE),
+        GiftPalette("Copper",0xFFB8754E.toInt(),0xFF4D261C.toInt(),0xFFE7B08A.toInt(),Color.WHITE),
+        GiftPalette("Raspberry",0xFFD94D85.toInt(),0xFF681C4D.toInt(),0xFFFFB8D3.toInt(),Color.WHITE),
+        GiftPalette("Platinum",0xFFE1E4E8.toInt(),0xFF747C87.toInt(),0xFFFFFFFF.toInt(),0xFF18202A.toInt()),
+        GiftPalette("Ivory White",0xFFFFF0D2.toInt(),0xFF9B8064.toInt(),0xFFFFFFFF.toInt(),0xFF30271E.toInt()),
+        GiftPalette("Electric Purple",0xFFAA4CFF.toInt(),0xFF3B146F.toInt(),0xFFE0B8FF.toInt(),Color.WHITE),
+        GiftPalette("Electric Indigo",0xFF586BFF.toInt(),0xFF171B68.toInt(),0xFFB9C3FF.toInt(),Color.WHITE),
+        GiftPalette("Grape",0xFF9A5BBF.toInt(),0xFF3B1B59.toInt(),0xFFDAB2F4.toInt(),Color.WHITE),
+        GiftPalette("Desert Sand",0xFFD4B58A.toInt(),0xFF69513C.toInt(),0xFFF7E2BC.toInt(),Color.WHITE),
+        GiftPalette("Sky Blue",0xFF70C7F5.toInt(),0xFF205B92.toInt(),0xFFD2F1FF.toInt(),0xFF102B43.toInt()),
+        GiftPalette("Indigo Dye",0xFF4057A2.toInt(),0xFF151C4D.toInt(),0xFFAAB8FF.toInt(),Color.WHITE),
+        GiftPalette("AnyLight",0xFFE9E7D8.toInt(),0xFF878A7A.toInt(),Color.WHITE,0xFF20221D.toInt()),
+        GiftPalette("Olive",0xFF9A9A50.toInt(),0xFF45451F.toInt(),0xFFD8D99A.toInt(),Color.WHITE),
+        GiftPalette("Cappuccino",0xFFB78A6C.toInt(),0xFF50382D.toInt(),0xFFE8C9AE.toInt(),Color.WHITE),
+        GiftPalette("Mint Green",0xFF73C9A7.toInt(),0xFF205D4C.toInt(),0xFFC8F5E3.toInt(),0xFF14392F.toInt()),
+        GiftPalette("Coral Red",0xFFFF786C.toInt(),0xFF8E2E36.toInt(),0xFFFFD0C7.toInt(),Color.WHITE),
+        GiftPalette("Pacific Green",0xFF36A98A.toInt(),0xFF124B43.toInt(),0xFFA3E9D2.toInt(),Color.WHITE),
+        GiftPalette("Aquamarine",0xFF54C8C4.toInt(),0xFF1B5966.toInt(),0xFFCBFFFF.toInt(),0xFF10343A.toInt()),
+        GiftPalette("Sapphire",0xFF3979D8.toInt(),0xFF102D70.toInt(),0xFFB4D4FF.toInt(),Color.WHITE),
+        GiftPalette("Navy Blue",0xFF34527A.toInt(),0xFF101D35.toInt(),0xFF9CB9DE.toInt(),Color.WHITE),
+        GiftPalette("Steel Grey",0xFF8C9AA5.toInt(),0xFF3A444C.toInt(),0xFFD8E1E7.toInt(),Color.WHITE),
+        GiftPalette("Rosewood",0xFF9B5264.toInt(),0xFF431E32.toInt(),0xFFE8AFC0.toInt(),Color.WHITE),
+        GiftPalette("Caramel",0xFFC18A4F.toInt(),0xFF633A20.toInt(),0xFFFFD6A0.toInt(),Color.WHITE),
+        GiftPalette("Orange",0xFFFF9A35.toInt(),0xFF8A3D16.toInt(),0xFFFFD8A3.toInt(),Color.WHITE),
+        GiftPalette("English Violet",0xFF8860A8.toInt(),0xFF352044.toInt(),0xFFD7B9F0.toInt(),Color.WHITE),
+        GiftPalette("Turquoise",0xFF25BDB8.toInt(),0xFF07565D.toInt(),0xFFB2FFFA.toInt(),0xFF10343A.toInt()),
+        GiftPalette("Neon Blue",0xFF347BFF.toInt(),0xFF142A82.toInt(),0xFFB6D0FF.toInt(),Color.WHITE),
+        GiftPalette("Moonstone",0xFF9CAFC3.toInt(),0xFF43566D.toInt(),0xFFE4F0FF.toInt(),Color.WHITE),
+        GiftPalette("French Blue",0xFF548AC7.toInt(),0xFF1E3B70.toInt(),0xFFBBD8FF.toInt(),Color.WHITE),
+        GiftPalette("Khaki Green",0xFF9B9360.toInt(),0xFF4D472C.toInt(),0xFFE3D9A3.toInt(),Color.WHITE),
+        GiftPalette("Pistachio",0xFFB2C96D.toInt(),0xFF52632E.toInt(),0xFFEAF5B8.toInt(),0xFF263016.toInt()),
+        GiftPalette("Chocolate",0xFF855A48.toInt(),0xFF301C1A.toInt(),0xFFD5A68C.toInt(),Color.WHITE),
+        GiftPalette("Lavender",0xFFB39AE5.toInt(),0xFF514078.toInt(),0xFFE9DFFF.toInt(),0xFF30234D.toInt()),
+        GiftPalette("Purple",0xFF9854C9.toInt(),0xFF3D1B66.toInt(),0xFFE0B6FF.toInt(),Color.WHITE),
+        GiftPalette("Shamrock Green",0xFF36A96A.toInt(),0xFF12472F.toInt(),0xFFB5F2CB.toInt(),Color.WHITE),
+        GiftPalette("Burgundy",0xFF923B56.toInt(),0xFF3D1429.toInt(),0xFFE6A5B8.toInt(),Color.WHITE),
+        GiftPalette("Pine Green",0xFF287C61.toInt(),0xFF0D352B.toInt(),0xFFA3E1C9.toInt(),Color.WHITE),
+        GiftPalette("Roman Silver",0xFFB3B7BC.toInt(),0xFF555B64.toInt(),0xFFECEFF2.toInt(),0xFF24282D.toInt()),
+        GiftPalette("Satin Gold",0xFFE2BC69.toInt(),0xFF79501C.toInt(),0xFFFFE9B5.toInt(),0xFF3A2810.toInt()),
+        GiftPalette("Cobalt Blue",0xFF315FC4.toInt(),0xFF12265F.toInt(),0xFFAFC5FF.toInt(),Color.WHITE),
+        GiftPalette("Chestnut",0xFF995E42.toInt(),0xFF47251E.toInt(),0xFFE3B69B.toInt(),Color.WHITE),
+        GiftPalette("Carrot Juice",0xFFFF8D37.toInt(),0xFF8C3A17.toInt(),0xFFFFD3A1.toInt(),Color.WHITE),
+        GiftPalette("Battleship Grey",0xFF727E87.toInt(),0xFF303940.toInt(),0xFFD0D9DF.toInt(),Color.WHITE),
+        GiftPalette("Amber",0xFFFFB02E.toInt(),0xFF82430E.toInt(),0xFFFFE0A0.toInt(),Color.WHITE),
+        GiftPalette("Pure Gold",0xFFFFD36A.toInt(),0xFF8B5A16.toInt(),0xFFFFF0BC.toInt(),0xFF3D290D.toInt()),
+        GiftPalette("Pacific Cyan",0xFF27B7C9.toInt(),0xFF0D4C68.toInt(),0xFFB6F5FF.toInt(),Color.WHITE),
+        GiftPalette("Azure Blue",0xFF3F9BE8.toInt(),0xFF164A83.toInt(),0xFFC5E6FF.toInt(),Color.WHITE),
+        GiftPalette("Fandango",0xFFD04B9B.toInt(),0xFF5D1D62.toInt(),0xFFFFB9E4.toInt(),Color.WHITE),
+        GiftPalette("Cyberpunk",0xFFEC4BB8.toInt(),0xFF3A1C75.toInt(),0xFFFFC4F1.toInt(),Color.WHITE),
+        GiftPalette("Hunter Green",0xFF386B4A.toInt(),0xFF142F25.toInt(),0xFFB5E4C1.toInt(),Color.WHITE),
+        GiftPalette("Lemongrass",0xFFC7D65E.toInt(),0xFF586124.toInt(),0xFFF2F8B5.toInt(),0xFF303616.toInt()),
+        GiftPalette("Persimmon",0xFFE56A42.toInt(),0xFF702B25.toInt(),0xFFFFC1A8.toInt(),Color.WHITE),
+        GiftPalette("Dark Lilac",0xFF7652A5.toInt(),0xFF2D1A51.toInt(),0xFFD1B7F5.toInt(),Color.WHITE),
+        GiftPalette("Emerald",0xFF159B72.toInt(),0xFF064C3A.toInt(),0xFF9DF2D0.toInt(),Color.WHITE),
+        GiftPalette("Jade Green",0xFF35A98A.toInt(),0xFF124E43.toInt(),0xFFB6F3DF.toInt(),Color.WHITE),
+        GiftPalette("Mystic Pearl",0xFFE7DCEB.toInt(),0xFF77627F.toInt(),0xFFFFF6FF.toInt(),0xFF33243A.toInt()),
+        GiftPalette("Malachite",0xFF18A66B.toInt(),0xFF075337.toInt(),0xFFB5FFD7.toInt(),Color.WHITE)
+    )
+
+    private fun selectedBackdrop(): android.graphics.drawable.Drawable {
+        val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        val palette = giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(palette.center, palette.edge, Color.rgb(7,9,12))).apply { cornerRadius = 0f }
+    }
+
+    private fun showInterfaceCustomization() {
+        currentTab = "customization"
+        body.removeAllViews()
+        body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("Палитра фонов коллекционных подарков Telegram. Градиенты и декоративные оттенки.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        val selected = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        giftPalettes().forEach { palette ->
+            val swatch = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(palette.center, palette.edge, Color.rgb(7,9,12))).apply {
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255))
+                }
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                addView(label("✦", 19f, palette.text, true))
+                addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
+                if (palette.name == selected) addView(label("✓", 18f, palette.text, true))
+                setOnClickListener {
+                    prefs.edit().putString("interface_backdrop", palette.name).apply()
+                    window.statusBarColor = palette.edge
+                    window.navigationBarColor = palette.edge
+                    window.decorView.findViewById<View>(android.R.id.content)?.let { content ->
+                        if (content is ViewGroup && content.childCount > 0) content.getChildAt(0).background = selectedBackdrop()
+                    }
+                    showInterfaceCustomization()
+                }
+            }
+            body.addView(swatch, fullLp(bottom = 7))
+        }
+        body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
+        body.addView(label("СНЕГ В ДИАЛОГАХ", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
+        val snowSwitch = Switch(this).apply {
+            text = "Снегопад в чате"
+            setTextColor(white)
+            isChecked = prefs.getBoolean("snow_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("snow_enabled", checked).apply()
+                snowMachineButton?.visibility = if (checked) View.VISIBLE else View.GONE
+                snowOverlay?.invalidate()
+                setStatus(if (checked) "Снегопад включён" else "Снегопад выключен")
+            }
+        }
+        body.addView(snowSwitch, fullLp(bottom = 8))
+        body.addView(label("Снежинки будут падать и накапливаться внизу диалога. Машинка в строке ввода очищает снег. Накопление хранится на телефоне.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 8))
+        animateScreen()
+    }
+
+    private inner class SnowOverlay(context: Context) : View(context) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private var lastGrowth = System.currentTimeMillis()
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            if (!prefs.getBoolean("snow_enabled", false) || currentTab != "conversation") return
+            val now = System.currentTimeMillis()
+            val density = resources.displayMetrics.density
+            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+            if (now - lastGrowth > 3500L && level < 100) {
+                prefs.edit().putInt("snow_accumulation", level + 1).apply()
+                lastGrowth = now
+            }
+            val base = (height * (0.012f + level / 100f * 0.19f)).coerceAtMost(height * 0.22f)
+            paint.color = Color.argb(225, 238, 247, 255)
+            paint.style = android.graphics.Paint.Style.FILL
+            val mound = android.graphics.Path().apply {
+                moveTo(0f, height.toFloat())
+                cubicTo(width * .18f, height - base * .75f, width * .28f, height - base * 1.1f, width * .48f, height - base * .72f)
+                cubicTo(width * .68f, height - base * .35f, width * .82f, height - base * 1.25f, width.toFloat(), height - base * .65f)
+                lineTo(width.toFloat(), height.toFloat()); close()
+            }
+            canvas.drawPath(mound, paint)
+            paint.color = Color.argb(235, 255, 255, 255)
+            val phase = now / 28f
+            for (i in 0 until 34) {
+                val x = ((i * 73f + (i % 5) * 17f) % width.coerceAtLeast(1)).toFloat()
+                val y = ((i * 47f + phase * (0.55f + (i % 4) * .13f)) % height.coerceAtLeast(1)).toFloat()
+                canvas.drawCircle(x, y, (1.1f + (i % 4) * .55f) * density, paint)
+            }
+            postInvalidateDelayed(70)
+        }
+    }
+
+    private fun dividerLine(): View = View(this).apply { setBackgroundColor(Color.argb(55,255,255,255)) }
 
     private fun showVoiceSettings() {
         currentTab = "voice"
