@@ -46,6 +46,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
+        updateSnowControls()
     private var statusText = "Готов к работе"
     private var isListening = false
     private var mainOrb: TextView? = null
@@ -73,6 +74,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         refreshHomePrompt(force = true)
         buildUi()
+    }
+
+    private fun updateSnowControls() {
+        val enabled = prefs.getBoolean("snow_enabled", false)
+        snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
+        snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
+        snowOverlay?.invalidate()
     }
 
     private fun buildUi() {
@@ -232,6 +240,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showConversation() {
         currentTab = "conversation"
+        updateSnowControls()
         snowOverlay?.invalidate()
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         homePromptView = null
@@ -273,6 +282,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showPlans() {
         currentTab = "plans"
+        updateSnowControls()
         body.removeAllViews()
         body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Планы на сегодня", 28f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
@@ -310,6 +320,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showHistory() {
         currentTab = "history"
+        updateSnowControls()
         body.removeAllViews()
         body.addView(label("АКТИВНОСТЬ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(12)) })
         body.addView(label("История", 30f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
@@ -358,6 +369,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showCommands() {
         currentTab = "commands"
+        updateSnowControls()
         body.removeAllViews()
         body.addView(label("КОМАНДЫ И ВОЗМОЖНОСТИ", 10f, accent, true).apply {
             setPadding(0, dp(10), 0, dp(8))
@@ -946,6 +958,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showSettings() {
         currentTab = "settings"
+        updateSnowControls()
         body.removeAllViews()
         body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
@@ -1185,6 +1198,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showInterfaceCustomization() {
         currentTab = "customization"
+        updateSnowControls()
         body.removeAllViews()
         body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
@@ -1267,8 +1281,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isChecked = prefs.getBoolean("snow_enabled", false)
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean("snow_enabled", checked).apply()
-                snowMachineButton?.visibility = if (checked) View.VISIBLE else View.GONE
-                snowOverlay?.visibility = if (checked) View.VISIBLE else View.GONE
+                updateSnowControls()
                 snowOverlay?.resetAnimation()
                 setStatus(if (checked) "Снегопад включён" else "Снегопад выключен")
             }
@@ -1455,6 +1468,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
                         prefs.edit().putInt("snow_accumulation", 0).apply()
                         contactCharge = 0f
+                        // Clear old particle positions as well, so the removed snow cannot flash back.
+                        flakes.forEach { flake ->
+                            flake.y = -flake.radius * 2f
+                            flake.x = randomUnit() * width.coerceAtLeast(1)
+                        }
                         sweepX = -1f
                         snowMachineButton?.translationX = 0f
                         invalidate()
@@ -1481,7 +1499,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            if (!prefs.getBoolean("snow_enabled", false) || currentTab != "conversation" || visibility != View.VISIBLE || width <= 0 || height <= 0) return
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
 
             val now = System.nanoTime()
             val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
@@ -1515,7 +1533,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val surfaceY = height - snowBase * surfaceFactor
                     if (flake.y + flake.radius >= surfaceY) {
                         // Accumulation is driven only by actual flake-to-surface collisions.
-                        if (growthRate > 0 && level < 100) {
+                        if (removalAnimator?.isRunning != true && growthRate > 0 && level < 100) {
                             contactCharge += growthRate / 350f
                             if (contactCharge >= 1f) {
                                 val increase = contactCharge.toInt()
@@ -1624,6 +1642,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showVoiceSettings() {
         currentTab = "voice"
+        updateSnowControls()
         body.removeAllViews()
         body.addView(label("НАСТРОЙКИ ОЗВУЧКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Голос VOX", 30f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
@@ -2004,6 +2023,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("current_chat_id", id).apply()
         showingChatId = id
         currentTab = "conversation"
+        updateSnowControls()
         snowOverlay?.invalidate()
         body.removeAllViews()
         val chat = currentChat()
