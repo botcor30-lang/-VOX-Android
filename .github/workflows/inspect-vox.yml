@@ -1,0 +1,22 @@
+name: Inspect VOX source
+on:
+  push:
+    paths:
+      - 'VOX_Android_MVP.zip'
+      - '.github/workflows/inspect-vox.yml'
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and print source
+        run: |
+          mkdir -p /tmp/vox
+          unzip -q VOX_Android_MVP.zip -d /tmp/vox
+          python3 - <<'PY'
+          from pathlib import Path
+          for p in sorted(Path('/tmp/vox').rglob('*')):
+              if p.is_file() and p.suffix in ('.kt','.java','.xml','.md','.kts'):
+                  print('\\n===== '+str(p)+' =====')
+                  print(p.read_text(encoding='utf-8'))
+          PY
