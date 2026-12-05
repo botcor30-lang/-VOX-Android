@@ -38,11 +38,13 @@ jobs:
           main = next(root.glob("**/app/src/main/java/com/botcore/vox/MainActivity.kt"))
           s = main.read_text(encoding="utf-8")
 
+          import re
           def once(old, new, label):
               global s
-              if old not in s:
+              pattern = r"\\s+".join(re.escape(part) for part in old.split())
+              s, count = re.subn(pattern, lambda _: new, s, count=1)
+              if count != 1:
                   raise SystemExit("Patch anchor not found: " + label)
-              s = s.replace(old, new, 1)
 
           once("        buildUi()\n    }", """        buildUi()
                   if (intent.getBooleanExtra("vox_listen_now", false)) {
