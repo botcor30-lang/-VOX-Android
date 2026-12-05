@@ -590,7 +590,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         when {
-            (command.contains("telegram") || command.contains("телеграм")) &&
+            (command.contains("telegram") || command.contains("телеграм") || command.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(command)) &&
                 (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
                 prepareTelegramMessage(raw)
             command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
@@ -598,17 +598,60 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 searchYandex(raw)
             command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
                 openYandex()
-            command.contains("telegram") || command.contains("телеграм") || Regex("\\bтг\\b").containsMatchIn(command) ->
-                launchTelegram()
-            command.contains("whatsapp") -> launchByName("whatsapp")
-            command.contains("youtube") -> launchByName("youtube")
+            command.contains("telegram") || command.contains("телеграм") || command.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(command) -> launchTelegram()
+            command.contains("whatsapp") || command.contains("вотсап") -> launchByName("whatsapp")
+            command.contains("youtube") || command.contains("ютуб") -> launchByName("youtube")
             command.contains("браузер") || command.contains("chrome") || command.contains("интернет") -> launchByName("chrome")
             command.contains("калькулятор") -> launchByName("калькулятор")
+            command.contains("открой камеру") || command.contains("запусти камеру") || command == "камера" -> {
+                try { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)); setStatus("Открываю камеру") }
+                catch (_: Exception) { launchByName("камера") }
+            }
+            command.contains("карты") || command.contains("навигатор") || command.contains("маршрут") -> {
+                val q = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\s*(карты|навигатор|маршрут( до)?)"), "").trim()
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q.ifBlank { "рядом" })))); setStatus("Открываю карты") }
+                catch (_: Exception) { searchYandex(raw) }
+            }
             command.contains("wi-fi") || command.contains("wifi") || command.contains("вайф") -> openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi")
+            command.contains("bluetooth") || command.contains("блютуз") -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Открываю Bluetooth")
+            command.contains("мобильн") && (command.contains("интернет") || command.contains("сеть")) -> openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS, "Открываю настройки мобильной сети")
             command.contains("настройк") -> openSettings(Settings.ACTION_SETTINGS, "Открываю настройки")
+            command.contains("экран") || command.contains("яркост") -> openSettings(Settings.ACTION_DISPLAY_SETTINGS, "Открываю настройки экрана")
+            command.contains("звук") || command.contains("громкост") || command.contains("без звука") || command.contains("режим тишины") -> openSettings(Settings.ACTION_SOUND_SETTINGS, "Открываю настройки звука")
+            command.contains("батаре") || command.contains("энергосбереж") -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS, "Открываю настройки батареи")
             command.contains("будильник") || command.contains("будиль") -> setAlarmFrom(command)
+            command.contains("таймер") -> {
+                val mins = Regex("(\\d+)\\s*(?:минут|мин)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val secs = Regex("(\\d+)\\s*(?:секунд|сек)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (mins + secs > 0) try { startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, mins * 60 + secs).putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")); setStatus("Открываю таймер") }
+                catch (_: Exception) { setStatus("Не удалось открыть таймер") }
+                else { setStatus("Укажи длительность таймера"); speak("На сколько минут поставить таймер?") }
+            }
+            command.contains("который час") || command.contains("сколько времени") -> speak("Сейчас " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+            command.contains("какая дата") || command.contains("какое сегодня число") -> speak(SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(Date()))
+            command.contains("открой календарь") || command.contains("запусти календарь") -> {
+                try { startActivity(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CALENDAR")); setStatus("Открываю календарь") }
+                catch (_: Exception) { launchByName("календарь") }
+            }
+            command.contains("открой контакты") || command.contains("запусти контакты") -> {
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)); setStatus("Открываю контакты") }
+                catch (_: Exception) { setStatus("Контакты недоступны") }
+            }
+            command.contains("открой файлы") || command.contains("файловый менеджер") || command.contains("открой загрузки") -> {
+                try { startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)); setStatus("Открываю файлы") }
+                catch (_: Exception) { setStatus("Файлы недоступны") }
+            }
+            command.contains("открой почту") || command.contains("почту") || command.contains("gmail") -> launchByName("gmail")
+            command.contains("открой галерею") || command.contains("открой фото") || command.contains("фотографии") -> launchByName("фото")
+            command.contains("открой заметки") || command.contains("запусти заметки") -> launchByName("замет")
+            command.contains("открой музыку") || command.contains("включи музыку") -> launchByName("музык")
+            command.contains("позвони") || command.contains("набери номер") -> {
+                val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
+                if (number != null) try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))); setStatus("Открываю набор номера") }
+                catch (_: Exception) { setStatus("Не удалось открыть телефон") }
+                else { setStatus("Назови номер телефона"); speak("Назови номер телефона") }
+            }
             command.contains("мои команд") || command.contains("истори") -> { showCommands(); setStatus("Твои команды на этом телефоне") }
-            command.contains("без звука") || command.contains("режим тишины") -> openSettings(Settings.ACTION_SOUND_SETTINGS, "Открой настройки звука")
             else -> { setStatus("Пока не знаю эту команду. Создай её в VOX."); speak("Пока я не знаю эту команду. Её можно создать в приложении.") }
         }
         addHistory(raw, statusText)
