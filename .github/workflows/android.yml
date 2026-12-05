@@ -28,6 +28,7 @@ jobs:
           cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
+          cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
       - name: Add VOX island, expanded commands and app icon
@@ -260,6 +261,34 @@ jobs:
               kotlinOptions { jvmTarget = "17" }
           }
           """, encoding="utf-8")
+          PY
+      - name: Configure on-device Qwen runtime
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          root = Path("/tmp/vox")
+          gradle_files = list(root.glob("**/app/build.gradle.kts")) + list(root.glob("**/app/build.gradle"))
+          if not gradle_files:
+              raise SystemExit("Cannot find app Gradle file")
+          gradle = gradle_files[0]
+          gradle_text = gradle.read_text(encoding="utf-8")
+          dependency = 'implementation("dev.ffmpegkit-maintained:llama-android:0.1.1")'
+          if dependency not in gradle_text:
+              gradle_text += "\n\ndependencies {\n    " + dependency + "\n}\n"
+          gradle.write_text(gradle_text, encoding="utf-8")
+
+          manifest = next(root.glob("**/app/src/main/AndroidManifest.xml"))
+          android = "{http://schemas.android.com/apk/res/android}"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          tree = ET.parse(manifest)
+          manifest_root = tree.getroot()
+          permission = "android.permission.INTERNET"
+          if not any(node.get(android + "name") == permission for node in manifest_root.findall("uses-permission")):
+              ET.SubElement(manifest_root, "uses-permission", {android + "name": permission})
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          print("Local llama.cpp runtime and model-download permission configured")
           PY
       - name: Build APK
         run: |
