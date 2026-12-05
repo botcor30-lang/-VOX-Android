@@ -135,6 +135,15 @@ class FloatingService : Service() {
             }
         }
         root.addView(mic, LinearLayout.LayoutParams(dp(32), dp(32)))
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(155, 158, 160))
+            contentDescription = "Выключить островок"
+            setOnClickListener { stopSelf() }
+        }
+        root.addView(close, LinearLayout.LayoutParams(dp(24), dp(32)))
 
         root.setOnClickListener { if (listening) stopListening() else startListening() }
         root.setOnLongClickListener { showTextInput(); true }
