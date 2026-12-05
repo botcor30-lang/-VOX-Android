@@ -184,6 +184,21 @@ jobs:
           ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
           tree = ET.parse(manifest)
           mroot = tree.getroot()
+          # Android 11+ package visibility: expose Telegram and speech-recognition services.
+          queries = mroot.find("queries")
+          if queries is None:
+              queries = ET.Element("queries")
+              mroot.insert(list(mroot).index(mroot.find("application")) if mroot.find("application") is not None else len(mroot), queries)
+          if not any(x.get(android+"name") == "org.telegram.messenger" for x in queries.findall("package")):
+              ET.SubElement(queries, "package", {android+"name": "org.telegram.messenger"})
+          has_speech_query = any(
+              intent.find("action") is not None and
+              intent.find("action").get(android+"name") == "android.speech.RecognitionService"
+              for intent in queries.findall("intent")
+          )
+          if not has_speech_query:
+              intent_query = ET.SubElement(queries, "intent")
+              ET.SubElement(intent_query, "action", {android+"name": "android.speech.RecognitionService"})
           for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
