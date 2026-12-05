@@ -530,6 +530,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun prepareTelegramToRecipient(recipient: String, message: String, originalCommand: String) {
+        val toFavorites = recipient.equals("Избранное", ignoreCase = true)
+        val raw = originalCommand
         if (message.isBlank()) {
             prefs.edit().putString("telegram_recipient", recipient)
                 .putString("awaiting_telegram_step", "message").apply()
