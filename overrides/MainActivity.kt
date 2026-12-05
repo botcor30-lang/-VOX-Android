@@ -76,6 +76,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
         dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
+        dock.addView(navItem("⚙", "Голос") { showVoiceSettings() }, weightLp())
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root); showHome()
     }
@@ -325,7 +326,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         when {
-            command.contains("telegram") -> launchByName("telegram")
+            command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
+            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
+                searchYandex(raw)
+            command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
+                openYandex()
+            command.contains("telegram") || command.contains("телеграм") -> launchByName("telegram")
             command.contains("whatsapp") -> launchByName("whatsapp")
             command.contains("youtube") -> launchByName("youtube")
             command.contains("браузер") || command.contains("chrome") || command.contains("интернет") -> launchByName("chrome")
@@ -338,6 +344,123 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else -> { setStatus("Пока не знаю эту команду. Создай её в VOX."); speak("Пока я не знаю эту команду. Её можно создать в приложении.") }
         }
         addHistory(raw, statusText)
+    }
+
+
+    private fun prepareTelegramMessage(raw: String) {
+        val match = Regex("(?i)(?:напиши|отправь сообщение)\\s+(.+?)(?:,?\\s+(?:что|текст)\\s+)(.+)").find(raw.trim())
+        if (match == null) {
+            setStatus("Скажи: «Напиши Артёму, что я скоро буду»")
+            speak("Назови получателя и текст сообщения")
+            return
+        }
+        val recipient = match.groupValues[1].trim().trim(',', '.', ' ')
+        val message = match.groupValues[2].trim()
+        if (recipient.isBlank() || message.isBlank()) {
+            setStatus("Не удалось разобрать получателя или текст")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Подтверди сообщение")
+            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. Контакт и отправку нужно подтвердить в Telegram.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Продолжить") { _, _ ->
+                try {
+                    val uri = Uri.parse("https://t.me/share/url?url=&text=" + Uri.encode(message))
+                    startActivity(Intent(Intent.ACTION_VIEW, uri))
+                    setStatus("Выбери чат $recipient и отправь сообщение")
+                    addHistory(raw, "Подготовлено сообщение для $recipient")
+                } catch (_: Exception) {
+                    setStatus("Не удалось открыть Telegram")
+                }
+            }
+            .show()
+    }
+
+    private fun searchYandex(raw: String) {
+        val query = raw.replace(Regex("(?i)\\b(найди|поищи|поиск|загугли|в яндексе|через яндекс)\\b"), "")
+            .trim().trim(',', '.', ' ')
+        if (query.isBlank()) {
+            setStatus("Скажи, что именно найти")
+            return
+        }
+        try {
+            val uri = Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+            setStatus("Ищу в Яндексе: $query")
+            speak("Ищу в Яндексе")
+            addHistory(raw, "Открыт поиск Яндекса")
+        } catch (_: Exception) {
+            setStatus("Не удалось открыть браузер")
+        }
+    }
+
+    private fun openYandex() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ya.ru")))
+            setStatus("Открываю Яндекс")
+        } catch (_: Exception) {
+            launchByName("яндекс")
+        }
+    }
+
+    private fun showVoiceSettings() {
+        currentTab = "voice"
+        body.removeAllViews()
+        body.addView(label("НАСТРОЙКИ ОЗВУЧКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Голос VOX", 30f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("Выбран стиль: максимально естественный мужской голос, спокойная подача, чуть ниже стандартной высоты.", 13f, muted).apply { setPadding(0, 0, 0, dp(18)) })
+        val voices = tts?.voices?.filter { it.locale.language == "ru" }?.sortedWith(
+            compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency }.thenBy { it.name }
+        ) ?: emptyList()
+        val selected = prefs.getString("tts_voice", "") ?: ""
+        if (voices.isEmpty()) {
+            body.addView(card().apply {
+                addView(label("Русские голоса не найдены", 14f, white, true))
+                addView(label("Установи русский голос в настройках синтеза речи Android или Google Speech Services.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+            }, fullLp(bottom = 12))
+        } else {
+            val current = voices.firstOrNull { it.name == selected } ?: voices.first()
+            body.addView(card().apply {
+                addView(label("ТЕКУЩИЙ ГОЛОС", 9f, muted, true))
+                addView(label(current.name, 14f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+                addView(label("Доступен на этом телефоне · качество " + current.quality + "/500", 11f, muted))
+            }, fullLp(bottom = 12))
+            body.addView(actionChip("Выбрать голос Android") {
+                val names = voices.map { voice ->
+                    val quality = if (voice.quality >= android.speech.tts.Voice.QUALITY_HIGH) "высокое качество" else "стандартный"
+                    voice.name + " · " + quality
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Русские голоса")
+                    .setItems(names) { _, which ->
+                        val chosen = voices[which]
+                        prefs.edit().putString("tts_voice", chosen.name).apply()
+                        applyPreferredVoice()
+                        setStatus("Голос обновлён")
+                        showVoiceSettings()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }, fullLp(bottom = 10))
+        }
+        body.addView(card().apply {
+            addView(label("ElevenLabs Nikolay", 15f, white, true))
+            addView(label("Именно голос ElevenLabs нельзя получить из системного TTS. Для прямой интеграции понадобится API-ключ ElevenLabs и интернет-доступ. Пока VOX выбирает самый качественный доступный русский голос Android и хранит выбор локально.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+        }, fullLp(bottom = 12))
+        body.addView(actionChip("Проверить звучание") { speak("Привет. Я VOX. Готов выполнять твои команды.") }, fullLp(bottom = 12))
+        animateScreen()
+    }
+
+    private fun applyPreferredVoice() {
+        val engine = tts ?: return
+        val saved = prefs.getString("tts_voice", "") ?: ""
+        val voices = engine.voices?.filter { it.locale.language == "ru" } ?: emptySet()
+        val chosen = voices.firstOrNull { it.name == saved }
+            ?: voices.sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency }).firstOrNull()
+        if (chosen != null) engine.voice = chosen
+        engine.setSpeechRate(0.94f)
+        engine.setPitch(0.94f)
     }
 
     private fun createCommandDialog() {
@@ -537,7 +660,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(code: Int) {
-        if (code == TextToSpeech.SUCCESS) tts?.language = Locale("ru", "RU")
+        if (code == TextToSpeech.SUCCESS) {
+            tts?.language = Locale("ru", "RU")
+            applyPreferredVoice()
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
