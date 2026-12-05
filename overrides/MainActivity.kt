@@ -61,13 +61,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(18), dp(14), dp(18), dp(12)) }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(2), dp(8), dp(2), dp(18)) }
-        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        brand.addView(label("VOX", 30f, white, true))
-        brand.addView(label("VOICE INTERFACE", 9f, muted, true).apply { letterSpacing = .18f })
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("●", 10f, accent, true).apply { background = glass(30); setPadding(dp(12), dp(9), dp(12), dp(9)) })
-        root.addView(header)
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -120,55 +113,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(44)))
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        val dock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) }
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = glass(22)
+            setPadding(dp(5), dp(6), dp(5), dp(6))
+            elevation = dp(4).toFloat()
+        }
         dock.addView(navItem("◉", "Разговор") { showConversation() }, weightLp())
         dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
         dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
         dock.addView(navItem("⚙", "Голос") { showVoiceSettings() }, weightLp())
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
-        setContentView(root); showHome()
+        setContentView(root); showConversation()
     }
 
     private fun showHome() {
-        currentTab = "home"; body.removeAllViews()
-        body.addView(label("ПЕРСОНАЛЬНЫЙ АССИСТЕНТ", 9f, muted, true).apply { letterSpacing=.14f; setPadding(dp(2),dp(12),0,dp(18)) })
-        body.addView(label("Что делаем\nсегодня?",32f,white,true).apply { setLineSpacing(dp(3).toFloat(),1f); setPadding(dp(2),0,0,dp(8)) })
-        body.addView(label("Команды, приложения и действия. Всё локально.",13f,muted).apply { setPadding(dp(2),0,0,dp(24)) })
-        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; background = glass(22); setPadding(dp(8),dp(8),dp(8),dp(8)) }
-        shortcuts.addView(actionChip("Команды") { showCommands() }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        shortcuts.addView(actionChip("Приложения") { openAppsDialog() }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        shortcuts.addView(actionChip("История") { showHistory() }, LinearLayout.LayoutParams(0, dp(48), 1f))
-        body.addView(shortcuts, fullLp(bottom = 18))
-        body.addView(card().apply {
-            addView(label("ПЛАВАЮЩИЙ ОСТРОВОК", 10f, accent, true).apply { letterSpacing = .12f })
-            addView(label("Быстрый доступ к VOX поверх других приложений.", 12f, muted).apply { setPadding(0, dp(7), 0, dp(12)) })
-            addView(actionChip("ВКЛЮЧИТЬ ОСТРОВОК") { enableFloating() }, fullLp(bottom = 4))
-            addView(actionChip("ВЫКЛЮЧИТЬ ОСТРОВОК") {
-                stopService(Intent(this@MainActivity, FloatingService::class.java))
-                setStatus("Плавающий островок выключен")
-            })
-        }, fullLp(bottom = 16))
-        body.addView(label("ПОСЛЕДНЯЯ АКТИВНОСТЬ",9f,muted,true).apply{letterSpacing=.14f;setPadding(dp(2),0,0,dp(10))})
-        val last=prefs.getString("history","")?.lineSequence()?.firstOrNull() ?: "Пока нет активности"
-        body.addView(label(last,12f,white).apply{background=glass(18);setPadding(dp(16),dp(16),dp(16),dp(16))},fullLp(bottom=12))
-        animateScreen()
+        showConversation()
     }
 
     private fun showConversation() {
-        currentTab="conversation"; body.removeAllViews()
-        body.addView(label("ГОЛОСОВОЙ РЕЖИМ",9f,muted,true).apply{letterSpacing=.16f;setPadding(dp(2),dp(8),0,dp(12))})
-        body.addView(label("Разговор",32f,white,true).apply{setPadding(dp(2),0,0,dp(6))})
-        body.addView(label("Скажи, что нужно сделать.",13f,muted).apply{setPadding(dp(2),0,0,dp(22))})
-        val orb=label("◉",48f,white,true).apply{gravity=Gravity.CENTER;background=orbGlass(100);elevation=dp(12).toFloat();setPadding(dp(42),dp(38),dp(42),dp(38));mainOrb=this;setOnClickListener{if(isListening) stopListening() else startListening()}}
-        val wrap=FrameLayout(this).apply{addView(orb,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));minimumHeight=dp(220)}
-        body.addView(wrap,fullLp(bottom=12))
-        body.addView(label(statusText,14f,accent,true).apply{gravity=Gravity.CENTER;setPadding(dp(8),dp(8),dp(8),dp(10));statusView=this})
-        body.addView(label(prefs.getString("last_transcript","Здесь появится распознанная речь") ?: "",13f,muted).apply{gravity=Gravity.CENTER;setPadding(dp(18),dp(10),dp(18),dp(22));transcriptView=this})
-        body.addView(label("Нажми круг, чтобы начать. Нажми ещё раз, чтобы полностью остановить микрофон.",11f,muted).apply {
-            gravity=Gravity.CENTER
-            setPadding(dp(16),dp(12),dp(16),dp(8))
-        })
+        currentTab = "conversation"
+        body.removeAllViews()
+        body.addView(label("Чем займёмся сегодня?", 29f, white, true).apply {
+            setPadding(dp(2), dp(28), dp(2), 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }, fullLp(bottom = 12))
         animateScreen()
     }
 
@@ -275,9 +246,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-        elevation = 0f
-        addView(label(icon, 23f, white, true).apply { gravity = Gravity.CENTER })
+        background = glass(17)
+        elevation = dp(3).toFloat()
+        setPadding(dp(2), dp(5), dp(2), dp(5))
+        addView(label(icon, 23f, white, true).apply { gravity = Gravity.CENTER; setShadowLayer(dp(5).toFloat(), 0f, dp(2).toFloat(), Color.argb(75, 0, 0, 0)) })
         addView(label(title, 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
         setOnClickListener { action() }
     }
