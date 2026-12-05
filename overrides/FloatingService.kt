@@ -29,6 +29,7 @@ import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -62,13 +63,19 @@ class FloatingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         val scheduled = intent?.getStringExtra("vox_scheduled_command")
         if (!scheduled.isNullOrBlank()) startScheduledForeground()
         if (island != null) {
             if (!scheduled.isNullOrBlank()) handleCommand(scheduled)
             return START_STICKY
         }
+        if (!scheduled.isNullOrBlank() && !Settings.canDrawOverlays(this)) {
+            handleCommand(scheduled)
+            stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val root = LinearLayout(this).apply {
@@ -154,7 +161,10 @@ class FloatingService : Service() {
                     true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) root.performClick()
+                    if (!moved) {
+                        if (event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()) showTextInput()
+                        else root.performClick()
+                    }
                     true
                 }
                 else -> true
