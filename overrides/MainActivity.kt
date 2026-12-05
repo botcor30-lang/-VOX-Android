@@ -1085,9 +1085,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val c2 = tuneColor(palette.edge)
             val c3 = tuneColor(Color.rgb(7,9,12))
             val angle = prefs.getInt("backdrop_gradient", 0)
-            val x0 = if (angle % 2 == 0) b.left.toFloat() else b.right.toFloat()
-            val y0 = if (angle < 2) b.top.toFloat() else b.bottom.toFloat()
-            p.shader = android.graphics.LinearGradient(x0,y0,b.right.toFloat(),b.bottom.toFloat(),intArrayOf(c1,c2,c3),null,android.graphics.Shader.TileMode.CLAMP)
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val coords = when(angle) {
+                1 -> floatArrayOf(b.left.toFloat(),cy,b.right.toFloat(),cy)
+                2 -> floatArrayOf(b.left.toFloat(),b.top.toFloat(),b.right.toFloat(),b.bottom.toFloat())
+                3 -> floatArrayOf(b.left.toFloat(),b.bottom.toFloat(),b.right.toFloat(),b.top.toFloat())
+                else -> floatArrayOf(cx,b.top.toFloat(),cx,b.bottom.toFloat())
+            }
+            p.shader = android.graphics.LinearGradient(coords[0],coords[1],coords[2],coords[3],intArrayOf(c1,c2,c3),null,android.graphics.Shader.TileMode.CLAMP)
             canvas.drawRect(b,p)
             p.shader = null
 
