@@ -29,6 +29,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.runBlocking
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
@@ -737,9 +738,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else { setStatus("Какое приложение открыть?"); speak("Какое приложение открыть?") }
             }
             else -> {
-                val answer = conversationReply(raw)
-                setStatus(answer)
-                speak(answer)
+                runLocalAi(raw)
+                return
             }
         }
         addHistory(raw, statusText)
@@ -747,6 +747,52 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (currentTab == "conversation") showConversation()
     }
 
+
+    private fun localAiPrompt(): String {
+        val messages = currentChat().optJSONArray("messages") ?: JSONArray()
+        val start = (messages.length() - 8).coerceAtLeast(0)
+        return buildString {
+            for (i in start until messages.length()) {
+                val item = messages.optJSONObject(i) ?: continue
+                val role = if (item.optString("role") == "user") "Пользователь" else "VOX"
+                append(role).append(": ").append(item.optString("text")).append("\n")
+            }
+            append("VOX:")
+        }
+    }
+
+    private fun runLocalAi(raw: String) {
+        setStatus("Локальная модель готовится к ответу…")
+        Thread {
+            try {
+                val prompt = localAiPrompt()
+                val answer = runBlocking {
+                    VoxLocalAi.answer(applicationContext, prompt) { stage ->
+                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
+                    }
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    setStatus(answer)
+                    speak(answer)
+                    addHistory(raw, answer)
+                    appendChatMessage("assistant", answer)
+                    if (currentTab == "conversation") showConversation()
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    val fallback = conversationReply(raw)
+                    val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
+                    setStatus(message)
+                    speak(fallback)
+                    addHistory(raw, message)
+                    appendChatMessage("assistant", message)
+                    if (currentTab == "conversation") showConversation()
+                }
+            }
+        }.start()
+    }
 
     private fun conversationReply(raw: String): String {
         val q = raw.lowercase(Locale("ru")).trim().replace(Regex("[?!.,]+$"), "")
