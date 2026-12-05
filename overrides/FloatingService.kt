@@ -1,31 +1,55 @@
 package com.botcore.vox
 
+import android.Manifest
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.animation.ObjectAnimator
+import android.animation.AnimatorSet
+import android.animation.ValueAnimator
+import android.net.Uri
+import java.util.Locale
 
 class FloatingService : Service() {
     private var wm: WindowManager? = null
     private var island: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
+    private var speech: SpeechRecognizer? = null
+    private var listening = false
+    private var moved = false
     private var downX = 0
     private var downY = 0
     private var startX = 0
     private var startY = 0
-    private var moved = false
+    private var stateLabel: TextView? = null
+    private var mic: TextView? = null
+    private var pulse: AnimatorSet? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun black(radius: Int) = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = dp(radius).toFloat()
+        setColor(Color.rgb(0, 0, 0))
+        setStroke(dp(1), Color.rgb(37, 39, 41))
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
@@ -35,57 +59,63 @@ class FloatingService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(13), dp(7), dp(15), dp(7))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(28).toFloat()
-                setColor(Color.rgb(13, 15, 17))
-                setStroke(dp(1), Color.argb(210, 116, 157, 158))
-            }
-            elevation = dp(12).toFloat()
+            setPadding(dp(10), dp(7), dp(11), dp(7))
+            background = black(30)
+            elevation = dp(16).toFloat()
+            alpha = 0f
+            scaleX = .88f
+            scaleY = .88f
         }
         val mark = TextView(this).apply {
             text = "V"
-            textSize = 16f
+            textSize = 15f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(190, 225, 222))
+            setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.rgb(31, 42, 43))
-                setStroke(dp(1), Color.argb(170, 125, 190, 187))
+                setColor(Color.rgb(19, 20, 21))
+                setStroke(dp(1), Color.rgb(55, 57, 59))
             }
         }
         root.addView(mark, LinearLayout.LayoutParams(dp(32), dp(32)))
-        val title = TextView(this).apply {
+
+        val textCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), 0, dp(7), 0)
+        }
+        textCol.addView(TextView(this).apply {
             text = "VOX"
-            textSize = 13f
+            textSize = 12f
             setTextColor(Color.WHITE)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setPadding(dp(10), 0, dp(9), 0)
+            letterSpacing = .08f
+        })
+        stateLabel = TextView(this).apply {
+            text = "ГОТОВ"
+            textSize = 8f
+            setTextColor(Color.rgb(145, 148, 151))
+            letterSpacing = .10f
         }
-        root.addView(title)
-        val mic = TextView(this).apply {
+        textCol.addView(stateLabel)
+        root.addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
+
+        mic = TextView(this).apply {
             text = "●"
-            textSize = 14f
+            textSize = 13f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(174, 220, 216))
+            setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.rgb(32, 43, 44))
+                setColor(Color.rgb(22, 23, 24))
+                setStroke(dp(1), Color.rgb(62, 64, 66))
             }
         }
-        root.addView(mic, LinearLayout.LayoutParams(dp(30), dp(30)))
+        root.addView(mic, LinearLayout.LayoutParams(dp(32), dp(32)))
 
-        root.setOnClickListener {
-            if (!moved) {
-                val launch = packageManager.getLaunchIntentForPackage(packageName)
-                launch?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                launch?.putExtra("vox_listen_now", true)
-                if (launch != null) startActivity(launch)
-            }
-        }
-        root.setOnLongClickListener { stopSelf(); true }
+        root.setOnClickListener { if (listening) stopListening() else startListening() }
+        root.setOnLongClickListener { stopListening(); stopSelf(); true }
         root.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -118,21 +148,208 @@ class FloatingService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                    else WindowManager.LayoutParams.TYPE_PHONE
         params = WindowManager.LayoutParams(
-            dp(142), dp(48), type,
+            dp(176), dp(50), type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = dp(12) }
         try {
             wm?.addView(root, params)
             island = root
+            root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
+                .setInterpolator(DecelerateInterpolator()).start()
         } catch (_: Exception) { stopSelf() }
         return START_STICKY
     }
 
+    private fun startListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            setState("НУЖЕН МИКРОФОН")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            setState("НЕТ РАСПОЗНАВАНИЯ")
+            return
+        }
+        try {
+            speech?.destroy()
+            speech = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+            else SpeechRecognizer.createSpeechRecognizer(this)
+            speech?.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { listening = true; setState("СЛУШАЮ"); animateMic(true) }
+                override fun onBeginningOfSpeech() { listening = true; setState("ГОВОРИ"); animateMic(true) }
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { setState("ОБРАБОТКА"); animateMic(false) }
+                override fun onError(error: Int) {
+                    listening = false
+                    animateMic(false)
+                    setState(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "НЕТ ДОСТУПА" else "ГОТОВ")
+                    releaseSpeech()
+                }
+                override fun onResults(results: Bundle?) {
+                    listening = false
+                    animateMic(false)
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    releaseSpeech()
+                    if (spoken.isNullOrBlank()) setState("НЕ РАССЛЫШАЛ")
+                    else handleCommand(spoken)
+                }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
+            listening = true
+            setState("СЛУШАЮ")
+            animateMic(true)
+            speech?.startListening(request)
+        } catch (_: Exception) {
+            listening = false
+            animateMic(false)
+            setState("ОШИБКА МИКРОФОНА")
+            releaseSpeech()
+        }
+    }
+
+    private fun stopListening() {
+        try { speech?.cancel() } catch (_: Exception) {}
+        listening = false
+        animateMic(false)
+        setState("ГОТОВ")
+        releaseSpeech()
+    }
+
+    private fun releaseSpeech() {
+        try { speech?.destroy() } catch (_: Exception) {}
+        speech = null
+    }
+
+    private fun setState(value: String) {
+        stateLabel?.text = value
+    }
+
+    private fun animateMic(active: Boolean) {
+        pulse?.cancel()
+        pulse = null
+        val target = mic ?: return
+        if (active) {
+            val x = ObjectAnimator.ofFloat(target, "scaleX", 1f, 1.16f).apply {
+                duration = 520; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+            }
+            val y = ObjectAnimator.ofFloat(target, "scaleY", 1f, 1.16f).apply {
+                duration = 520; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
+            }
+            pulse = AnimatorSet().apply { playTogether(x, y); start() }
+        } else {
+            target.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+        }
+    }
+
+    private fun handleCommand(raw: String) {
+        val c = raw.lowercase(Locale("ru")).trim()
+        setState("ВЫПОЛНЯЮ")
+        try {
+            when {
+                c.contains("открой telegram") || c.contains("открой телеграм") || c.contains("запусти telegram") || c.contains("запусти телеграм") ->
+                    launchPackage("org.telegram.messenger", "TELEGRAM")
+                c.contains("whatsapp") || c.contains("вотсап") -> launchPackage("com.whatsapp", "WHATSAPP")
+                c.contains("youtube") || c.contains("ютуб") -> launchPackage("com.google.android.youtube", "YOUTUBE")
+                c.contains("открой настройки") || c.contains("запусти настройки") -> {
+                    startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАСТРОЙКИ")
+                }
+                c.contains("wi-fi") || c.contains("вайфай") || c.contains("вай фай") -> {
+                    startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("WI-FI")
+                }
+                c.contains("bluetooth") || c.contains("блютуз") -> {
+                    startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("BLUETOOTH")
+                }
+                c.contains("открой камеру") || c.contains("запусти камеру") -> {
+                    startActivity(Intent("android.media.action.IMAGE_CAPTURE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("КАМЕРА")
+                }
+                c.contains("карты") || c.contains("навигатор") || c.contains("маршрут") -> {
+                    val query = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\s*(карты|навигатор|маршрут( до)?)"), "").trim()
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(query.ifBlank { "рядом" }))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    setState("КАРТЫ")
+                }
+                c.contains("поставь таймер") || c.contains("таймер на") -> {
+                    val mins = Regex("(\\d+)\\s*(?:минут|мин)").find(c)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val secs = Regex("(\\d+)\\s*(?:секунд|сек)").find(c)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    if (mins + secs <= 0) { setState("НЕ УКАЗАНО ВРЕМЯ"); return }
+                    startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, mins * 60 + secs)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, "VOX").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    setState("ТАЙМЕР")
+                }
+                c.contains("найди") || c.contains("поищи") || c.contains("поиск") || c.contains("загугли") -> {
+                    val q = raw.replace(Regex("(?i)(найди|поищи|поиск|загугли)"), "").trim()
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(q))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    setState("ПОИСК")
+                }
+                c.contains("открой браузер") || c.contains("интернет") -> {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    setState("БРАУЗЕР")
+                }
+                else -> {
+                    val app = findApp(raw)
+                    if (app != null) {
+                        startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        setState("ОТКРЫВАЮ")
+                    } else {
+                        setState("НЕ ЗНАЮ ЭТУ КОМАНДУ")
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            setState("НЕ УДАЛОСЬ ВЫПОЛНИТЬ")
+        }
+    }
+
+    private fun launchPackage(pkg: String, label: String) {
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch == null) { setState("$label НЕ НАЙДЕН"); return }
+        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        setState("ОТКРЫВАЮ $label")
+    }
+
+    private fun findApp(spoken: String): Intent? {
+        val key = spoken.lowercase(Locale("ru"))
+            .replace(Regex("^(открой|запусти|включи)\\s+"), "").trim()
+        if (key.isBlank()) return null
+        val common = mapOf(
+            "телефон" to "com.google.android.dialer",
+            "звонилку" to "com.google.android.dialer",
+            "калькулятор" to "com.google.android.calculator",
+            "почту" to "com.google.android.gm",
+            "gmail" to "com.google.android.gm",
+            "фото" to "com.google.android.photos",
+            "галерею" to "com.google.android.apps.photos"
+        )
+        common[key]?.let { packageManager.getLaunchIntentForPackage(it)?.let { intent -> return intent } }
+        val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        for (app in apps) {
+            val name = packageManager.getApplicationLabel(app).toString().lowercase(Locale("ru"))
+            if (name == key || name.contains(key) || key.contains(name)) {
+                packageManager.getLaunchIntentForPackage(app.packageName)?.let { return it }
+            }
+        }
+        return null
+    }
+
     override fun onDestroy() {
-        island?.let { try { wm?.removeView(it) } catch (_: Exception) {} }
+        stopListening()
+        island?.let { view ->
+            view.animate().alpha(0f).scaleX(.9f).scaleY(.9f).setDuration(120).withEndAction {
+                try { wm?.removeView(view) } catch (_: Exception) {}
+            }.start()
+        }
         island = null
         super.onDestroy()
     }
+
     override fun onBind(intent: Intent?): IBinder? = null
 }
