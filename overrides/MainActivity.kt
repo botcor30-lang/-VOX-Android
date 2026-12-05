@@ -54,6 +54,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var promptRunnable: Runnable? = null
     private var hourlyPromptRunnable: Runnable? = null
     private var homePromptView: TextView? = null
+    private var commandFieldView: EditText? = null
+    private var micButtonView: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,6 +101,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 } else false
             }
         }
+        commandFieldView = commandField
         composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
         val micButton = TextView(this).apply {
             text = "●"
@@ -108,6 +111,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42)); setStroke(dp(1), Color.argb(65,220,235,235)) }
             setOnClickListener { if (isListening) stopListening() else startListening() }
         }
+        micButtonView = micButton
         composer.addView(micButton, LinearLayout.LayoutParams(dp(44), dp(44)))
         val sendButton = TextView(this).apply {
             text = "↑"
@@ -272,10 +276,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private fun animateComposerMic(active: Boolean, level: Float = 0f) {
+        val mic = micButtonView ?: return
+        if (active) {
+            val scale = (1.05f + (level.coerceIn(0f, 10f) / 10f) * .22f).coerceIn(1.05f, 1.27f)
+            mic.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+            mic.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(34, 53, 54))
+                setStroke(dp(1), accent)
+            }
+        } else {
+            mic.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+            mic.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(37,40,42))
+                setStroke(dp(1), Color.argb(65,220,235,235))
+            }
+        }
+    }
+
+    private fun putDictation(text: String) {
+        val field = commandFieldView ?: return
+        if (text.isBlank()) return
+        field.setText(text)
+        field.setSelection(field.text.length)
+        field.requestFocus()
+    }
+
     private fun stopListening() {
         try { speech?.stopListening(); speech?.cancel(); speech?.destroy() } catch (_: Exception) {}
         speech = null
         isListening = false
+        animateComposerMic(false)
         setStatus("Прослушивание остановлено")
         mainOrb?.text = "◉"
     }
@@ -417,14 +450,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speech?.destroy()
             speech = SpeechRecognizer.createSpeechRecognizer(this)
             speech?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { isListening = true; mainOrb?.text = "■"; setStatus("Слушаю тебя…") }
-                override fun onBeginningOfSpeech() { isListening = true; mainOrb?.text = "■"; setStatus("Говори…") }
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onReadyForSpeech(params: Bundle?) { isListening = true; mainOrb?.text = "■"; animateComposerMic(true); setStatus("Слушаю… речь появится в поле ввода") }
+                override fun onBeginningOfSpeech() { isListening = true; mainOrb?.text = "■"; animateComposerMic(true); setStatus("Говори…") }
+                override fun onRmsChanged(rmsdB: Float) { if (isListening) animateComposerMic(true, rmsdB) }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { setStatus("Обрабатываю команду…") }
+                override fun onEndOfSpeech() { setStatus("Завершаю распознавание…") }
                 override fun onError(error: Int) {
                     isListening = false
                     mainOrb?.text = "◉"
+                    animateComposerMic(false)
                     val reason = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Ошибка аудио"
                         SpeechRecognizer.ERROR_CLIENT -> "Сбой распознавания"
@@ -442,17 +476,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     mainOrb?.text = "◉"
+                    animateComposerMic(false)
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (spoken.isNullOrBlank()) setStatus("Команда не распознана")
+                    if (spoken.isNullOrBlank()) setStatus("Не удалось разобрать речь")
                     else {
-                        prefs.edit().putString("last_transcript", "«$spoken»").apply()
-                        transcriptView?.text = "«$spoken»"
-                        execute(spoken)
+                        prefs.edit().putString("last_transcript", spoken).apply()
+                        transcriptView?.text = spoken
+                        putDictation(spoken)
+                        setStatus("Текст распознан. Нажми ↑, чтобы выполнить команду")
                     }
+                    try { speech?.destroy() } catch (_: Exception) {}
+                    speech = null
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (!partial.isNullOrBlank()) transcriptView?.text = partial
+                    if (!partial.isNullOrBlank()) {
+                        putDictation(partial)
+                        setStatus("Слушаю: $partial")
+                    }
                 }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
@@ -465,9 +506,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             isListening = true
+            animateComposerMic(true)
+            setStatus("Слушаю… говори, текст появится здесь")
             speech?.startListening(intent)
         } catch (_: Exception) {
             isListening = false
+            animateComposerMic(false)
             setStatus("Не удалось запустить микрофон")
         }
     }
