@@ -763,12 +763,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun runLocalAi(raw: String) {
         setStatus("Локальная модель готовится к ответу…")
+        homePromptView?.text = "Локальная модель готовится к ответу…"
         Thread {
             try {
                 val prompt = localAiPrompt()
                 val answer = runBlocking {
                     VoxLocalAi.answer(applicationContext, prompt) { stage ->
-                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                setStatus(stage)
+                                homePromptView?.text = stage
+                            }
+                        }
                     }
                 }
                 runOnUiThread {
