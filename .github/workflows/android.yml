@@ -319,8 +319,8 @@ jobs:
           android {
               defaultConfig {
                   applicationId = "com.botcore.vox.next"
-                  versionCode = 1
-                  versionName = "1.0.0"
+                  versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+                  versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
               }
               signingConfigs {
                   create("voxRelease") {
