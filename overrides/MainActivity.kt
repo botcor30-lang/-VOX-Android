@@ -46,6 +46,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var statusText = "Готов к работе"
     private var isListening = false
     private var mainOrb: TextView? = null
+    private var chatDrawer: PopupWindow? = null
+    private var showingChatId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -122,6 +124,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         dock.addView(navItem("◉", "Разговор") { showConversation() }, weightLp())
         dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
+        dock.addView(navItem("▤", "Планы") { showPlans() }, weightLp())
         dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
         dock.addView(navItem("⚙", "Голос") { showVoiceSettings() }, weightLp())
@@ -136,10 +139,77 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showConversation() {
         currentTab = "conversation"
         body.removeAllViews()
-        body.addView(label("Чем займёмся сегодня?", 29f, white, true).apply {
-            setPadding(dp(2), dp(28), dp(2), 0)
-            setLineSpacing(dp(2).toFloat(), 1f)
-        }, fullLp(bottom = 12))
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(12))
+        }
+        top.addView(label("☰", 23f, white, true).apply {
+            gravity = Gravity.CENTER
+            background = selectableGlass()
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            setOnClickListener { showChatDrawer() }
+        })
+        top.addView(label("Чем займёмся сегодня?", 25f, white, true).apply {
+            setPadding(dp(12), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        body.addView(top, fullLp(bottom = 8))
+        val latest = loadChats()
+        val recent = (0 until latest.length()).mapNotNull { latest.optJSONObject(it) }
+            .sortedByDescending { it.optLong("updated", 0L) }.take(3)
+        if (recent.isNotEmpty()) {
+            body.addView(label("ПОСЛЕДНИЕ ЧАТЫ", 10f, muted, true).apply {
+                setPadding(dp(2), dp(8), 0, dp(8))
+            })
+            recent.forEach { chat ->
+                val title = chat.optString("title", "Новый чат")
+                body.addView(quickCard(title, chatPreview(chat)) { openChat(chat.optString("id")) }, fullLp(bottom = 4))
+            }
+        }
+        val todayPlans = plansForToday()
+        if (todayPlans.isNotEmpty()) {
+            body.addView(label("СЕГОДНЯ", 10f, muted, true).apply { setPadding(dp(2), dp(18), 0, dp(8)) })
+            todayPlans.take(3).forEach { plan ->
+                body.addView(label("•  " + plan.optString("text"), 13f, white).apply { setPadding(dp(4), dp(5), 0, dp(5)) })
+            }
+        }
+        animateScreen()
+    }
+
+    private fun showPlans() {
+        currentTab = "plans"
+        body.removeAllViews()
+        body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Планы на сегодня", 28f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
+        val plans = plansForToday()
+        if (plans.isEmpty()) {
+            body.addView(card().apply {
+                addView(label("Пока день свободен", 15f, white, true))
+                addView(label("Продиктуй «Запиши план на сегодня: …» или отправь /план …", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+            }, fullLp(bottom = 10))
+        } else {
+            plans.forEach { plan ->
+                val id = plan.optString("id")
+                body.addView(card().apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    val done = CheckBox(this@MainActivity).apply {
+                        buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                        isChecked = plan.optBoolean("done", false)
+                        setOnCheckedChangeListener { _, checked -> updatePlanDone(id, checked) }
+                    }
+                    addView(done)
+                    addView(label(plan.optString("text"), 14f, white, !plan.optBoolean("done", false)).apply {
+                        if (plan.optBoolean("done", false)) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label("×", 21f, muted).apply {
+                        setPadding(dp(10), dp(4), dp(4), dp(4))
+                        setOnClickListener { deletePlan(id); showPlans() }
+                    })
+                }, fullLp(bottom = 8))
+            }
+        }
+        body.addView(actionChip("+ ДОБАВИТЬ ПЛАН") { addPlanDialog() }, fullLp(top = 12))
         animateScreen()
     }
 
@@ -341,6 +411,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
+        appendChatMessage("user", raw)
+        if (command == "/план" || command.startsWith("/план ") || command.startsWith("план на сегодня") ||
+            command.startsWith("запиши план") || command.startsWith("добавь план") || command.startsWith("запланируй")) {
+            val payload = raw.replace(Regex("(?i)^\\s*(?:/план|план на сегодня|запиши план(?: на сегодня)?|добавь план(?: на сегодня)?|запланируй)\\s*[:,—-]?\\s*"), "").trim()
+            if (payload.isBlank()) {
+                setStatus("Что записать в план на сегодня?")
+                speak("Что записать в план на сегодня?")
+            } else {
+                savePlan(payload)
+                setStatus("Записал план на сегодня: $payload")
+                speak("Записал план на сегодня")
+                if (currentTab == "plans") showPlans()
+            }
+            appendChatMessage("assistant", statusText)
+            if (currentTab == "conversation") showConversation()
+            return
+        }
+        if ((command.contains("какие у меня") && (command.contains("план") || command.contains("сегодня"))) ||
+            command.contains("мои планы") || command.contains("план на сегодня")) {
+            val today = plansForToday()
+            val answer = if (today.isEmpty()) "На сегодня планов пока нет." else
+                "Твои планы на сегодня: " + today.mapIndexed { i, p -> "${i + 1}. ${p.optString("text")}" }.joinToString(". ")
+            setStatus(answer)
+            speak(answer)
+            appendChatMessage("assistant", answer)
+            if (currentTab == "conversation") showConversation()
+            return
+        }
         val custom = loadCommands()
         for (i in 0 until custom.length()) {
             val item = custom.optJSONObject(i) ?: continue
@@ -348,6 +446,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (phrase.isNotBlank() && command.contains(phrase)) {
                 addHistory(raw, "Своя команда")
                 runCustom(item, raw)
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
                 return
             }
         }
@@ -373,6 +473,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else -> { setStatus("Пока не знаю эту команду. Создай её в VOX."); speak("Пока я не знаю эту команду. Её можно создать в приложении.") }
         }
         addHistory(raw, statusText)
+        appendChatMessage("assistant", statusText)
+        if (currentTab == "conversation") showConversation()
     }
 
 
@@ -709,6 +811,173 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setStatus("Не удалось запустить островок")
                 }
             } else setStatus("Разрешение не выдано")
+        }
+    }
+
+    private fun planDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+    private fun loadPlans(): JSONArray = try {
+        JSONArray(prefs.getString("plans", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun plansForToday(): List<JSONObject> {
+        val all = loadPlans()
+        return (0 until all.length()).mapNotNull { all.optJSONObject(it) }
+            .filter { it.optString("date") == planDate() }
+            .sortedBy { it.optLong("created", 0L) }
+    }
+
+    private fun savePlan(text: String) {
+        val all = loadPlans()
+        all.put(JSONObject().put("id", System.currentTimeMillis().toString())
+            .put("date", planDate()).put("text", text).put("done", false).put("created", System.currentTimeMillis()))
+        prefs.edit().putString("plans", all.toString()).apply()
+    }
+
+    private fun updatePlanDone(id: String, done: Boolean) {
+        val all = loadPlans()
+        for (i in 0 until all.length()) {
+            val p = all.optJSONObject(i) ?: continue
+            if (p.optString("id") == id) p.put("done", done)
+        }
+        prefs.edit().putString("plans", all.toString()).apply()
+    }
+
+    private fun deletePlan(id: String) {
+        val all = loadPlans()
+        val next = JSONArray()
+        for (i in 0 until all.length()) {
+            val p = all.optJSONObject(i) ?: continue
+            if (p.optString("id") != id) next.put(p)
+        }
+        prefs.edit().putString("plans", next.toString()).apply()
+    }
+
+    private fun addPlanDialog() {
+        val field = EditText(this).apply {
+            hint = "Например: закончить проект VOX"
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(12)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(field, fullLp())
+        }
+        AlertDialog.Builder(this).setTitle("Добавить план").setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Записать") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.isNotBlank()) { savePlan(value); showPlans(); setStatus("План сохранён на телефоне") }
+            }.show()
+    }
+
+    private fun loadChats(): JSONArray = try {
+        JSONArray(prefs.getString("chats", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun currentChat(): JSONObject {
+        val all = loadChats()
+        val id = prefs.getString("current_chat_id", "") ?: ""
+        for (i in 0 until all.length()) {
+            val chat = all.optJSONObject(i) ?: continue
+            if (chat.optString("id") == id) return chat
+        }
+        val created = JSONObject().put("id", System.currentTimeMillis().toString())
+            .put("title", "Новый чат").put("updated", System.currentTimeMillis()).put("messages", JSONArray())
+        all.put(created)
+        prefs.edit().putString("chats", all.toString()).putString("current_chat_id", created.optString("id")).apply()
+        return created
+    }
+
+    private fun saveChat(chat: JSONObject) {
+        val all = loadChats()
+        val next = JSONArray()
+        var found = false
+        for (i in 0 until all.length()) {
+            val item = all.optJSONObject(i) ?: continue
+            if (item.optString("id") == chat.optString("id")) { next.put(chat); found = true } else next.put(item)
+        }
+        if (!found) next.put(chat)
+        prefs.edit().putString("chats", next.toString()).apply()
+    }
+
+    private fun appendChatMessage(role: String, text: String) {
+        if (text.isBlank()) return
+        val chat = currentChat()
+        val messages = chat.optJSONArray("messages") ?: JSONArray()
+        messages.put(JSONObject().put("role", role).put("text", text).put("time", System.currentTimeMillis()))
+        chat.put("messages", messages).put("updated", System.currentTimeMillis())
+        if (chat.optString("title") == "Новый чат" && role == "user")
+            chat.put("title", text.take(34))
+        saveChat(chat)
+    }
+
+    private fun chatPreview(chat: JSONObject): String {
+        val messages = chat.optJSONArray("messages") ?: JSONArray()
+        return if (messages.length() == 0) "Пока пусто" else messages.optJSONObject(messages.length() - 1)?.optString("text", "")?.take(72) ?: ""
+    }
+
+    private fun createNewChat() {
+        val id = System.currentTimeMillis().toString()
+        val all = loadChats()
+        all.put(JSONObject().put("id", id).put("title", "Новый чат").put("updated", System.currentTimeMillis()).put("messages", JSONArray()))
+        prefs.edit().putString("chats", all.toString()).putString("current_chat_id", id).apply()
+        showingChatId = id
+        showConversation()
+        chatDrawer?.dismiss()
+    }
+
+    private fun openChat(id: String) {
+        prefs.edit().putString("current_chat_id", id).apply()
+        showingChatId = id
+        currentTab = "conversation"
+        body.removeAllViews()
+        val chat = currentChat()
+        body.addView(label("ЧАТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        body.addView(label(chat.optString("title", "Чат"), 22f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
+        val messages = chat.optJSONArray("messages") ?: JSONArray()
+        for (i in 0 until messages.length()) {
+            val msg = messages.optJSONObject(i) ?: continue
+            val isUser = msg.optString("role") == "user"
+            body.addView(card().apply {
+                addView(label(if (isUser) "ТЫ" else "VOX", 9f, accent, true))
+                addView(label(msg.optString("text"), 13f, white).apply { setPadding(0, dp(5), 0, 0) })
+            }, fullLp(bottom = 7))
+        }
+        body.addView(actionChip("← К ГЛАВНОМУ ЭКРАНУ") { showConversation() }, fullLp(top = 10))
+        animateScreen()
+    }
+
+    private fun showChatDrawer() {
+        chatDrawer?.dismiss()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(18, 20, 21))
+            setPadding(dp(14), dp(18), dp(14), dp(12))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(label("Чаты", 21f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label("×", 25f, muted).apply { setOnClickListener { chatDrawer?.dismiss() } })
+        panel.addView(header)
+        panel.addView(actionChip("+ Новый чат") { createNewChat() }, fullLp(top = 12, bottom = 10))
+        val all = loadChats()
+        val chats = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.sortedByDescending { it.optLong("updated", 0L) }
+        if (chats.isEmpty()) panel.addView(label("Здесь будут храниться твои диалоги", 12f, muted))
+        chats.forEach { chat ->
+            panel.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
+                openChat(chat.optString("id"))
+                chatDrawer?.dismiss()
+            }, fullLp(bottom = 3))
+        }
+        val scroll = ScrollView(this).apply { addView(panel) }
+        chatDrawer = PopupWindow(scroll, dp(290), -1, true).apply {
+            isOutsideTouchable = true
+            elevation = dp(18).toFloat()
+            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.rgb(18,20,21)); cornerRadius = dp(18).toFloat() })
+            setOnDismissListener { chatDrawer = null }
+            showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
         }
     }
 
