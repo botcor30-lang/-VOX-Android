@@ -52,6 +52,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var showingChatId: String? = null
     private val promptHandler = Handler(Looper.getMainLooper())
     private var promptRunnable: Runnable? = null
+    private var hourlyPromptRunnable: Runnable? = null
+    private var homePromptView: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -62,6 +64,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             window.isStatusBarContrastEnforced = false
         }
         tts = TextToSpeech(this, this)
+        refreshHomePrompt(force = true)
         buildUi()
     }
 
@@ -136,6 +139,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root); showConversation()
     }
 
+    private fun promptOptions(): List<String> = listOf(
+        "Какие планы?", "Чем займёмся?", "О чём думаешь?", "Что делаем?",
+        "С чего начнём?", "Есть идеи?", "Что у тебя на уме?",
+        "Куда направим энергию?", "Что сегодня создаём?", "Готов что-нибудь замутить?"
+    )
+
+    private fun refreshHomePrompt(force: Boolean = false) {
+        val hourKey = SimpleDateFormat("yyyyMMddHH", Locale.getDefault()).format(Date())
+        val savedHour = prefs.getString("home_prompt_hour", "") ?: ""
+        if (force || savedHour != hourKey) {
+            val previous = prefs.getString("home_prompt", "") ?: ""
+            val choices = promptOptions().filter { it != previous }
+            val next = choices.randomOrNull() ?: promptOptions().first()
+            prefs.edit().putString("home_prompt", next).putString("home_prompt_hour", hourKey).apply()
+            homePromptView?.let { view ->
+                if (view.isAttachedToWindow && currentTab == "conversation") {
+                    view.animate().alpha(0f).setDuration(180).withEndAction {
+                        view.text = next
+                        view.animate().alpha(1f).setDuration(260).start()
+                    }.start()
+                }
+            }
+        }
+    }
+
+    private fun scheduleHourlyPromptRefresh() {
+        hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        val nextHour = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.HOUR_OF_DAY, 1)
+        }.timeInMillis
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                refreshHomePrompt()
+                scheduleHourlyPromptRefresh()
+            }
+        }
+        hourlyPromptRunnable = task
+        promptHandler.postDelayed(task, (nextHour - System.currentTimeMillis()).coerceAtLeast(1000L))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshHomePrompt()
+        scheduleHourlyPromptRefresh()
+    }
+
     private fun showHome() {
         showConversation()
     }
@@ -143,6 +196,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showConversation() {
         currentTab = "conversation"
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
+        homePromptView = null
+        refreshHomePrompt()
         body.removeAllViews()
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -157,40 +212,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         body.addView(top, fullLp(bottom = 8))
 
-        val prompts = listOf(
-            "Какие планы?",
-            "Чем займёмся?",
-            "О чём думаешь?",
-            "Что делаем?",
-            "С чего начнём?",
-            "Есть идеи?",
-            "Что у тебя на уме?",
-            "Куда направим энергию?",
-            "Что сегодня создаём?",
-            "Готов что-нибудь замутить?"
-        )
-        val prompt = label(prompts.first(), 25f, white, true).apply {
+        val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
             setPadding(dp(12), dp(110), dp(12), dp(110))
             alpha = 1f
         }
+        homePromptView = prompt
         body.addView(prompt, fullLp(top = 8, bottom = 8))
-
-        var promptIndex = 0
-        val rotator = object : Runnable {
-            override fun run() {
-                if (currentTab != "conversation" || isFinishing) return
-                promptIndex = (promptIndex + 1) % prompts.size
-                prompt.animate().alpha(0f).setDuration(220).withEndAction {
-                    prompt.text = prompts[promptIndex]
-                    prompt.animate().alpha(1f).setDuration(320).start()
-                }.start()
-                promptHandler.postDelayed(this, 3200)
-            }
-        }
-        promptRunnable = rotator
-        promptHandler.postDelayed(rotator, 3200)
         animateScreen()
     }
 
@@ -379,22 +408,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            setStatus("Распознавание речи недоступно")
-            speak("Распознавание речи недоступно")
+            setStatus("На телефоне не найден сервис распознавания речи. Проверь Google Speech Services.")
+            speak("Не найден сервис распознавания речи")
             return
         }
         try {
+            speech?.cancel()
             speech?.destroy()
-            speech = if (Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this))
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-            else SpeechRecognizer.createSpeechRecognizer(this)
+            speech = SpeechRecognizer.createSpeechRecognizer(this)
             speech?.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { isListening = true; mainOrb?.text = "■"; setStatus("Слушаю тебя…") }
                 override fun onBeginningOfSpeech() { isListening = true; mainOrb?.text = "■"; setStatus("Говори…") }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { setStatus("Обрабатываю команду…") }
-                override fun onError(error: Int) { isListening = false; mainOrb?.text = "◉"; setStatus("Прослушивание завершено") }
+                override fun onError(error: Int) {
+                    isListening = false
+                    mainOrb?.text = "◉"
+                    val reason = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO -> "Ошибка аудио"
+                        SpeechRecognizer.ERROR_CLIENT -> "Сбой распознавания"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Проверь интернет или сервис распознавания"
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не расслышал команду. Нажми микрофон и повтори"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Распознавание занято. Повтори через секунду"
+                        SpeechRecognizer.ERROR_SERVER -> "Сервис распознавания временно недоступен"
+                        else -> "Ошибка распознавания: $error"
+                    }
+                    setStatus(reason)
+                    try { speech?.destroy() } catch (_: Exception) {}
+                    speech = null
+                }
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     mainOrb?.text = "◉"
@@ -417,7 +461,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
             isListening = true
             speech?.startListening(intent)
@@ -509,7 +554,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 searchYandex(raw)
             command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
                 openYandex()
-            command.contains("telegram") || command.contains("телеграм") -> launchByName("telegram")
+            command.contains("telegram") || command.contains("телеграм") || Regex("\\bтг\\b").containsMatchIn(command) ->
+                launchTelegram()
             command.contains("whatsapp") -> launchByName("whatsapp")
             command.contains("youtube") -> launchByName("youtube")
             command.contains("браузер") || command.contains("chrome") || command.contains("интернет") -> launchByName("chrome")
@@ -798,6 +844,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+    private fun launchTelegram() {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage("org.telegram.messenger")
+            if (launch != null) {
+                startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                setStatus("Открываю Telegram")
+                addHistory("Открой Telegram", "Приложение запущено")
+                return
+            }
+        } catch (_: Exception) {}
+        launchByName("telegram")
+    }
+
     private fun launchByName(name: String) {
         val pm = packageManager
         val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -1084,6 +1143,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        promptRunnable?.let { promptHandler.removeCallbacks(it) }
+        hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        homePromptView = null
         speech?.cancel()
         speech?.destroy()
         isListening = false
