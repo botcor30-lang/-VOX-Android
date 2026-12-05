@@ -326,6 +326,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         when {
+            (command.contains("telegram") || command.contains("телеграм")) &&
+                (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
+                prepareTelegramMessage(raw)
             command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
             command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
                 searchYandex(raw)
@@ -348,30 +351,59 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     private fun prepareTelegramMessage(raw: String) {
-        val match = Regex("(?i)(?:напиши|отправь сообщение)\\s+(.+?)(?:,?\\s+(?:что|текст)\\s+)(.+)").find(raw.trim())
-        if (match == null) {
-            setStatus("Скажи: «Напиши Артёму, что я скоро буду»")
-            speak("Назови получателя и текст сообщения")
+        val cleaned = raw.trim()
+        val favoriteMatch = Regex(
+            "(?is)(?:напиши|отправь(?:\\s+сообщение)?)\\s+(?:мне\\s+)?(?:в\\s+)?(?:избранное|сохранённые сообщения|сохраненные сообщения)\\s*[:,]?\\s*(.+)"
+        ).find(cleaned)
+
+        val recipient: String
+        val message: String
+        val toFavorites: Boolean
+        if (favoriteMatch != null) {
+            recipient = "Избранное"
+            message = favoriteMatch.groupValues[1].trim().trim(' ', ',', '.', ':', ';')
+            toFavorites = true
+        } else {
+            val match = Regex(
+                "(?i)(?:напиши|отправь сообщение)\\s+(.+?)(?:,?\\s+(?:что|текст)\\s+)(.+)"
+            ).find(cleaned)
+            if (match == null) {
+                setStatus("Не понял текст. Например: «Открой Telegram и напиши в Избранное привет»")
+                speak("Скажи: напиши в избранное, затем текст сообщения")
+                return
+            }
+            recipient = match.groupValues[1].trim().trim(',', '.', ' ')
+            message = match.groupValues[2].trim()
+            toFavorites = false
+        }
+
+        if (message.isBlank()) {
+            setStatus("Не услышал текст сообщения")
+            speak("Продиктуй текст сообщения")
             return
         }
-        val recipient = match.groupValues[1].trim().trim(',', '.', ' ')
-        val message = match.groupValues[2].trim()
-        if (recipient.isBlank() || message.isBlank()) {
-            setStatus("Не удалось разобрать получателя или текст")
-            return
-        }
+
         AlertDialog.Builder(this)
             .setTitle("Подтверди сообщение")
-            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. Контакт и отправку нужно подтвердить в Telegram.")
+            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. В Telegram выбери нужный чат и нажми отправить.")
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Продолжить") { _, _ ->
                 try {
-                    val uri = Uri.parse("https://t.me/share/url?url=&text=" + Uri.encode(message))
-                    startActivity(Intent(Intent.ACTION_VIEW, uri))
-                    setStatus("Выбери чат $recipient и отправь сообщение")
-                    addHistory(raw, "Подготовлено сообщение для $recipient")
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, message)
+                        setPackage("org.telegram.messenger")
+                    }
+                    if (sendIntent.resolveActivity(packageManager) != null) {
+                        startActivity(sendIntent)
+                        setStatus(if (toFavorites) "Выбери «Избранное» в Telegram и отправь текст" else "Выбери чат $recipient и отправь текст")
+                        addHistory(raw, "Подготовлено сообщение: $recipient")
+                    } else {
+                        setStatus("Не найдено приложение Telegram")
+                        speak("Не найдено приложение Telegram")
+                    }
                 } catch (_: Exception) {
-                    setStatus("Не удалось открыть Telegram")
+                    setStatus("Не удалось открыть отправку в Telegram")
                 }
             }
             .show()
