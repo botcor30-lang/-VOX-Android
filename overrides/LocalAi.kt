@@ -100,7 +100,7 @@ object VoxLocalAi {
                     }
                 }
                 if (partial.length() < MIN_MODEL_BYTES) {
-                    throw IllegalStateException("Файл модели скачался не полностью (\${partial.length()} байт)")
+                    throw IllegalStateException("Файл модели скачался не полностью (" + partial.length() + " байт)")
                 }
                 if (target.exists()) target.delete()
                 if (!partial.renameTo(target)) throw IllegalStateException("Не удалось сохранить файл модели")
