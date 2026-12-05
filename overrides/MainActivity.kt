@@ -1468,11 +1468,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
                         prefs.edit().putInt("snow_accumulation", 0).apply()
                         contactCharge = 0f
-                        // Clear old particle positions as well, so the removed snow cannot flash back.
-                        flakes.forEach { flake ->
-                            flake.y = -flake.radius * 2f
-                            flake.x = randomUnit() * width.coerceAtLeast(1)
-                        }
+                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
                         sweepX = -1f
                         snowMachineButton?.translationX = 0f
                         invalidate()
