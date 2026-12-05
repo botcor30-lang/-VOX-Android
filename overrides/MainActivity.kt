@@ -1029,13 +1029,89 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         GiftPalette("Emerald",0xFF159B72.toInt(),0xFF064C3A.toInt(),0xFF9DF2D0.toInt(),Color.WHITE),
         GiftPalette("Jade Green",0xFF35A98A.toInt(),0xFF124E43.toInt(),0xFFB6F3DF.toInt(),Color.WHITE),
         GiftPalette("Mystic Pearl",0xFFE7DCEB.toInt(),0xFF77627F.toInt(),0xFFFFF6FF.toInt(),0xFF33243A.toInt()),
-        GiftPalette("Malachite",0xFF18A66B.toInt(),0xFF075337.toInt(),0xFFB5FFD7.toInt(),Color.WHITE)
+        GiftPalette("Malachite",0xFF18A66B.toInt(),0xFF075337.toInt(),0xFFB5FFD7.toInt(),Color.WHITE),
+        GiftPalette("Deep Cyan",0xFF168D9E.toInt(),0xFF073B52.toInt(),0xFF9DEEFF.toInt(),Color.WHITE),
+        GiftPalette("Camo Green",0xFF65734B.toInt(),0xFF273325.toInt(),0xFFC6D4A2.toInt(),Color.WHITE),
+        GiftPalette("Ranger Green",0xFF60765A.toInt(),0xFF263B2C.toInt(),0xFFC0D8B6.toInt(),Color.WHITE),
+        GiftPalette("Tomato",0xFFE34D42.toInt(),0xFF6D1D25.toInt(),0xFFFFC0B8.toInt(),Color.WHITE),
+        GiftPalette("Light Olive",0xFFA5A36B.toInt(),0xFF4B4B2C.toInt(),0xFFE8E5B0.toInt(),Color.WHITE),
+        GiftPalette("Fire Engine",0xFFE23D46.toInt(),0xFF721D2B.toInt(),0xFFFFB9BD.toInt(),Color.WHITE),
+        GiftPalette("Gunship Green",0xFF596B5B.toInt(),0xFF24372D.toInt(),0xFFC1D2C2.toInt(),Color.WHITE),
+        GiftPalette("Mexican Pink",0xFFEC5B9D.toInt(),0xFF78204F.toInt(),0xFFFFC7E0.toInt(),Color.WHITE),
+        GiftPalette("Rifle Green",0xFF485C4C.toInt(),0xFF192B25.toInt(),0xFFB7CDBB.toInt(),Color.WHITE),
+        GiftPalette("Seal Brown",0xFF79523F.toInt(),0xFF33221E.toInt(),0xFFD2AE91.toInt(),Color.WHITE),
+        GiftPalette("Tactical Pine",0xFF315D4D.toInt(),0xFF102E28.toInt(),0xFFA4D3BE.toInt(),Color.WHITE),
+        GiftPalette("Burnt Sienna",0xFFC46B4D.toInt(),0xFF542B27.toInt(),0xFFF1B79C.toInt(),Color.WHITE),
+        GiftPalette("Carmine",0xFFB92F50.toInt(),0xFF4C1529.toInt(),0xFFF5A6BA.toInt(),Color.WHITE),
+        GiftPalette("Celtic Blue",0xFF3E83C8.toInt(),0xFF19365F.toInt(),0xFFB7D9FF.toInt(),Color.WHITE),
+        GiftPalette("Dark Green",0xFF276044.toInt(),0xFF0C2B20.toInt(),0xFFA4D6B5.toInt(),Color.WHITE),
+        GiftPalette("Feldgrau",0xFF66736B.toInt(),0xFF28352F.toInt(),0xFFC5D0C9.toInt(),Color.WHITE),
+        GiftPalette("French Violet",0xFF8053A8.toInt(),0xFF311C50.toInt(),0xFFD8B9F2.toInt(),Color.WHITE),
+        GiftPalette("Gunmetal",0xFF59616C.toInt(),0xFF20252D.toInt(),0xFFC0CAD6.toInt(),Color.WHITE),
+        GiftPalette("Marine Blue",0xFF315A87.toInt(),0xFF11243F.toInt(),0xFFAAC8E8.toInt(),Color.WHITE),
+        GiftPalette("Mustard",0xFFD4A53D.toInt(),0xFF6C4818.toInt(),0xFFFFE1A0.toInt(),0xFF38270D.toInt()),
+        GiftPalette("Old Gold",0xFFC39A43.toInt(),0xFF61451D.toInt(),0xFFFFE4A2.toInt(),0xFF30230D.toInt()),
+        GiftPalette("Black",0xFF303236.toInt(),0xFF090A0C.toInt(),0xFF7D858F.toInt(),Color.WHITE)
     )
+
+    private inner class GiftBackdropDrawable(
+        private val palette: GiftPalette,
+        private val radius: Int = 0,
+        private val borderColor: Int = Color.TRANSPARENT
+    ) : android.graphics.drawable.Drawable() {
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            val save = canvas.save()
+            val path = android.graphics.Path().apply {
+                addRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), android.graphics.Path.Direction.CW)
+            }
+            canvas.clipPath(path)
+            p.shader = android.graphics.LinearGradient(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(),
+                intArrayOf(palette.center, palette.edge, Color.rgb(7,9,12)), null, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(b, p)
+            p.shader = null
+            p.color = palette.symbol
+            p.alpha = 42
+            p.style = android.graphics.Paint.Style.STROKE
+            p.strokeWidth = 1.2f
+            val step = (38 * resources.displayMetrics.density).coerceAtLeast(24f)
+            var y = b.top.toFloat() - step
+            var row = 0
+            while (y < b.bottom + step) {
+                var x = b.left.toFloat() - step
+                while (x < b.right + step) {
+                    val offset = if (row % 2 == 0) 0f else step / 2f
+                    canvas.drawCircle(x + offset, y, step * .19f, p)
+                    canvas.drawCircle(x + offset, y, step * .07f, p)
+                    x += step
+                }
+                y += step
+                row++
+            }
+            p.style = android.graphics.Paint.Style.FILL
+            p.alpha = 24
+            canvas.drawOval(b.left - b.width() * .15f, b.top - b.height() * .25f, b.right + b.width() * .15f, b.top + b.height() * .45f, p)
+            if (borderColor != Color.TRANSPARENT) {
+                p.alpha = 255
+                p.color = borderColor
+                p.style = android.graphics.Paint.Style.STROKE
+                p.strokeWidth = 1.4f * resources.displayMetrics.density
+                canvas.drawRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), p)
+            }
+            p.style = android.graphics.Paint.Style.FILL
+            canvas.restoreToCount(save)
+        }
+        override fun setAlpha(alpha: Int) { p.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { p.colorFilter = colorFilter }
+        @Suppress("DEPRECATION")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
 
     private fun selectedBackdrop(): android.graphics.drawable.Drawable {
         val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
         val palette = giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(palette.center, palette.edge, Color.rgb(7,9,12))).apply { cornerRadius = 0f }
+        return GiftBackdropDrawable(palette)
     }
 
     private fun showInterfaceCustomization() {
@@ -1049,10 +1125,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val swatch = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(palette.center, palette.edge, Color.rgb(7,9,12))).apply {
-                    cornerRadius = dp(16).toFloat()
-                    setStroke(dp(1), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255))
-                }
+                background = GiftBackdropDrawable(palette, dp(16), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255))
                 setPadding(dp(14), dp(14), dp(14), dp(14))
                 addView(label("✦", 19f, palette.text, true))
                 addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
