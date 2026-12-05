@@ -360,7 +360,8 @@ class FloatingService : Service() {
         try {
             when {
 
-                c.contains("telegram") || c.contains("телеграм") -> {
+                (c.contains("telegram") || c.contains("телеграм") || c.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(c)) &&
+                    (c.contains("напиши") || c.contains("отправь") || c.contains("сообщение")) -> {
                     val msg = (Regex("(?i)(напиши|отправь|сообщение)").find(raw)?.let { raw.substring(it.range.last + 1) } ?: "").trim()
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -373,7 +374,7 @@ class FloatingService : Service() {
                         setState("ВЫБЕРИ ЧАТ И ОТПРАВЬ")
                     } else setState("TELEGRAM НЕ НАЙДЕН")
                 }
-                c.contains("открой telegram") || c.contains("открой телеграм") || c.contains("запусти telegram") || c.contains("запусти телеграм") ->
+                c.contains("telegram") || c.contains("телеграм") || c.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(c) ->
                     launchPackage("org.telegram.messenger", "TELEGRAM")
                 c.contains("whatsapp") || c.contains("вотсап") -> launchPackage("com.whatsapp", "WHATSAPP")
                 c.contains("youtube") || c.contains("ютуб") -> launchPackage("com.google.android.youtube", "YOUTUBE")
@@ -386,7 +387,19 @@ class FloatingService : Service() {
                 c.contains("bluetooth") || c.contains("блютуз") -> {
                     startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("BLUETOOTH")
                 }
-                c.contains("открой камеру") || c.contains("запусти камеру") -> {
+                c.contains("мобильн") && (c.contains("интернет") || c.contains("сеть")) -> {
+                    startActivity(Intent(Settings.ACTION_DATA_ROAMING_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("МОБИЛЬНАЯ СЕТЬ")
+                }
+                c.contains("экран") || c.contains("яркост") -> {
+                    startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАСТРОЙКИ ЭКРАНА")
+                }
+                c.contains("звук") || c.contains("громкост") || c.contains("без звука") -> {
+                    startActivity(Intent(Settings.ACTION_SOUND_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАСТРОЙКИ ЗВУКА")
+                }
+                c.contains("батаре") || c.contains("энергосбереж") -> {
+                    startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("БАТАРЕЯ")
+                }
+                c.contains("открой камеру") || c.contains("запусти камеру") || c == "камера" -> {
                     startActivity(Intent("android.media.action.IMAGE_CAPTURE").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("КАМЕРА")
                 }
                 c.contains("карты") || c.contains("навигатор") || c.contains("маршрут") -> {
@@ -410,6 +423,23 @@ class FloatingService : Service() {
                 c.contains("открой браузер") || c.contains("интернет") -> {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     setState("БРАУЗЕР")
+                }
+                c.contains("который час") || c.contains("сколько времени") -> {
+                    setState("СЕЙЧАС " + java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(java.util.Date()))
+                }
+                c.contains("какая дата") || c.contains("какое сегодня число") -> {
+                    setState(java.text.SimpleDateFormat("d MMM yyyy", Locale("ru")).format(java.util.Date()).uppercase(Locale("ru")))
+                }
+                c.contains("открой календарь") || c.contains("запусти календарь") -> {
+                    startActivity(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CALENDAR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("КАЛЕНДАРЬ")
+                }
+                c.contains("открой контакты") -> {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("КОНТАКТЫ")
+                }
+                c.contains("позвони") || c.contains("набери номер") -> {
+                    val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
+                    if (number.isNullOrBlank()) setState("НАЗОВИ НОМЕР")
+                    else { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАБОР НОМЕРА") }
                 }
                 else -> {
                     val app = findApp(raw)
