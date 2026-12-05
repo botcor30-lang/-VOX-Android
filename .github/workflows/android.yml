@@ -349,7 +349,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "Checking keystore password and alias..."
-          keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS" >/dev/null
+          keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD"
+          echo "Keystore password is valid. Checking the configured alias..."
+          keytool -list -keystore "$VOX_KEYSTORE_PATH" -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS"
           echo "Keystore password and alias are valid. Checking private-key password..."
           keytool -importkeystore -noprompt \\
             -srckeystore "$VOX_KEYSTORE_PATH" \\
