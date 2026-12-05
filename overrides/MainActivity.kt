@@ -412,13 +412,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
+        if (prefs.getBoolean("awaiting_plan_text", false) &&
+            command != "/план" && !command.startsWith("запиши план") && !command.startsWith("добавь план")) {
+            prefs.edit().putBoolean("awaiting_plan_text", false).apply()
+            savePlan(raw)
+            setStatus("Записал план на сегодня: $raw")
+            speak("Записал план на сегодня")
+            appendChatMessage("assistant", statusText)
+            if (currentTab == "conversation") showConversation() else if (currentTab == "plans") showPlans()
+            return
+        }
         if (command == "/план" || command.startsWith("/план ") || command.startsWith("план на сегодня") ||
             command.startsWith("запиши план") || command.startsWith("добавь план") || command.startsWith("запланируй")) {
             val payload = raw.replace(Regex("(?i)^\\s*(?:/план|план на сегодня|запиши план(?: на сегодня)?|добавь план(?: на сегодня)?|запланируй)\\s*[:,—-]?\\s*"), "").trim()
             if (payload.isBlank()) {
-                setStatus("Что записать в план на сегодня?")
+                prefs.edit().putBoolean("awaiting_plan_text", true).apply()
+                setStatus("Жду текст плана. Продиктуй или напиши, что нужно сделать.")
                 speak("Что записать в план на сегодня?")
             } else {
+                prefs.edit().putBoolean("awaiting_plan_text", false).apply()
                 savePlan(payload)
                 setStatus("Записал план на сегодня: $payload")
                 speak("Записал план на сегодня")
