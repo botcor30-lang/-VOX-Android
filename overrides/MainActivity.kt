@@ -45,6 +45,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var currentTab = "home"
     private var statusText = "Готов к работе"
     private var isListening = false
+    private var mainOrb: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -70,12 +71,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val dock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; background = glass(28); setPadding(dp(6), dp(7), dp(6), dp(7)); elevation = dp(18).toFloat() }
+        val dock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) }
         dock.addView(navItem("◉", "Разговор") { showConversation() }, weightLp())
         dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
         dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
-        root.addView(dock, LinearLayout.LayoutParams(-1, dp(76)))
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root); showHome()
     }
 
@@ -84,18 +85,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛЬНЫЙ ГОЛОСОВОЙ ИНТЕРФЕЙС", 9f, muted, true).apply { letterSpacing=.12f; setPadding(dp(2),dp(8),0,dp(18)) })
         body.addView(label("Управляй телефоном\nголосом.",31f,white,true).apply { setLineSpacing(dp(2).toFloat(),1f); setPadding(dp(2),0,0,dp(8)) })
         body.addView(label("Команды, приложения и действия. Всё локально.",13f,muted).apply { setPadding(dp(2),0,0,dp(26)) })
-        val orb=label("◉",42f,white,true).apply { gravity=Gravity.CENTER; background=glass(100); elevation=dp(24).toFloat(); setPadding(dp(34),dp(28),dp(34),dp(28)); setOnClickListener{showConversation()} }
+        val orb=label("◉",42f,white,true).apply { gravity=Gravity.CENTER; background=orbGlass(100); elevation=dp(12).toFloat(); setPadding(dp(38),dp(32),dp(38),dp(32)); setOnClickListener{showConversation()} }
         val wrap=FrameLayout(this).apply { addView(orb,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER)); minimumHeight=dp(190) }
         body.addView(wrap,fullLp(bottom=16))
         body.addView(label("НАЧАТЬ РАЗГОВОР",10f,accent,true).apply { gravity=Gravity.CENTER; letterSpacing=.16f; setPadding(0,0,0,dp(28)); setOnClickListener{showConversation()} })
-        val shortcuts=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
-        shortcuts.addView(quickCard("Команды","Свои сценарии"){showCommands()},weightLp())
-        shortcuts.addView(quickCard("Приложения","Быстрый запуск"){openAppsDialog()},weightLp())
-        body.addView(shortcuts,fullLp(bottom=10))
-        val tools = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tools.addView(quickCard("История","Последние действия"){showHistory()},weightLp())
-        tools.addView(quickCard("Голос","Настройки режима"){showConversation()},weightLp())
-        body.addView(tools,fullLp(bottom=18))
+        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        shortcuts.addView(actionChip("Команды") { showCommands() }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        shortcuts.addView(actionChip("Приложения") { openAppsDialog() }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        shortcuts.addView(actionChip("История") { showHistory() }, LinearLayout.LayoutParams(0, dp(44), 1f))
+        body.addView(shortcuts, fullLp(bottom = 16))
         body.addView(label("ПОСЛЕДНЯЯ АКТИВНОСТЬ",9f,muted,true).apply{letterSpacing=.14f;setPadding(dp(2),0,0,dp(10))})
         val last=prefs.getString("history","")?.lineSequence()?.firstOrNull() ?: "Пока нет активности"
         body.addView(label(last,12f,white).apply{background=glass(16);setPadding(dp(14),dp(14),dp(14),dp(14))},fullLp(bottom=12))
@@ -107,16 +105,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ГОЛОСОВОЙ РЕЖИМ",9f,muted,true).apply{letterSpacing=.16f;setPadding(dp(2),dp(8),0,dp(12))})
         body.addView(label("Разговор",32f,white,true).apply{setPadding(dp(2),0,0,dp(6))})
         body.addView(label("Скажи, что нужно сделать.",13f,muted).apply{setPadding(dp(2),0,0,dp(22))})
-        val orb=label("◉",48f,white,true).apply{gravity=Gravity.CENTER;background=glass(100);elevation=dp(28).toFloat();setPadding(dp(38),dp(34),dp(38),dp(34));setOnClickListener{startListening()}}
+        val orb=label("◉",48f,white,true).apply{gravity=Gravity.CENTER;background=orbGlass(100);elevation=dp(12).toFloat();setPadding(dp(42),dp(38),dp(42),dp(38));mainOrb=this;setOnClickListener{if(isListening) stopListening() else startListening()}}
         val wrap=FrameLayout(this).apply{addView(orb,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));minimumHeight=dp(220)}
         body.addView(wrap,fullLp(bottom=12))
         body.addView(label(statusText,14f,accent,true).apply{gravity=Gravity.CENTER;setPadding(dp(8),dp(8),dp(8),dp(10));statusView=this})
         body.addView(label(prefs.getString("last_transcript","Здесь появится распознанная речь") ?: "",13f,muted).apply{gravity=Gravity.CENTER;setPadding(dp(18),dp(10),dp(18),dp(22));transcriptView=this})
-        val voiceActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        voiceActions.addView(actionChip("СЛУШАТЬ") { startListening() }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { rightMargin = dp(6) })
-        voiceActions.addView(actionChip("ОСТАНОВИТЬ") { stopListening() }, LinearLayout.LayoutParams(0, dp(54), 1f).apply { leftMargin = dp(6) })
-        body.addView(voiceActions, fullLp(bottom = 14))
-        body.addView(label("Распознавание запускается только по нажатию. Кнопка «Остановить» полностью завершает прослушивание.",11f,muted).apply{gravity=Gravity.CENTER;setPadding(dp(12),dp(8),dp(12),dp(8))})
+        body.addView(label("Нажми круг, чтобы начать. Нажми ещё раз, чтобы полностью остановить микрофон.",11f,muted).apply {
+            gravity=Gravity.CENTER
+            setPadding(dp(16),dp(12),dp(16),dp(8))
+        })
         animateScreen()
     }
 
@@ -137,6 +134,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         speech = null
         isListening = false
         setStatus("Прослушивание остановлено")
+        mainOrb?.text = "◉"
     }
 
     private fun showCommands() {
@@ -222,8 +220,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = selectableGlass()
-        elevation = dp(5).toFloat()
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        elevation = 0f
         addView(label(icon, 23f, white, true).apply { gravity = Gravity.CENTER })
         addView(label(title, 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
         setOnClickListener { action() }
@@ -231,9 +229,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun quickCard(title: String, desc: String, action: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = glass(18)
-        elevation = dp(9).toFloat()
-        setPadding(dp(13), dp(15), dp(13), dp(15))
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        elevation = 0f
+        setPadding(dp(10), dp(12), dp(10), dp(12))
         isClickable = true
         isFocusable = true
         addView(label(title, 14f, white, true))
@@ -243,16 +241,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = glass(22)
-        elevation = dp(7).toFloat()
-        setPadding(dp(16), dp(16), dp(16), dp(16))
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        elevation = 0f
+        setPadding(dp(12), dp(12), dp(12), dp(12))
     }
 
     private fun actionChip(text: String, action: () -> Unit) = label(text, 13f, white, true).apply {
         gravity = Gravity.CENTER
-        background = glass(14)
-        elevation = dp(10).toFloat()
-        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        elevation = 0f
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        setTextColor(accent)
         isClickable = true
         isFocusable = true
         setOnClickListener { action() }
@@ -275,14 +274,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             else SpeechRecognizer.createSpeechRecognizer(this)
             speech?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { isListening = true; setStatus("Слушаю тебя…") }
-                override fun onBeginningOfSpeech() { isListening = true; setStatus("Говори…") }
+                override fun onReadyForSpeech(params: Bundle?) { isListening = true; mainOrb?.text = "■"; setStatus("Слушаю тебя…") }
+                override fun onBeginningOfSpeech() { isListening = true; mainOrb?.text = "■"; setStatus("Говори…") }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { setStatus("Обрабатываю команду…") }
-                override fun onError(error: Int) { isListening = false; setStatus("Прослушивание завершено") }
+                override fun onError(error: Int) { isListening = false; mainOrb?.text = "◉"; setStatus("Прослушивание завершено") }
                 override fun onResults(results: Bundle?) {
                     isListening = false
+                    mainOrb?.text = "◉"
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (spoken.isNullOrBlank()) setStatus("Команда не распознана")
                     else {
@@ -568,19 +568,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
         orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(Color.argb(112, 255, 255, 255), Color.argb(54, 220, 228, 232), Color.argb(30, 150, 160, 168))
+        colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(145, 174, 182, 186))
+        setStroke(dp(1), Color.argb(34, 230, 238, 242))
     }
 
-    private fun selectableGlass(): android.graphics.drawable.Drawable {
-        val pressed = GradientDrawable().apply { colors = intArrayOf(Color.argb(170,255,255,255),Color.argb(100,210,220,225),Color.argb(65,110,120,128)); cornerRadius=dp(22).toFloat(); setStroke(dp(1),Color.argb(220,255,255,255)) }
-        val normal = GradientDrawable().apply { colors = intArrayOf(Color.argb(105,255,255,255),Color.argb(42,205,215,220),Color.argb(24,120,130,138)); cornerRadius=dp(22).toFloat(); setStroke(dp(1),Color.argb(155,255,255,255)) }
-        return android.graphics.drawable.StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), pressed)
-            addState(intArrayOf(), normal)
-        }
+    private fun orbGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(Color.argb(66, 255, 255, 255), Color.argb(30, 210, 220, 225), Color.argb(17, 130, 145, 154))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(58, 240, 246, 248))
     }
+
+    private fun selectableGlass(): android.graphics.drawable.Drawable =
+        android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
 
     private fun fullLp(top: Int = 0, bottom: Int = 0) =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
