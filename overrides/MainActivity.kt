@@ -56,6 +56,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var homePromptView: TextView? = null
     private var commandFieldView: EditText? = null
     private var micButtonView: TextView? = null
+    private var sendButtonView: TextView? = null
+    private var voiceDictationActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,6 +126,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
             }
         }
+        sendButtonView = sendButton
+        sendButton.visibility = View.GONE
+        commandField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                sendButton.visibility = if (!voiceDictationActive && !s.isNullOrBlank()) View.VISIBLE else View.GONE
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
         composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(44)))
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = LinearLayout(this).apply {
@@ -301,7 +312,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (text.isBlank()) return
         field.setText(text)
         field.setSelection(field.text.length)
-        field.requestFocus()
     }
 
     private fun stopListening() {
@@ -445,6 +455,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startListening() {
+        voiceDictationActive = true
+        sendButtonView?.visibility = View.GONE
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
             setStatus("Нужно разрешение на микрофон")
@@ -467,6 +479,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onEndOfSpeech() { setStatus("Завершаю распознавание…") }
                 override fun onError(error: Int) {
                     isListening = false
+                    voiceDictationActive = false
+                    sendButtonView?.visibility = if (commandFieldView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
                     mainOrb?.text = "◉"
                     animateComposerMic(false)
                     val reason = when (error) {
@@ -485,15 +499,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onResults(results: Bundle?) {
                     isListening = false
+                    voiceDictationActive = false
                     mainOrb?.text = "◉"
                     animateComposerMic(false)
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (spoken.isNullOrBlank()) setStatus("Не удалось разобрать речь")
-                    else {
+                    if (spoken.isNullOrBlank()) {
+                        sendButtonView?.visibility = View.GONE
+                        setStatus("Не удалось разобрать речь")
+                    } else {
                         prefs.edit().putString("last_transcript", spoken).apply()
                         transcriptView?.text = spoken
-                        putDictation(spoken)
-                        setStatus("Текст распознан. Нажми ↑, чтобы выполнить команду")
+                        commandFieldView?.text?.clear()
+                        sendButtonView?.visibility = View.GONE
+                        setStatus("Распознано. Выполняю…")
+                        execute(spoken)
                     }
                     try { speech?.destroy() } catch (_: Exception) {}
                     speech = null
@@ -521,6 +540,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speech?.startListening(intent)
         } catch (_: Exception) {
             isListening = false
+            voiceDictationActive = false
+            sendButtonView?.visibility = if (commandFieldView?.text.isNullOrBlank()) View.GONE else View.VISIBLE
             animateComposerMic(false)
             setStatus("Не удалось запустить микрофон")
         }
@@ -667,13 +688,54 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (appName.isNotBlank()) launchByName(appName)
                 else { setStatus("Какое приложение открыть?"); speak("Какое приложение открыть?") }
             }
-            else -> { setStatus("Пока не знаю эту команду. Создай её в VOX."); speak("Пока я не знаю эту команду. Её можно создать в приложении.") }
+            else -> {
+                val answer = conversationReply(raw)
+                setStatus(answer)
+                speak(answer)
+            }
         }
         addHistory(raw, statusText)
         appendChatMessage("assistant", statusText)
         if (currentTab == "conversation") showConversation()
     }
 
+
+    private fun conversationReply(raw: String): String {
+        val q = raw.lowercase(Locale("ru")).trim().replace(Regex("[?!.,]+$"), "")
+        val previous = currentChat().optJSONArray("messages")
+        val lastUser = if (previous != null && previous.length() >= 2) previous.optJSONObject(previous.length() - 2)?.optString("text", "").orEmpty() else ""
+        return when {
+            q.matches(Regex("^(привет|здравствуй|здравствуйте|хай|салют|доброе утро|добрый день|добрый вечер)(\s.*)?$")) ->
+                "Привет. Я на связи. Можем обсудить идею, разобрать задачу или просто поболтать."
+            q.contains("как дела") || q.contains("как ты") ->
+                "Работаю стабильно. А у тебя что происходит? Расскажи, чем сейчас занят."
+            q.contains("кто ты") || q.contains("что ты такое") ->
+                "Я VOX, твой голосовой помощник на телефоне. Сейчас умею выполнять команды, работать с планами и поддерживать простой диалог."
+            q.contains("что ты умеешь") || q.contains("твои возможности") ->
+                "Могу открывать приложения и настройки, ставить будильники и таймеры, искать информацию, записывать планы и отвечать голосом. Ещё могу обсудить задачу или идею."
+            q.contains("спасибо") || q == "благодарю" -> "Пожалуйста. Обращайся."
+            q.contains("помоги") || q.startsWith("мне нужна помощь") ->
+                "Давай разберёмся. Опиши, что нужно получить в итоге, и я помогу разложить задачу на конкретные шаги."
+            q.contains("расскажи шутку") || q.contains("пошути") ->
+                "Разработчик сказал: сейчас быстро поправлю одну строчку. Через три часа он уже объяснял, почему проекту нужна новая архитектура."
+            q.contains("что думаешь") || q.contains("как считаешь") || q.contains("твоё мнение") -> {
+                when {
+                    q.contains("бот") || q.contains("сайт") || q.contains("прилож") || q.contains("стартап") ->
+                        "Я бы оценивал это не по количеству функций, а по одной вещи: решает ли продукт конкретную проблему настолько хорошо, чтобы человек захотел вернуться завтра. Сначала проверь идею на небольшой группе, потом расширяй."
+                    q.contains("учёб") || q.contains("работ") || q.contains("бизнес") ->
+                        "Лучше начать с самого узкого места, которое отнимает больше всего времени. Опиши процесс, и можно найти способ упростить его."
+                    else -> "Мне не хватает контекста, чтобы дать точное мнение. Расскажи, что именно произошло и какого результата ты ждёшь."
+                }
+            }
+            q.contains("мне скучно") ->
+                "Тогда можем придумать небольшой проект, разобрать необычную идею или устроить мозговой штурм. Что-то полезное из скуки обычно получается."
+            q.contains("что делать") || q.contains("с чего начать") ->
+                "Начни с результата: что должно измениться после твоего действия? Потом выберем самый короткий первый шаг. Если речь о проекте, расскажи его цель."
+            q.contains("повтори") && lastUser.isNotBlank() -> "Последнее, что ты сказал: $lastUser"
+            else ->
+                "Я понял: «$raw». Могу обсудить это, помочь с идеей или задачей. Пока мой диалог работает локально по распознаванию смысла и контекстным сценариям, поэтому сложные свободные беседы уровня большой нейросети ещё не поддерживаются."
+        }
+    }
 
     private fun prepareTelegramMessage(raw: String) {
         val cleaned = raw.trim()
