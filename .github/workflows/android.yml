@@ -294,15 +294,66 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("Local llama.cpp runtime and model-download permission configured")
           PY
+      - name: Configure permanent VOX identity and signing
+        env:
+          VOX_KEYSTORE_BASE64: ${{ secrets.VOX_KEYSTORE_BASE64 }
+          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }
+          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }
+          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }
+        run: |
+          set -euo pipefail
+          if [[ -z "${VOX_KEYSTORE_BASE64:-}" || -z "${VOX_KEYSTORE_PASSWORD:-}" || -z "${VOX_KEY_ALIAS:-}" || -z "${VOX_KEY_PASSWORD:-}" ]]; then
+            echo "::error::Add VOX_KEYSTORE_BASE64, VOX_KEYSTORE_PASSWORD, VOX_KEY_ALIAS and VOX_KEY_PASSWORD in GitHub Actions secrets."
+            exit 1
+          fi
+          echo "$VOX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vox-release.jks"
+          test -s "$RUNNER_TEMP/vox-release.jks"
+          echo "VOX_KEYSTORE_PATH=$RUNNER_TEMP/vox-release.jks" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          files = list(Path("/tmp/vox").glob("**/app/build.gradle.kts"))
+          if not files:
+              raise SystemExit("Cannot find app/build.gradle.kts")
+          p = files[0]
+          p.write_text(p.read_text(encoding="utf-8") + """
+          android {
+              defaultConfig {
+                  applicationId = "com.botcore.vox.next"
+                  versionCode = 1
+                  versionName = "1.0.0"
+              }
+              signingConfigs {
+                  create("voxRelease") {
+                      storeFile = file(System.getenv("VOX_KEYSTORE_PATH"))
+                      storePassword = System.getenv("VOX_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("VOX_KEY_ALIAS")
+                      keyPassword = System.getenv("VOX_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("voxRelease")
+                      isMinifyEnabled = false
+                  }
+              }
+          }
+          """, encoding="utf-8")
+          print("VOX package identity and persistent release signing configured")
+          PY
       - name: Build APK
+        env:
+          VOX_KEYSTORE_PATH: ${{ runner.temp }}/vox-release.jks
+          VOX_KEYSTORE_PASSWORD: ${{ secrets.VOX_KEYSTORE_PASSWORD }
+          VOX_KEY_ALIAS: ${{ secrets.VOX_KEY_ALIAS }
+          VOX_KEY_PASSWORD: ${{ secrets.VOX_KEY_PASSWORD }
         run: |
           cd "$PROJECT_ROOT"
-          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleDebug --stacktrace
+          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
       - name: Collect APK
         shell: bash
         run: |
           set -euo pipefail
-          APK="$(find /tmp/vox -type f -name '*.apk' -print -quit)"
+          APK="$(find /tmp/vox -type f -path '*/outputs/apk/release/*.apk' -print -quit)"
           if [[ -z "$APK" ]]; then
             find /tmp/vox -type d -name build -print
             exit 1
