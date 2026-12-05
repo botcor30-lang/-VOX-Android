@@ -4,6 +4,9 @@ import android.Manifest
 import android.app.Service
 import android.app.AlertDialog
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.widget.EditText
@@ -61,6 +64,7 @@ class FloatingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
         val scheduled = intent?.getStringExtra("vox_scheduled_command")
+        if (!scheduled.isNullOrBlank()) startScheduledForeground()
         if (island != null) {
             if (!scheduled.isNullOrBlank()) handleCommand(scheduled)
             return START_STICKY
@@ -265,6 +269,29 @@ class FloatingService : Service() {
     }
 
 
+
+    private fun startScheduledForeground() {
+        try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) {
+                manager.createNotificationChannel(NotificationChannel("vox_scheduled", "Запланированные действия VOX", NotificationManager.IMPORTANCE_LOW))
+            }
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+            val content = launch?.let {
+                PendingIntent.getActivity(this, 771, it, PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
+            }
+            val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "vox_scheduled")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("VOX выполняет запланированное действие")
+                .setContentText("Обрабатываю твою команду")
+                .setOngoing(true).setContentIntent(content).build()
+            else Notification.Builder(this).setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("VOX выполняет запланированное действие")
+                .setContentText("Обрабатываю твою команду").setOngoing(true).build()
+            startForeground(771, notification)
+        } catch (_: Exception) {}
+    }
+
     private fun showTextInput() {
         try {
             val field = EditText(this).apply {
@@ -322,6 +349,20 @@ class FloatingService : Service() {
         setState("ВЫПОЛНЯЮ")
         try {
             when {
+
+                c.contains("telegram") || c.contains("телеграм") -> {
+                    val msg = raw.substringAfter(Regex("(?i)(напиши|отправь|сообщение)"), "").trim()
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, msg.ifBlank { raw })
+                        setPackage("org.telegram.messenger")
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    if (packageManager.resolveActivity(send, 0) != null) {
+                        startActivity(send)
+                        setState("ВЫБЕРИ ЧАТ И ОТПРАВЬ")
+                    } else setState("TELEGRAM НЕ НАЙДЕН")
+                }
                 c.contains("открой telegram") || c.contains("открой телеграм") || c.contains("запусти telegram") || c.contains("запусти телеграм") ->
                     launchPackage("org.telegram.messenger", "TELEGRAM")
                 c.contains("whatsapp") || c.contains("вотсап") -> launchPackage("com.whatsapp", "WHATSAPP")
