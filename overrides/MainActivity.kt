@@ -1553,24 +1553,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     invalidate()
                 }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
-                    private var wasCancelled = false
-
-                    override fun onAnimationCancel(animation: android.animation.Animator) {
-                        wasCancelled = true
-                    }
-
                     override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (wasCancelled) return
-                        // Clear the stored ground layer, but keep snowfall running from the top.
                         prefs.edit().putInt("snow_accumulation", 0).apply()
                         contactCharge = 0f
-                        flakes.forEach { flake ->
-                            flake.x = randomUnit() * width.coerceAtLeast(1)
-                            flake.y = -flake.radius * 2f
-                        }
+                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
                         sweepX = -1f
                         snowMachineButton?.translationX = 0f
-                        removalAnimator = null
                         invalidate()
                         setStatus("Снег убран")
                     }
@@ -2115,6 +2103,46 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer?.dismiss()
     }
 
+    private fun deleteChat(id: String) {
+        val all = loadChats()
+        val remaining = JSONArray()
+        for (i in 0 until all.length()) {
+            val item = all.optJSONObject(i) ?: continue
+            if (item.optString("id") != id) remaining.put(item)
+        }
+
+        val deletingCurrent = (prefs.getString("current_chat_id", "") ?: "") == id
+        var nextId = prefs.getString("current_chat_id", "") ?: ""
+        if (deletingCurrent) {
+            val nextChat = (0 until remaining.length())
+                .mapNotNull { remaining.optJSONObject(it) }
+                .maxByOrNull { it.optLong("updated", 0L) }
+            if (nextChat != null) {
+                nextId = nextChat.optString("id")
+            } else {
+                val freshId = System.currentTimeMillis().toString()
+                remaining.put(JSONObject()
+                    .put("id", freshId)
+                    .put("title", "Новый чат")
+                    .put("updated", System.currentTimeMillis())
+                    .put("messages", JSONArray()))
+                nextId = freshId
+            }
+        }
+
+        prefs.edit()
+            .putString("chats", remaining.toString())
+            .putString("current_chat_id", nextId)
+            .apply()
+
+        if (deletingCurrent) {
+            showingChatId = nextId
+            showConversation()
+        }
+        chatDrawer?.dismiss()
+        showChatDrawer()
+    }
+
     private fun openChat(id: String) {
         prefs.edit().putString("current_chat_id", id).apply()
         showingChatId = id
@@ -2138,41 +2166,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
-    private fun deleteChat(chatId: String) {
-        val all = loadChats()
-        val remaining = JSONArray()
-        for (i in 0 until all.length()) {
-            val item = all.optJSONObject(i) ?: continue
-            if (item.optString("id") != chatId) remaining.put(item)
-        }
-
-        val currentId = prefs.getString("current_chat_id", "") ?: ""
-        val editor = prefs.edit().putString("chats", remaining.toString())
-        if (currentId == chatId) {
-            val next = (0 until remaining.length())
-                .mapNotNull { remaining.optJSONObject(it) }
-                .maxByOrNull { it.optLong("updated", 0L) }
-            if (next != null) {
-                editor.putString("current_chat_id", next.optString("id"))
-                showingChatId = next.optString("id")
-            } else {
-                val freshId = System.currentTimeMillis().toString()
-                val fresh = JSONObject().put("id", freshId)
-                    .put("title", "Новый чат")
-                    .put("updated", System.currentTimeMillis())
-                    .put("messages", JSONArray())
-                remaining.put(fresh)
-                editor.putString("chats", remaining.toString())
-                    .putString("current_chat_id", freshId)
-                showingChatId = freshId
-            }
-        }
-        editor.putString("chats", remaining.toString()).apply()
-        if (currentId == chatId) showConversation()
-        chatDrawer?.dismiss()
-        showChatDrawer()
-    }
-
     private fun showChatDrawer() {
         chatDrawer?.dismiss()
         val panel = LinearLayout(this).apply {
@@ -2189,42 +2182,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val chats = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.sortedByDescending { it.optLong("updated", 0L) }
         if (chats.isEmpty()) panel.addView(label("Здесь будут храниться твои диалоги", 12f, muted))
         chats.forEach { chat ->
-            val chatId = chat.optString("id")
-            val row = LinearLayout(this).apply {
+            val id = chat.optString("id")
+            val item = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                alpha = 0f
+                translationX = -dp(10).toFloat()
             }
-            row.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
-                openChat(chatId)
+            item.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
+                openChat(id)
                 chatDrawer?.dismiss()
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(4) })
-            row.addView(label("×", 23f, muted, true).apply {
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+            item.addView(label("×", 22f, muted).apply {
                 gravity = Gravity.CENTER
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                background = selectableGlass()
-                isClickable = true
-                isFocusable = true
+                setPadding(dp(10), dp(8), dp(8), dp(8))
                 setOnClickListener {
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Удалить чат?")
-                        .setMessage("Диалог «${chat.optString("title", "Новый чат")}» будет удалён с этого телефона.")
+                        .setMessage("Диалог «${chat.optString("title", "Новый чат")}» будет удалён без возможности восстановления.")
                         .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Удалить") { _, _ -> deleteChat(chatId) }
+                        .setPositiveButton("Удалить") { _, _ -> deleteChat(id) }
                         .show()
                 }
-            })
-            panel.addView(row, fullLp(bottom = 3))
+            }, LinearLayout.LayoutParams(dp(38), dp(48)))
+            panel.addView(item, fullLp(bottom = 3))
         }
         val scroll = ScrollView(this).apply {
+            alpha = 0f
+            translationX = -dp(24).toFloat()
             clipToPadding = false
             addView(panel)
-            alpha = 0f
-            translationX = -dp(22).toFloat()
-        }
-        for (index in 0 until panel.childCount) {
-            val child = panel.getChildAt(index)
-            child.alpha = 0f
-            child.translationX = -dp(8).toFloat()
         }
         chatDrawer = PopupWindow(scroll, dp(290), -1, true).apply {
             isOutsideTouchable = true
@@ -2233,16 +2220,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnDismissListener { chatDrawer = null }
             showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
         }
-        scroll.post {
-            scroll.animate().alpha(1f).translationX(0f).setDuration(320)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(1.7f)).start()
-            for (index in 0 until panel.childCount) {
-                val child = panel.getChildAt(index)
+        scroll.animate().alpha(1f).translationX(0f).setDuration(280)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        for (i in 0 until panel.childCount) {
+            val child = panel.getChildAt(i)
+            if (child is LinearLayout && child.childCount == 2) {
                 child.animate().alpha(1f).translationX(0f)
-                    .setStartDelay((index * 24L).coerceAtMost(180L))
-                    .setDuration(260)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
-                    .start()
+                    .setStartDelay(55L + (i * 32L)).setDuration(220)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             }
         }
     }
