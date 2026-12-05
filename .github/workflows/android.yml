@@ -232,7 +232,7 @@ jobs:
       - name: Build APK
         run: |
           cd "$PROJECT_ROOT"
-          gradle assembleDebug --stacktrace
+          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleDebug --stacktrace
       - name: Collect APK
         shell: bash
         run: |
