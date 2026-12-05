@@ -71,6 +71,55 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(24)
+            setPadding(dp(9), dp(7), dp(8), dp(7))
+            elevation = dp(3).toFloat()
+        }
+        val commandField = EditText(this).apply {
+            hint = "Напиши команду VOX..."
+            textSize = 14f
+            setTextColor(white)
+            setHintTextColor(muted)
+            maxLines = 3
+            minLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setPadding(dp(9), dp(8), dp(6), dp(8))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                    val value = text.toString().trim()
+                    if (value.isNotBlank()) { text.clear(); execute(value) }
+                    true
+                } else false
+            }
+        }
+        composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
+        val micButton = TextView(this).apply {
+            text = "●"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42)); setStroke(dp(1), Color.argb(65,220,235,235)) }
+            setOnClickListener { if (isListening) stopListening() else startListening() }
+        }
+        composer.addView(micButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val sendButton = TextView(this).apply {
+            text = "↑"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            setPadding(dp(8), 0, dp(4), 0)
+            setOnClickListener {
+                val value = commandField.text.toString().trim()
+                if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
+            }
+        }
+        composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(44)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(4), dp(5), dp(4), dp(5)) }
         dock.addView(navItem("◉", "Разговор") { showConversation() }, weightLp())
         dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
@@ -83,23 +132,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showHome() {
         currentTab = "home"; body.removeAllViews()
-        body.addView(label("ПЕРСОНАЛЬНЫЙ ГОЛОСОВОЙ ИНТЕРФЕЙС", 9f, muted, true).apply { letterSpacing=.12f; setPadding(dp(2),dp(8),0,dp(18)) })
-        body.addView(label("Управляй телефоном\nголосом.",31f,white,true).apply { setLineSpacing(dp(2).toFloat(),1f); setPadding(dp(2),0,0,dp(8)) })
-        body.addView(label("Команды, приложения и действия. Всё локально.",13f,muted).apply { setPadding(dp(2),0,0,dp(26)) })
-        val orb=label("◉",42f,white,true).apply { gravity=Gravity.CENTER; background=orbGlass(100); elevation=dp(12).toFloat(); setPadding(dp(38),dp(32),dp(38),dp(32)); setOnClickListener{showConversation()} }
-        val wrap=FrameLayout(this).apply { addView(orb,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER)); minimumHeight=dp(190) }
-        body.addView(wrap,fullLp(bottom=16))
-        body.addView(label("НАЧАТЬ РАЗГОВОР",10f,accent,true).apply { gravity=Gravity.CENTER; letterSpacing=.16f; setPadding(0,0,0,dp(28)); setOnClickListener{showConversation()} })
-        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        shortcuts.addView(actionChip("Команды") { showCommands() }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        shortcuts.addView(actionChip("Приложения") { openAppsDialog() }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        shortcuts.addView(actionChip("История") { showHistory() }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        body.addView(shortcuts, fullLp(bottom = 16))
+        body.addView(label("ПЕРСОНАЛЬНЫЙ АССИСТЕНТ", 9f, muted, true).apply { letterSpacing=.14f; setPadding(dp(2),dp(12),0,dp(18)) })
+        body.addView(label("Что делаем\nсегодня?",32f,white,true).apply { setLineSpacing(dp(3).toFloat(),1f); setPadding(dp(2),0,0,dp(8)) })
+        body.addView(label("Команды, приложения и действия. Всё локально.",13f,muted).apply { setPadding(dp(2),0,0,dp(24)) })
+        val shortcuts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; background = glass(22); setPadding(dp(8),dp(8),dp(8),dp(8)) }
+        shortcuts.addView(actionChip("Команды") { showCommands() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        shortcuts.addView(actionChip("Приложения") { openAppsDialog() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        shortcuts.addView(actionChip("История") { showHistory() }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        body.addView(shortcuts, fullLp(bottom = 18))
         body.addView(card().apply {
             addView(label("ПЛАВАЮЩИЙ ОСТРОВОК", 10f, accent, true).apply { letterSpacing = .12f })
-            addView(label("Мини-панель VOX поверх других приложений. Нажми на неё, чтобы сразу запустить прослушивание.", 12f, muted).apply {
-                setPadding(0, dp(7), 0, dp(12))
-            })
+            addView(label("Быстрый доступ к VOX поверх других приложений.", 12f, muted).apply { setPadding(0, dp(7), 0, dp(12)) })
             addView(actionChip("ВКЛЮЧИТЬ ОСТРОВОК") { enableFloating() }, fullLp(bottom = 4))
             addView(actionChip("ВЫКЛЮЧИТЬ ОСТРОВОК") {
                 stopService(Intent(this@MainActivity, FloatingService::class.java))
@@ -108,7 +151,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, fullLp(bottom = 16))
         body.addView(label("ПОСЛЕДНЯЯ АКТИВНОСТЬ",9f,muted,true).apply{letterSpacing=.14f;setPadding(dp(2),0,0,dp(10))})
         val last=prefs.getString("history","")?.lineSequence()?.firstOrNull() ?: "Пока нет активности"
-        body.addView(label(last,12f,white).apply{background=glass(16);setPadding(dp(14),dp(14),dp(14),dp(14))},fullLp(bottom=12))
+        body.addView(label(last,12f,white).apply{background=glass(18);setPadding(dp(16),dp(16),dp(16),dp(16))},fullLp(bottom=12))
         animateScreen()
     }
 
@@ -253,14 +296,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-        elevation = 0f
-        setPadding(dp(12), dp(12), dp(12), dp(12))
+        background = glass(22)
+        elevation = dp(1).toFloat()
+        setPadding(dp(16), dp(16), dp(16), dp(16))
     }
 
     private fun actionChip(text: String, action: () -> Unit) = label(text, 13f, white, true).apply {
         gravity = Gravity.CENTER
-        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        background = glass(16)
         elevation = 0f
         setPadding(dp(10), dp(10), dp(10), dp(10))
         setTextColor(accent)
@@ -376,7 +419,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             toFavorites = true
         } else {
             val match = Regex(
-                "(?i)(?:напиши|отправь сообщение)\\s+(.+?)(?:,?\\s+(?:что|текст)\\s+)(.+)"
+                "(?is)(?:напиши|отправь(?:\\s+сообщение)?)\\s+(?:в\\s+telegram\\s+)?(.+?)\\s*(?:[:,]\\s*|\\s+(?:что|текст)\\s+)(.+)"
             ).find(cleaned)
             if (match == null) {
                 setStatus("Не понял текст. Например: «Открой Telegram и напиши в Избранное привет»")
