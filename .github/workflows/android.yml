@@ -308,7 +308,17 @@ jobs:
           test -n "$VOX_KEY_PASSWORD" || { echo "Missing VOX_KEY_PASSWORD"; exit 1; }
           printf '%s' "$VOX_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/vox-release.jks"
           test -s "$RUNNER_TEMP/vox-release.jks"
-          keytool -list -keystore "$RUNNER_TEMP/vox-release.jks" -storepass "$VOX_KEYSTORE_PASSWORD" -alias "$VOX_KEY_ALIAS" >/dev/null
+          if ! keytool -list -keystore "$RUNNER_TEMP/vox-release.jks" -storepass "$VOX_KEYSTORE_PASSWORD" > "$RUNNER_TEMP/vox-keystore-check.txt" 2>&1; then
+            echo "Keystore file decoded, but the store password was rejected:"
+            cat "$RUNNER_TEMP/vox-keystore-check.txt"
+            exit 1
+          fi
+          if ! grep -Fq "Alias name: $VOX_KEY_ALIAS" "$RUNNER_TEMP/vox-keystore-check.txt"; then
+            echo "Store password works, but VOX_KEY_ALIAS does not match an alias in this keystore."
+            echo "Available aliases:"
+            grep -E "Alias name:" "$RUNNER_TEMP/vox-keystore-check.txt" || true
+            exit 1
+          fi
           python3 - <<'PY'
           from pathlib import Path
           files = list(Path("/tmp/vox").glob("**/app/build.gradle.kts"))
