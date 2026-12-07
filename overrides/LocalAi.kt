@@ -97,18 +97,23 @@ object VoxLocalAi {
             loadedPath = modelFile.absolutePath
         }
         onStatus("VOX думает локально · " + model.name + "…")
-        val result = Llama.complete(loadedModel!!, prompt = prompt,
+        // Keep native inference within a realistic mobile memory budget.
+        // Long chat histories and multi-thousand-token generations can terminate
+        // the process inside the native runtime on phones with limited RAM.
+        val safePrompt = prompt.takeLast(5000)
+        val safeMaxTokens = when (model.id) {
+            "coder05" -> 768
+            "coder15" -> 1024
+            else -> 1536
+        }
+        val result = Llama.complete(loadedModel!!, prompt = safePrompt,
             systemPrompt = "Ты VOX, локальный русскоязычный помощник и разработчик. Отвечай по делу и учитывай историю диалога. " +
                 "Если просят создать сайт, страницу, HTML, CSS или JavaScript, обязательно выдай полноценный рабочий результат, а не советы. " +
                 "Для сайта создавай один самодостаточный HTML-файл: HTML, CSS и JS внутри одного документа, адаптивная вёрстка, аккуратный современный дизайн, " +
                 "без внешних библиотек, если их явно не попросили. Верни весь код в одном блоке markdown html, не обрезай начало и конец, не используй заглушки. " +
                 "Если задача большая, сначала сделай законченную компактную версию, затем перечисли улучшения. Для исправления кода верни полный исправленный файл. " +
                 "Не утверждай, что запускал или проверил код, если этого не делал. Ты работаешь локально на телефоне.",
-            maxTokens = when (model.id) {
-                "coder05" -> 2048
-                "coder15" -> 3072
-                else -> 4096
-            })
+            maxTokens = safeMaxTokens)
         result.text.trim().ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
     }
 
