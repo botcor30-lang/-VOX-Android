@@ -229,7 +229,7 @@ jobs:
               launcher_query = ET.SubElement(queries, "intent")
               ET.SubElement(launcher_query, "action", {android+"name": "android.intent.action.MAIN"})
               ET.SubElement(launcher_query, "category", {android+"name": "android.intent.category.LAUNCHER"})
-          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
+          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
           app = mroot.find("application")
