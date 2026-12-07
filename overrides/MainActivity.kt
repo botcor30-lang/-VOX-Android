@@ -628,7 +628,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(white); setHintTextColor(muted)
             background = glass(16)
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            singleLine = true
+            isSingleLine = true
         }
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun render(queryText: String) {
@@ -2609,7 +2609,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
             )
             params.setAppPackageName(packageName)
-            params.setRequestDowngrade(true)
             val installer = packageManager.packageInstaller
             val sessionId = installer.createSession(params)
             session = installer.openSession(sessionId)
