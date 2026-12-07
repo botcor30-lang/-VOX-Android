@@ -670,6 +670,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
                 val token = System.currentTimeMillis().toString()
                 activeChainRunToken = token
+                activeChainCommands = commands
+                activeChainIndex = 0
+                chainWaitingForAi = false
                 setStatus("Запуск цепочки: " + chain.optString("title", "сценарий"))
                 runActionChainStep(commands, 0, token)
             }.show()
