@@ -339,7 +339,7 @@ jobs:
           android {
               defaultConfig {
                   applicationId = "com.botcore.vox"
-                  versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+                  versionCode = 100 // Keep the update code stable so the previous signed APK can be restored without a blocked downgrade
                   versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
               }
               signingConfigs {
