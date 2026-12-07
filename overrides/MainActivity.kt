@@ -186,6 +186,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dock.addView(navItem("◉", "Разговор") { showConversation() }, weightLp())
         dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
         dock.addView(navItem("▤", "Планы") { showPlans() }, weightLp())
+        dock.addView(navItem("◷", "Умно") { showSmartPlanner() }, weightLp())
+        dock.addView(navItem("⇢", "Цепи") { showActionChains() }, weightLp())
         dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
         dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
         dock.addView(navItem("⚙", "Настройки") { showSettings() }, weightLp())
@@ -340,6 +342,346 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         body.addView(actionChip("+ ДОБАВИТЬ ПЛАН") { addPlanDialog() }, fullLp(top = 12))
+        animateScreen()
+    }
+
+
+    private fun smartTaskPriority(text: String): Int {
+        val value = text.lowercase(Locale("ru"))
+        return when {
+            listOf("срочно", "дедлайн", "сегодня", "важно", "сдать").any { value.contains(it) } -> 3
+            listOf("работ", "учёб", "проект", "экзамен", "трениров").any { value.contains(it) } -> 2
+            else -> 1
+        }
+    }
+
+    private fun smartTaskDuration(text: String): Int {
+        val value = text.lowercase(Locale("ru"))
+        return when {
+            listOf("позвон", "ответ", "сообщ", "письмо", "купить").any { value.contains(it) } -> 10
+            listOf("урок", "домашн", "учёб", "трениров", "проект", "работ", "подготов").any { value.contains(it) } -> 45
+            else -> 25
+        }
+    }
+
+    private fun buildSmartSchedule(): JSONArray {
+        val tasks = plansForToday().filter { !it.optBoolean("done", false) }
+            .sortedWith(compareByDescending<JSONObject> { smartTaskPriority(it.optString("text")) }
+                .thenBy { it.optLong("created", 0L) })
+        val cursor = java.util.Calendar.getInstance()
+        cursor.set(java.util.Calendar.SECOND, 0)
+        cursor.set(java.util.Calendar.MILLISECOND, 0)
+        val minute = cursor.get(java.util.Calendar.MINUTE)
+        if (minute % 5 != 0) cursor.add(java.util.Calendar.MINUTE, 5 - minute % 5)
+        val result = JSONArray()
+        tasks.forEachIndexed { index, task ->
+            val duration = smartTaskDuration(task.optString("text"))
+            val start = cursor.timeInMillis
+            cursor.add(java.util.Calendar.MINUTE, duration)
+            val end = cursor.timeInMillis
+            result.put(JSONObject()
+                .put("id", task.optString("id"))
+                .put("text", task.optString("text"))
+                .put("duration", duration)
+                .put("priority", smartTaskPriority(task.optString("text")))
+                .put("start", start)
+                .put("end", end))
+            if ((index + 1) % 2 == 0 && index < tasks.lastIndex) cursor.add(java.util.Calendar.MINUTE, 5)
+        }
+        prefs.edit().putString("smart_schedule", result.toString())
+            .putString("smart_schedule_date", planDate()).apply()
+        return result
+    }
+
+    private fun showSmartPlanner() {
+        currentTab = "smart_planner"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Умный планировщик", 27f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("VOX расставит задачи по приоритету и оценит время. Всё рассчитывается на телефоне.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(14))
+        })
+        val schedule = if (prefs.getString("smart_schedule_date", "") == planDate()) {
+            try { JSONArray(prefs.getString("smart_schedule", "[]") ?: "[]") } catch (_: Exception) { buildSmartSchedule() }
+        } else buildSmartSchedule()
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun renderSchedule(data: JSONArray) {
+            list.removeAllViews()
+            if (data.length() == 0) {
+                list.addView(card().apply {
+                    addView(label("Пока нечего распределять", 15f, white, true))
+                    addView(label("Добавь задачи в разделе «Планы», затем вернись сюда.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+                }, fullLp(bottom = 8))
+            } else {
+                for (i in 0 until data.length()) {
+                    val item = data.optJSONObject(i) ?: continue
+                    val start = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("start")))
+                    val end = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("end")))
+                    val priority = when (item.optInt("priority")) { 3 -> "ВЫСОКИЙ ПРИОРИТЕТ"; 2 -> "СРЕДНИЙ ПРИОРИТЕТ"; else -> "ОБЫЧНАЯ ЗАДАЧА" }
+                    list.addView(card().apply {
+                        addView(label("$start – $end  ·  ${item.optInt("duration")} мин", 12f, accent, true))
+                        addView(label(item.optString("text"), 15f, white, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+                        addView(label(priority, 9f, muted, true))
+                    }, fullLp(bottom = 8))
+                }
+            }
+        }
+        renderSchedule(schedule)
+        body.addView(list, fullLp())
+        body.addView(actionChip("↻  СОСТАВИТЬ ЗАНОВО") {
+            renderSchedule(buildSmartSchedule())
+            setStatus("Расписание пересчитано локально")
+        }, fullLp(top = 12))
+        body.addView(actionChip("← К ПЛАНАМ") { showPlans() }, fullLp(top = 8))
+        animateScreen()
+    }
+
+    private fun loadActionChains(): JSONArray = try {
+        JSONArray(prefs.getString("action_chains", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun saveActionChains(chains: JSONArray) {
+        prefs.edit().putString("action_chains", chains.toString()).apply()
+    }
+
+    private fun isSupportedChainStep(step: String): Boolean {
+        val value = step.trim().lowercase(Locale("ru"))
+        return value.startsWith("план:") ||
+            value.startsWith("запиши план:") ||
+            value.startsWith("скажи:") ||
+            value == "время" ||
+            value.startsWith("таймер:") ||
+            value.startsWith("открой приложение:")
+    }
+
+    private fun isExternalChainStep(step: String): Boolean {
+        val value = step.trim().lowercase(Locale("ru"))
+        return value.startsWith("таймер:") || value.startsWith("открой приложение:")
+    }
+
+    private fun showActionChains() {
+        currentTab = "action_chains"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("АВТОМАТИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Цепочки действий", 27f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("Собери несколько команд в один сценарий. VOX выполнит локальные шаги по очереди.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(14))
+        })
+        val chains = loadActionChains()
+        if (chains.length() == 0) {
+            body.addView(card().apply {
+                addView(label("Пока нет цепочек", 15f, white, true))
+                addView(label("Создай сценарий из локальных команд VOX.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+            }, fullLp(bottom = 10))
+        }
+        for (i in 0 until chains.length()) {
+            val chain = chains.optJSONObject(i) ?: continue
+            val id = chain.optString("id")
+            val steps = chain.optJSONArray("steps") ?: JSONArray()
+            val summary = (0 until steps.length()).mapNotNull { steps.optString(it, null) }.joinToString("\n") { "• $it" }
+            body.addView(card().apply {
+                addView(label(chain.optString("title", "Сценарий"), 16f, white, true))
+                addView(label(summary, 11f, muted).apply { setPadding(0, dp(7), 0, dp(10)) })
+                val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(actionChip("ЗАПУСТИТЬ") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+                row.addView(actionChip("УДАЛИТЬ") {
+                    val updated = loadActionChains()
+                    val filtered = JSONArray()
+                    for (j in 0 until updated.length()) {
+                        val item = updated.optJSONObject(j) ?: continue
+                        if (item.optString("id") != id) filtered.put(item)
+                    }
+                    saveActionChains(filtered)
+                    showActionChains()
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(row)
+            }, fullLp(bottom = 8))
+        }
+        body.addView(actionChip("+ СОЗДАТЬ ЦЕПОЧКУ") { createActionChainDialog() }, fullLp(top = 10))
+        body.addView(actionChip("← К ПЛАНАМ") { showPlans() }, fullLp(top = 8))
+        animateScreen()
+    }
+
+    private fun createActionChainDialog() {
+        val titleField = EditText(this).apply {
+            hint = "Название сценария"
+            setTextColor(white); setHintTextColor(muted); background = glass(12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val stepsField = EditText(this).apply {
+            hint = "Одна команда на строку:\nплан: подготовить презентацию\nскажи: пора начинать\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
+            setTextColor(white); setHintTextColor(muted); background = glass(12)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minLines = 5; maxLines = 8
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(titleField, fullLp(bottom = 10))
+            addView(stepsField, fullLp())
+        }
+        AlertDialog.Builder(this).setTitle("Новая цепочка").setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                val title = titleField.text.toString().trim().ifBlank { "Моя цепочка" }
+                val steps = stepsField.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }
+                if (steps.isEmpty() || steps.any { !isSupportedChainStep(it) }) {
+                    setStatus("Проверь команды. Поддерживаются: план:, скажи:, время, таймер:, открой приложение:")
+                    return@setPositiveButton
+                }
+                if (steps.dropLast(1).any { isExternalChainStep(it) }) {
+                    setStatus("Таймер и запуск приложений должны быть последним шагом цепочки")
+                    return@setPositiveButton
+                }
+                val all = loadActionChains()
+                all.put(JSONObject().put("id", System.currentTimeMillis().toString())
+                    .put("title", title).put("steps", JSONArray(steps)).put("created", System.currentTimeMillis()))
+                saveActionChains(all)
+                showActionChains()
+                setStatus("Цепочка сохранена на телефоне")
+            }.show()
+    }
+
+    private fun runActionChain(chain: JSONObject) {
+        val steps = chain.optJSONArray("steps") ?: JSONArray()
+        val commands = (0 until steps.length()).map { steps.optString(it) }
+        if (commands.isEmpty()) return
+        val summary = commands.joinToString("\n") { "• $it" }
+        AlertDialog.Builder(this)
+            .setTitle("Запустить «${chain.optString("title")}»?")
+            .setMessage(summary + "\n\nVOX выполнит эти действия по очереди.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Запустить") { _, _ -> runActionChainStep(commands, 0) }
+            .show()
+    }
+
+    private fun runActionChainStep(commands: List<String>, index: Int) {
+        if (index >= commands.size) {
+            setStatus("Цепочка выполнена")
+            speak("Цепочка выполнена")
+            return
+        }
+        val raw = commands[index].trim()
+        val value = raw.lowercase(Locale("ru"))
+        try {
+            when {
+                value.startsWith("план:") -> {
+                    val text = raw.substringAfter(":").trim()
+                    if (text.isNotBlank()) savePlan(text)
+                    setStatus("План добавлен")
+                }
+                value.startsWith("запиши план:") -> {
+                    val text = raw.substringAfter(":").trim()
+                    if (text.isNotBlank()) savePlan(text)
+                    setStatus("План добавлен")
+                }
+                value.startsWith("скажи:") -> {
+                    val text = raw.substringAfter(":").trim()
+                    speak(text)
+                    setStatus("Озвучиваю текст")
+                }
+                value == "время" -> {
+                    val time = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    speak("Сейчас $time")
+                    setStatus("Время озвучено")
+                }
+                value.startsWith("таймер:") -> {
+                    val minutes = Regex("(\\d+)").find(raw.substringAfter(":"))?.groupValues?.get(1)?.toIntOrNull()
+                    if (minutes == null || minutes !in 1..1440) {
+                        setStatus("Некорректная длительность таймера")
+                        return
+                    }
+                    startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
+                        .putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, "VOX"))
+                    setStatus("Таймер передан системным часам")
+                }
+                value.startsWith("открой приложение:") -> {
+                    val app = raw.substringAfter(":").trim()
+                    if (app.isBlank()) { setStatus("Не указано приложение"); return }
+                    launchByName(app)
+                }
+            }
+            addHistory("Цепочка · $raw", statusText)
+        } catch (_: Exception) {
+            setStatus("Ошибка шага цепочки: $raw")
+            return
+        }
+        if (index < commands.lastIndex && !isExternalChainStep(raw)) {
+            promptHandler.postDelayed({ runActionChainStep(commands, index + 1) }, 650L)
+        } else if (index == commands.lastIndex) {
+            setStatus("Цепочка выполнена")
+        }
+    }
+
+    private fun showHistorySearch() {
+        currentTab = "history_search"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ИСТОРИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Поиск по истории", 27f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
+        val field = EditText(this).apply {
+            hint = "Введи слово или фразу..."
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(16)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            singleLine = true
+        }
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun render(queryText: String) {
+            results.removeAllViews()
+            val query = queryText.trim().lowercase(Locale("ru"))
+            if (query.isBlank()) {
+                results.addView(label("Поиск охватывает все сохранённые диалоги и журнал команд.", 12f, muted))
+                return
+            }
+            val hits = mutableListOf<JSONObject>()
+            val allChats = loadChats()
+            for (i in 0 until allChats.length()) {
+                val chat = allChats.optJSONObject(i) ?: continue
+                val messages = chat.optJSONArray("messages") ?: JSONArray()
+                for (j in 0 until messages.length()) {
+                    val message = messages.optJSONObject(j) ?: continue
+                    val text = message.optString("text")
+                    if (text.lowercase(Locale("ru")).contains(query)) {
+                        hits.add(JSONObject().put("chatId", chat.optString("id"))
+                            .put("title", chat.optString("title", "Чат"))
+                            .put("text", text).put("role", message.optString("role"))
+                            .put("time", message.optLong("time", 0L)))
+                    }
+                }
+            }
+            val log = prefs.getString("history", "") ?: ""
+            log.lines().filter { it.isNotBlank() && it.lowercase(Locale("ru")).contains(query) }.forEach {
+                hits.add(JSONObject().put("chatId", "").put("title", "Журнал команд")
+                    .put("text", it).put("role", "log").put("time", 0L))
+            }
+            val ordered = hits.sortedByDescending { it.optLong("time", 0L) }.take(100)
+            if (ordered.isEmpty()) {
+                results.addView(label("Ничего не найдено.", 13f, muted))
+            } else {
+                results.addView(label("Найдено: ${hits.size}", 10f, muted, true).apply { setPadding(0, 0, 0, dp(8)) })
+                ordered.forEach { hit ->
+                    val role = when (hit.optString("role")) { "user" -> "Ты"; "assistant" -> "VOX"; else -> "Команда" }
+                    results.addView(quickCard(hit.optString("title"), "$role · ${hit.optString("text").take(180)}") {
+                        val chatId = hit.optString("chatId")
+                        if (chatId.isNotBlank()) openChat(chatId) else showHistory()
+                    }, fullLp(bottom = 5))
+                }
+            }
+        }
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString() ?: "") }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        body.addView(field, fullLp(bottom = 12))
+        body.addView(results, fullLp())
+        body.addView(actionChip("← К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 12))
+        render("")
         animateScreen()
     }
 
@@ -1226,10 +1568,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isFocusable = true
         }, fullLp(bottom = 10))
         body.addView(card().apply {
+            addView(label("ПОИСК", 9f, muted, true))
+            addView(label("Поиск по всей истории", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Найди сообщения во всех чатах и записи команд на этом телефоне.", 12f, muted))
+            setOnClickListener { showHistorySearch() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
             addView(label("ОБНОВЛЕНИЕ", 9f, muted, true))
             addView(label("Установить обновление из файла", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Выбери APK, уже сохранённый на телефоне. Установка проходит через Android, без сервера.", 12f, muted))
             setOnClickListener { chooseLocalUpdate() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ВОССТАНОВЛЕНИЕ", 9f, muted, true))
+            addView(label("Откатить обновление", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label(
+                if (java.io.File(filesDir, "rollback/vox_previous.apk").exists())
+                    "Вернуть предыдущую установленную версию VOX."
+                else "Резервная копия появится после установки следующего обновления через VOX.",
+                12f, muted
+            ))
+            setOnClickListener { rollbackUpdate() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
@@ -2177,6 +2540,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setStatus("Разреши установку APK для VOX и вернись сюда")
                 return
             }
+            backupInstalledApk()
             val install = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -2184,6 +2548,94 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             startActivity(install)
         } catch (_: Exception) {
             setStatus("Не удалось запустить установщик Android")
+        }
+    }
+
+
+    private fun backupInstalledApk() {
+        try {
+            val source = java.io.File(applicationInfo.sourceDir)
+            if (!source.exists() || source.length() <= 0L) return
+            val folder = java.io.File(filesDir, "rollback")
+            if (!folder.exists() && !folder.mkdirs()) return
+            val target = java.io.File(folder, "vox_previous.apk")
+            source.copyTo(target, overwrite = true)
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            prefs.edit().putLong("rollback_version_code", version)
+                .putString("rollback_version_name", info.versionName ?: "неизвестно").apply()
+        } catch (_: Exception) {
+            setStatus("Не удалось создать резервную копию текущей версии")
+        }
+    }
+
+    private fun rollbackUpdate() {
+        val backup = java.io.File(filesDir, "rollback/vox_previous.apk")
+        if (!backup.exists() || backup.length() <= 0L) {
+            AlertDialog.Builder(this)
+                .setTitle("Откат пока недоступен")
+                .setMessage("VOX ещё не сохранил предыдущий APK. Резервная копия создаётся автоматически перед установкой следующего обновления.")
+                .setPositiveButton("Понятно", null).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            setStatus("Откат версии Android не поддерживается на этой версии системы")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            startActivityForResult(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                913
+            )
+            setStatus("Разреши установку APK для VOX и вернись сюда")
+            return
+        }
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Вернуть предыдущую версию?")
+                .setMessage("Будет установлена версия ${prefs.getString("rollback_version_name", "предыдущая")}. Чаты, планы и настройки останутся на телефоне.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Продолжить") { _, _ -> installRollbackApk(backup) }
+                .show()
+        } catch (_: Exception) {
+            setStatus("Не удалось подготовить откат")
+        }
+    }
+
+    private fun installRollbackApk(backup: java.io.File) {
+        var session: android.content.pm.PackageInstaller.Session? = null
+        try {
+            val params = android.content.pm.PackageInstaller.SessionParams(
+                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+            )
+            params.setAppPackageName(packageName)
+            params.setRequestDowngrade(true)
+            val installer = packageManager.packageInstaller
+            val sessionId = installer.createSession(params)
+            session = installer.openSession(sessionId)
+            backup.inputStream().use { input ->
+                session.openWrite("vox-rollback.apk", 0, backup.length()).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                    session.fsync(output)
+                }
+            }
+            val callback = Intent(this, MainActivity::class.java).setAction("com.botcore.vox.ROLLBACK_RESULT")
+            val pending = android.app.PendingIntent.getActivity(
+                this, 914, callback,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+            )
+            session.commit(pending.intentSender)
+            setStatus("Передал предыдущую версию установщику Android")
+        } catch (_: Exception) {
+            try { session?.abandon() } catch (_: Exception) {}
+            setStatus("Не удалось запустить откат. Проверь разрешение на установку APK.")
+        } finally {
+            try { session?.close() } catch (_: Exception) {}
         }
     }
 
@@ -2199,6 +2651,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
                 uri?.let { installLocalUpdate(it) }
             } else setStatus("Разрешение на установку APK не выдано")
+            return
+        }
+        if (requestCode == 913) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) rollbackUpdate()
+            else setStatus("Разрешение на установку APK не выдано")
             return
         }
         if (requestCode == 200) {
