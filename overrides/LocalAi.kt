@@ -44,8 +44,15 @@ object VoxLocalAi {
     )
 
     fun catalog(): List<VoxModelInfo> = models
-    fun selectedModelId(context: Context): String =
-        context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).getString(PREF_MODEL, "coder05") ?: "coder05"
+    fun selectedModelId(context: Context): String {
+        val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
+        val stored = prefs.getString(PREF_MODEL, "coder05") ?: "coder05"
+        if (stored == "qwen05" || stored == "qwen15" || stored == "qwen3" || stored == "qwen7") {
+            prefs.edit().putString(PREF_MODEL, "coder05").apply()
+            return "coder05"
+        }
+        return if (models.any { it.id == stored }) stored else "coder05"
+    }
 
     fun selectModel(context: Context, id: String) {
         require(models.any { it.id == id }) { "Неизвестная модель" }
