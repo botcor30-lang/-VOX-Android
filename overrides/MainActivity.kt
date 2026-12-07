@@ -526,7 +526,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         background = GradientDrawable().apply {
                             shape = GradientDrawable.OVAL
                             setColor(Color.rgb(34, 48, 49))
-                            setStroke(dp(1), Color.argb(100, accent))
+                            setStroke(dp(1), Color.argb(100, Color.red(accent), Color.green(accent), Color.blue(accent)))
                         }
                     }, LinearLayout.LayoutParams(dp(38), dp(38)))
                     addView(LinearLayout(this@MainActivity).apply {
@@ -593,7 +593,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val titleField = EditText(this).apply {
             hint = "Например: Утренний запуск"
             setTextColor(white); setHintTextColor(muted); textSize = 14f
-            singleLine = true; background = glass(12)
+            setSingleLine(true); background = glass(12)
             setPadding(dp(13), dp(11), dp(13), dp(11))
             setText(existing?.optString("title", "") ?: "")
         }
