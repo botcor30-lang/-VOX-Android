@@ -160,13 +160,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         micButtonView = micButton
         val modelButton = TextView(this).apply {
-            text = "Q"
-            textSize = 13f
+            text = "AI"
+            textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(accent)
-            background = glass(16)
-            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(34, 43, 44))
+                setStroke(dp(1), Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
             contentDescription = "Выбор локальной модели"
             setOnClickListener {
                 val models = VoxLocalAi.catalog()
@@ -203,7 +206,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .show()
             }
         }
-        composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(42)).apply { rightMargin = dp(4) })
+        // Compact model selector lives inside the message composer, directly beside the microphone.
+        // No separate model dock is added above the chat history or input.
+        composer.addView(modelButton, LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(5); leftMargin = dp(2) })
         composer.addView(micButton, LinearLayout.LayoutParams(dp(44), dp(44)))
         val sendButton = TextView(this).apply {
             text = "↑"
