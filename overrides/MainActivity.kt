@@ -1459,14 +1459,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun localAiPrompt(): String {
         val messages = currentChat().optJSONArray("messages") ?: JSONArray()
-        val start = (messages.length() - 8).coerceAtLeast(0)
-        return buildString {
-            for (i in start until messages.length()) {
+        val lastUserIndex = (messages.length() - 1 downTo 0).firstOrNull { index ->
+            messages.optJSONObject(index)?.optString("role") == "user"
+        } ?: return "Пользователь начал новый разговор."
+        val latest = messages.optJSONObject(lastUserIndex)?.optString("text", "")?.trim().orEmpty()
+        val previous = buildList {
+            for (i in (lastUserIndex - 1 downTo 0).take(6).reversed()) {
                 val item = messages.optJSONObject(i) ?: continue
                 val role = if (item.optString("role") == "user") "Пользователь" else "VOX"
-                append(role).append(": ").append(item.optString("text")).append("\n")
+                val text = item.optString("text", "").trim()
+                if (text.isNotBlank()) add("$role: ${text.take(420)}")
             }
-            append("VOX:")
+        }
+        return buildString {
+            if (previous.isNotEmpty()) {
+                append("КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА (это уже сказано, не повторяй):\n")
+                previous.forEach { append(it).append("\n") }
+            }
+            append("\nНОВОЕ СООБЩЕНИЕ ПОЛЬЗОВАТЕЛЯ:\n")
+            append(latest)
+            append("\n\nОТВЕТ VOX:")
         }
     }
 
@@ -1862,49 +1874,88 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showAiPersonalitySettings() {
-        val prefs = getSharedPreferences("vox_local", Context.MODE_PRIVATE)
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(4), dp(8), 0)
+        currentTab = "ai_personality"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply {
+            setPadding(0, dp(8), 0, dp(8))
+        })
+        body.addView(label("Характер VOX", 29f, white, true).apply {
+            setPadding(0, 0, 0, dp(6))
+        })
+        body.addView(label("Настрой, как VOX разговаривает с тобой.", 13f, muted).apply {
+            setPadding(0, 0, 0, dp(18))
+        })
+
+        val modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        fun radioOption(group: RadioGroup, title: String, checked: Boolean, id: Int) {
+            val item = RadioButton(this).apply {
+                text = title
+                textSize = 14f
+                setTextColor(white)
+                buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                this.id = id
+                isChecked = checked
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            }
+            group.addView(item, RadioGroup.LayoutParams(-1, -2))
         }
-        panel.addView(label("Режим ответа", 12f, muted, true))
-        val mode = Spinner(this)
-        mode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Обычное общение", "Разработка и код"))
-        mode.setSelection(if (prefs.getString("ai_mode", "chat") == "coder") 1 else 0)
-        panel.addView(mode)
-        panel.addView(label("Манера общения", 12f, muted, true).apply { setPadding(0, dp(12), 0, 0) })
-        val style = Spinner(this)
-        style.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Дружелюбная", "Нейтральная", "Деловая", "Дерзкая"))
-        style.setSelection(prefs.getInt("ai_style", 0).coerceIn(0, 3))
-        panel.addView(style)
+
+        body.addView(card().apply {
+            addView(label("РЕЖИМ", 9f, muted, true))
+            addView(label("Как использовать VOX", 17f, white, true).apply { setPadding(0, dp(5), 0, dp(8)) })
+            radioOption(modeGroup, "Обычное общение", prefs.getString("ai_mode", "chat") != "coder", 10)
+            radioOption(modeGroup, "Разработка и код", prefs.getString("ai_mode", "chat") == "coder", 11)
+            addView(modeGroup)
+        }, fullLp(bottom = 10))
+
+        val styleGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val styles = listOf("Дружелюбная", "Нейтральная", "Деловая", "Дерзкая")
+        val selectedStyle = prefs.getInt("ai_style", 0).coerceIn(0, 3)
+        body.addView(card().apply {
+            addView(label("МАНЕРА ОБЩЕНИЯ", 9f, muted, true))
+            addView(label("Стиль речи", 17f, white, true).apply { setPadding(0, dp(5), 0, dp(8)) })
+            styles.forEachIndexed { index, name ->
+                radioOption(styleGroup, name, selectedStyle == index, 20 + index)
+            }
+            addView(styleGroup)
+        }, fullLp(bottom = 10))
+
         val swear = CheckBox(this).apply {
-            text = "Разрешить мат в ответах"
+            text = "Мат в ответах"
+            textSize = 14f
             setTextColor(white)
             isChecked = prefs.getBoolean("ai_swear", false)
             buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            setPadding(dp(4), dp(6), 0, dp(6))
         }
-        panel.addView(swear)
         val concise = CheckBox(this).apply {
-            text = "Отвечать короче"
+            text = "Короткие ответы"
+            textSize = 14f
             setTextColor(white)
             isChecked = prefs.getBoolean("ai_concise", false)
             buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            setPadding(dp(4), dp(6), 0, dp(6))
         }
-        panel.addView(concise)
-        AlertDialog.Builder(this)
-            .setTitle("Характер VOX")
-            .setView(panel)
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit()
-                    .putString("ai_mode", if (mode.selectedItemPosition == 1) "coder" else "chat")
-                    .putInt("ai_style", style.selectedItemPosition)
-                    .putBoolean("ai_swear", swear.isChecked)
-                    .putBoolean("ai_concise", concise.isChecked)
-                    .apply()
-                Toast.makeText(this, "Стиль общения сохранён", Toast.LENGTH_SHORT).show()
-            }
-            .show()
+        body.addView(card().apply {
+            addView(label("ДОПОЛНИТЕЛЬНО", 9f, muted, true))
+            addView(swear)
+            addView(label("Если включено, VOX будет использовать крепкие выражения естественно и по ситуации, а не вставлять их в каждую фразу.", 11f, muted))
+            addView(concise)
+        }, fullLp(bottom = 14))
+
+        body.addView(actionChip("СОХРАНИТЬ НАСТРОЙКИ") {
+            prefs.edit()
+                .putString("ai_mode", if (modeGroup.checkedRadioButtonId == 11) "coder" else "chat")
+                .putInt("ai_style", (styleGroup.checkedRadioButtonId - 20).coerceIn(0, 3))
+                .putBoolean("ai_swear", swear.isChecked)
+                .putBoolean("ai_concise", concise.isChecked)
+                .apply()
+            Toast.makeText(this, "Настройки общения сохранены", Toast.LENGTH_SHORT).show()
+            showSettings()
+        }, fullLp(bottom = 8))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp())
+        animateScreen()
     }
 
     private fun showSettings() {
