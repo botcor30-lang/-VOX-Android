@@ -401,3 +401,5 @@ jobs:
           name: VOX-APK
           path: VOX.apk
           if-no-files-found: error
+
+# Rebuild after moving the local model selector above the chat input.
