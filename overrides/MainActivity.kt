@@ -3,6 +3,10 @@ package com.botcore.vox
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -84,6 +88,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         refreshHomePrompt(force = true)
         buildUi()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 731)
     }
 
     private fun updateSnowControls() {
@@ -462,6 +467,45 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun chainStepHint(step: String): String = "Команда будет обработана основным движком VOX"
 
+    private fun saveChainProgress(id: String, title: String, commands: List<String>, completed: Int, state: String, failedIndex: Int = -1) {
+        val data = JSONObject().put("id", id).put("title", title).put("commands", JSONArray(commands))
+            .put("completed", completed).put("commands_count", commands.size).put("state", state)
+            .put("failedIndex", failedIndex).put("updated", System.currentTimeMillis())
+        prefs.edit().putString("chain_run_progress", data.toString()).apply()
+        if (currentTab == "action_chains") showActionChains()
+    }
+
+    private fun currentChainProgress(): JSONObject = try {
+        JSONObject(prefs.getString("chain_run_progress", "{}") ?: "{}")
+    } catch (_: Exception) { JSONObject() }
+
+    private fun notifyChainFinished(title: String, completed: Int, failed: Boolean = false) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "vox_chain_status"
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+            NotificationChannel(channelId, "VOX · Цепочки действий", NotificationManager.IMPORTANCE_DEFAULT))
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        val pending = launch?.let { PendingIntent.getActivity(this, 732, it,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)) }
+        val heading = if (failed) "Цепочка остановлена" else "Работа VOX готова"
+        val detail = title + " · выполнено шагов: " + completed
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId) else Notification.Builder(this)
+        val notification = builder.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(heading)
+            .setContentText(detail).setStyle(Notification.BigTextStyle().bigText(detail)).setAutoCancel(true)
+            .apply { if (pending != null) setContentIntent(pending) }.build()
+        try { manager.notify(733, notification) } catch (_: SecurityException) {
+            Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun markChainStepDone(index: Int) {
+        val progress = currentChainProgress()
+        val activeId = prefs.getString("active_chain_id", "") ?: ""
+        if (progress.optString("id") != activeId) return
+        saveChainProgress(activeId, progress.optString("title", "Цепочка"),
+            activeChainCommands, (index + 1).coerceAtMost(activeChainCommands.size), "running")
+    }
+
     private fun showActionChains() {
         currentTab = "action_chains"
         updateSnowControls()
@@ -536,18 +580,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.TOP
-                        addView(label((j + 1).toString(), 10f, accent, true).apply {
-                            gravity = Gravity.CENTER
-                            background = GradientDrawable().apply {
-                                shape = GradientDrawable.OVAL
-                                setColor(Color.rgb(37, 43, 44))
-                            }
-                        }, LinearLayout.LayoutParams(dp(24), dp(24)))
+                        val runProgress = currentChainProgress()
+                    val isDone = runProgress.optString("id") == id && j < runProgress.optInt("completed", 0)
+                    val isFailed = runProgress.optString("id") == id && runProgress.optString("state") == "failed" && j == runProgress.optInt("failedIndex", -1)
+                    addView(label(if (isDone) "✓" else if (isFailed) "!" else (j + 1).toString(), 11f,
+                        if (isDone) Color.rgb(91, 220, 139) else if (isFailed) Color.rgb(255, 120, 110) else accent, true).apply {
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(if (isDone) Color.rgb(19, 58, 37) else Color.rgb(37, 43, 44))
+                            setStroke(dp(1), if (isDone) Color.rgb(91, 220, 139) else Color.TRANSPARENT)
+                        }
+                    }, LinearLayout.LayoutParams(dp(24), dp(24)))
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             setPadding(dp(9), 0, 0, dp(9))
                             addView(label(command, 12f, white, true))
-                            addView(label(chainStepHint(command), 10f, muted).apply { setPadding(0, dp(2), 0, 0) })
+                            val progressData = currentChainProgress()
+                            val completedStep = progressData.optString("id") == id && j < progressData.optInt("completed", 0)
+                            addView(label(if (completedStep) "Выполнено" else chainStepHint(command), 10f,
+                                if (completedStep) Color.rgb(91, 220, 139) else muted).apply { setPadding(0, dp(2), 0, 0) })
                         }, LinearLayout.LayoutParams(0, -2, 1f))
                     }, fullLp(bottom = 2))
                 }
@@ -673,6 +725,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 activeChainCommands = commands
                 activeChainIndex = 0
                 chainWaitingForAi = false
+                prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
+                saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running")
                 setStatus("Запуск цепочки: " + chain.optString("title", "сценарий"))
                 runActionChainStep(commands, 0, token)
             }.show()
@@ -681,12 +735,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun runActionChainStep(commands: List<String>, index: Int, runToken: String) {
         if (activeChainRunToken != runToken || isFinishing || isDestroyed) return
         if (index >= commands.size) {
+            val progress = currentChainProgress()
+            val chainId = progress.optString("id")
+            val title = progress.optString("title", "Цепочка")
+            saveChainProgress(chainId, title, commands, commands.size, "completed")
             activeChainRunToken = null
             chainWaitingForAi = false
             activeChainCommands = emptyList()
-            setStatus("Цепочка выполнена · ${commands.size} шаг(а)")
-            speak("Цепочка выполнена")
-            addHistory("Цепочка", "Успешно выполнено ${commands.size} шагов")
+            prefs.edit().remove("active_chain_id").apply()
+            setStatus("Цепочка выполнена · " + commands.size + " шаг(а)")
+            speak("Цепочка выполнена. Работа готова.")
+            addHistory("Цепочка", "Успешно выполнено " + commands.size + " шагов")
+            notifyChainFinished(title, commands.size)
             return
         }
         activeChainIndex = index
@@ -709,13 +769,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 value.startsWith("открой приложение:") -> execute("открой " + raw.substringAfter(":").trim())
                 else -> execute(raw)
             }
-            if (chainWaitingForAi) return
-            addHistory("Цепочка · шаг ${index + 1}: " + raw, statusText)
+            if (chainWaitingForAi) {
+                val progress = currentChainProgress()
+                saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "running")
+                return
+            }
+            markChainStepDone(index)
+            addHistory("Цепочка · шаг " + (index + 1) + ": " + raw, statusText)
             setStatus("Шаг ${index + 1}/${commands.size}: " + statusText)
         } catch (error: Exception) {
             activeChainRunToken = null
             chainWaitingForAi = false
             val message = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
+            val progress = currentChainProgress()
+            saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "failed", index)
+            prefs.edit().remove("active_chain_id").apply()
+            notifyChainFinished(progress.optString("title", "Цепочка"), index, true)
             setStatus("Цепочка остановлена на шаге " + (index + 1) + ": " + message)
             addHistory("Цепочка · ошибка: " + raw, message)
             Toast.makeText(this, "Шаг " + (index + 1) + " не выполнен: " + message, Toast.LENGTH_LONG).show()
@@ -1405,6 +1474,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
+                    if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
                     continueChainAfterAi()
                     promptHandler.postDelayed({
                         aiProgressPercent = -1
@@ -1673,6 +1743,92 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun showLocalModels() {
+        currentTab = "local_models"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ЛОКАЛЬНЫЙ ИИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Модели на телефоне", 28f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label("Все модели работают локально после загрузки. Чем больше модель, тем выше требования к памяти и скорости телефона.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        VoxLocalAi.catalog().forEach { model ->
+            val installed = VoxLocalAi.isInstalled(this, model.id)
+            val selected = model.id == VoxLocalAi.selectedModelId(this)
+            body.addView(card().apply {
+                orientation = LinearLayout.VERTICAL
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(label(model.icon, 22f, white, true).apply {
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(model.iconColor)
+                            setStroke(dp(1), Color.argb(100, 255, 255, 255))
+                        }
+                    }, LinearLayout.LayoutParams(dp(46), dp(46)))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(11), 0, 0, 0)
+                        addView(label(model.name, 15f, white, true))
+                        addView(label(model.parameterLabel + " · " + model.sizeLabel, 10f, accent, true).apply { setPadding(0, dp(3), 0, 0) })
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label(if (installed) "✓" else if (selected) "●" else "○", 19f,
+                        if (installed) Color.rgb(91, 220, 139) else accent, true))
+                })
+                addView(label(model.description, 11f, muted).apply { setPadding(0, dp(9), 0, dp(8)) })
+                addView(label(model.requirements, 10f, muted).apply { setPadding(0, 0, 0, dp(8)) })
+                addView(actionChip(if (selected) "ВЫБРАНА" else "ВЫБРАТЬ МОДЕЛЬ") {
+                    VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    showLocalModels()
+                }, fullLp(bottom = 7))
+                addView(actionChip(if (installed) "АКТИВИРОВАТЬ" else "УСТАНОВИТЬ ПОСЛЕ ВЫБОРА") {
+                    VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    val progressCard = card()
+                    val progressText = label("Подготовка " + model.name + "…", 11f, accent, true)
+                    val progressBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = 100
+                        progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                    }
+                    progressCard.addView(progressText)
+                    progressCard.addView(progressBar, fullLp(top = 8))
+                    body.addView(progressCard, 0, fullLp(bottom = 10))
+                    Thread {
+                        try {
+                            runBlocking {
+                                VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
+                                    runOnUiThread {
+                                        if (!isFinishing && !isDestroyed) {
+                                            progressText.text = stage
+                                            progressBar.progress = percent
+                                        }
+                                    }
+                                }
+                            }
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    setStatus("Локальная модель готова: " + model.name)
+                                    showLocalModels()
+                                }
+                            }
+                        } catch (error: Throwable) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    progressText.text = "Ошибка установки: " + (error.message ?: "неизвестная ошибка")
+                                    setStatus("Не удалось установить модель")
+                                }
+                            }
+                        }
+                    }.start()
+                }, fullLp())
+            }, fullLp(bottom = 10))
+        }
+        body.addView(label("Выбор модели не запускает загрузку автоматически. Нажми «Установить после выбора». Для загрузки нужен интернет и свободное место.", 10f, muted).apply {
+            setPadding(dp(2), dp(8), dp(2), dp(10))
+        })
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 4))
+        animateScreen()
+    }
+
     private fun showSettings() {
         currentTab = "settings"
         updateSnowControls()
@@ -1683,6 +1839,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
             addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             setOnClickListener { showInterfaceCustomization() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ЛОКАЛЬНЫЙ ИИ", 9f, muted, true))
+            addView(label("Модели на телефоне", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбери модель от компактной до мощной. Скачивание запускается отдельно после выбора.", 12f, muted))
+            setOnClickListener { showLocalModels() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
