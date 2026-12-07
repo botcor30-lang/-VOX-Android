@@ -438,6 +438,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private var activeChainRunToken: String? = null
+
     private fun loadActionChains(): JSONArray = try {
         JSONArray(prefs.getString("action_chains", "[]") ?: "[]")
     } catch (_: Exception) { JSONArray() }
@@ -446,48 +448,132 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("action_chains", chains.toString()).apply()
     }
 
+    private fun normalizedChainStep(step: String): String =
+        step.trim().replace(Regex("\\s+"), " ").lowercase(Locale("ru"))
+
     private fun isSupportedChainStep(step: String): Boolean {
-        val value = step.trim().lowercase(Locale("ru"))
-        return value.startsWith("план:") ||
-            value.startsWith("запиши план:") ||
-            value.startsWith("скажи:") ||
-            value == "время" ||
-            value.startsWith("таймер:") ||
-            value.startsWith("открой приложение:")
+        val value = normalizedChainStep(step)
+        return value.startsWith("план:") || value.startsWith("запиши план:") ||
+            value.startsWith("скажи:") || value == "время" ||
+            value.startsWith("таймер:") || value.startsWith("открой приложение:")
     }
 
     private fun isExternalChainStep(step: String): Boolean {
-        val value = step.trim().lowercase(Locale("ru"))
+        val value = normalizedChainStep(step)
         return value.startsWith("таймер:") || value.startsWith("открой приложение:")
+    }
+
+    private fun chainStepHint(step: String): String {
+        val value = normalizedChainStep(step)
+        return when {
+            value.startsWith("план:") || value.startsWith("запиши план:") -> "Сохранить задачу в планы"
+            value.startsWith("скажи:") -> "Произнести текст голосом"
+            value == "время" -> "Сообщить текущее время"
+            value.startsWith("таймер:") -> "Открыть системный таймер"
+            value.startsWith("открой приложение:") -> "Запустить установленное приложение"
+            else -> "Команда не распознана"
+        }
     }
 
     private fun showActionChains() {
         currentTab = "action_chains"
         updateSnowControls()
         body.removeAllViews()
-        body.addView(label("АВТОМАТИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
-        body.addView(label("Цепочки действий", 27f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
-        body.addView(label("Собери несколько команд в один сценарий. VOX выполнит локальные шаги по очереди.", 12f, muted).apply {
-            setPadding(0, 0, 0, dp(14))
+        body.addView(label("АВТОМАТИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Цепочки действий", 28f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label("Объедини команды в один сценарий. VOX выполнит каждый шаг по порядку.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(16))
         })
         val chains = loadActionChains()
-        if (chains.length() == 0) {
+        val count = chains.length()
+        body.addView(card().apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label(count.toString(), 25f, white, true))
+                addView(label(if (count == 1) "СОХРАНЁННЫЙ СЦЕНАРИЙ" else "СОХРАНЁННЫХ СЦЕНАРИЕВ", 9f, muted, true))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(actionChip("+ СОЗДАТЬ") { createActionChainDialog() })
+        }, fullLp(bottom = 12))
+
+        if (count == 0) {
             body.addView(card().apply {
-                addView(label("Пока нет цепочек", 15f, white, true))
-                addView(label("Создай сценарий из локальных команд VOX.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+                gravity = Gravity.CENTER
+                addView(label("Пока здесь пусто", 17f, white, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(0, dp(12), 0, dp(5))
+                })
+                addView(label("Создай первый сценарий: сохранить план → произнести фразу → открыть приложение.", 12f, muted).apply {
+                    gravity = Gravity.CENTER
+                    textAlignment = View.TEXT_ALIGNMENT_CENTER
+                    setPadding(dp(8), 0, dp(8), dp(12))
+                })
+                addView(actionChip("СОЗДАТЬ ПЕРВУЮ ЦЕПОЧКУ") { createActionChainDialog() })
             }, fullLp(bottom = 10))
         }
+
         for (i in 0 until chains.length()) {
             val chain = chains.optJSONObject(i) ?: continue
             val id = chain.optString("id")
             val steps = chain.optJSONArray("steps") ?: JSONArray()
-            val summary = (0 until steps.length()).mapNotNull { steps.optString(it, null) }.joinToString("\n") { "• $it" }
             body.addView(card().apply {
-                addView(label(chain.optString("title", "Сценарий"), 16f, white, true))
-                addView(label(summary, 11f, muted).apply { setPadding(0, dp(7), 0, dp(10)) })
-                val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                row.addView(actionChip("ЗАПУСТИТЬ") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
-                row.addView(actionChip("УДАЛИТЬ") {
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(label(("0" + (i + 1)).takeLast(2), 12f, accent, true).apply {
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(Color.rgb(34, 48, 49))
+                            setStroke(dp(1), Color.argb(100, accent))
+                        }
+                    }, LinearLayout.LayoutParams(dp(38), dp(38)))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(10), 0, 0, 0)
+                        addView(label(chain.optString("title", "Моя цепочка"), 16f, white, true))
+                        addView(label(steps.length().toString() + " шаг(а) · локальный сценарий", 10f, muted).apply {
+                            setPadding(0, dp(3), 0, 0)
+                        })
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label("⋯", 24f, muted).apply {
+                        setPadding(dp(8), dp(2), dp(4), dp(2))
+                        setOnClickListener { editActionChainDialog(chain) }
+                    })
+                })
+                addView(View(this@MainActivity).apply { setBackgroundColor(line) },
+                    fullLp(top = 12, bottom = 10).apply { height = dp(1) })
+                for (j in 0 until steps.length()) {
+                    val command = steps.optString(j)
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.TOP
+                        addView(label((j + 1).toString(), 10f, accent, true).apply {
+                            gravity = Gravity.CENTER
+                            background = GradientDrawable().apply {
+                                shape = GradientDrawable.OVAL
+                                setColor(Color.rgb(37, 43, 44))
+                            }
+                        }, LinearLayout.LayoutParams(dp(24), dp(24)))
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(9), 0, 0, dp(9))
+                            addView(label(command, 12f, white, true))
+                            addView(label(chainStepHint(command), 10f, muted).apply { setPadding(0, dp(2), 0, 0) })
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                    }, fullLp(bottom = 2))
+                }
+                val actions = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(actionChip("▶  ЗАПУСТИТЬ") { runActionChain(chain) },
+                        LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+                    addView(actionChip("ИЗМЕНИТЬ") { editActionChainDialog(chain) },
+                        LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+                }
+                addView(actions, fullLp(top = 8))
+                addView(actionChip("УДАЛИТЬ СЦЕНАРИЙ") {
                     val updated = loadActionChains()
                     val filtered = JSONArray()
                     for (j in 0 until updated.length()) {
@@ -496,125 +582,187 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     saveActionChains(filtered)
                     showActionChains()
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(row)
-            }, fullLp(bottom = 8))
+                    setStatus("Сценарий удалён")
+                }, fullLp(top = 6))
+            }, fullLp(bottom = 10))
         }
-        body.addView(actionChip("+ СОЗДАТЬ ЦЕПОЧКУ") { createActionChainDialog() }, fullLp(top = 10))
-        body.addView(actionChip("← К ПЛАНАМ") { showPlans() }, fullLp(top = 8))
         animateScreen()
     }
 
-    private fun createActionChainDialog() {
+    private fun buildChainEditor(existing: JSONObject? = null) {
         val titleField = EditText(this).apply {
-            hint = "Название сценария"
-            setTextColor(white); setHintTextColor(muted); background = glass(12)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            hint = "Например: Утренний запуск"
+            setTextColor(white); setHintTextColor(muted); textSize = 14f
+            singleLine = true; background = glass(12)
+            setPadding(dp(13), dp(11), dp(13), dp(11))
+            setText(existing?.optString("title", "") ?: "")
         }
         val stepsField = EditText(this).apply {
-            hint = "Одна команда на строку:\nплан: подготовить презентацию\nскажи: пора начинать\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
-            setTextColor(white); setHintTextColor(muted); background = glass(12)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            minLines = 5; maxLines = 8
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            hint = "план: проверить задачи\nскажи: доброе утро\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
+            setTextColor(white); setHintTextColor(muted); textSize = 13f
+            minLines = 5; maxLines = 9; gravity = Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = glass(12); setPadding(dp(13), dp(12), dp(13), dp(12))
+            val oldSteps = existing?.optJSONArray("steps")
+            if (oldSteps != null) {
+                setText((0 until oldSteps.length()).joinToString("\n") { oldSteps.optString(it) })
+                setSelection(text.length)
+            }
         }
+        val helper = label(
+            "Доступные шаги:\nплан: текст · скажи: фраза · время · таймер: 25 минут · открой приложение: Telegram\n\nТаймер и запуск приложения ставь последними.",
+            10f, muted
+        )
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(titleField, fullLp(bottom = 10))
-            addView(stepsField, fullLp())
+            setPadding(dp(18), dp(6), dp(18), 0)
+            addView(label("НАЗВАНИЕ", 9f, accent, true).apply { setPadding(0, 0, 0, dp(5)) })
+            addView(titleField, fullLp(bottom = 12))
+            addView(label("ШАГИ СЦЕНАРИЯ", 9f, accent, true).apply { setPadding(0, 0, 0, dp(5)) })
+            addView(stepsField, fullLp(bottom = 8))
+            addView(helper, fullLp())
         }
-        AlertDialog.Builder(this).setTitle("Новая цепочка").setView(box)
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Сохранить") { _, _ ->
-                val title = titleField.text.toString().trim().ifBlank { "Моя цепочка" }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Новая цепочка" else "Изменить цепочку")
+            .setView(box).setNegativeButton("Отмена", null)
+            .setPositiveButton(if (existing == null) "СОХРАНИТЬ" else "СОХРАНИТЬ ИЗМЕНЕНИЯ", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = titleField.text.toString().trim().ifBlank { "Мой сценарий" }
                 val steps = stepsField.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }
-                if (steps.isEmpty() || steps.any { !isSupportedChainStep(it) }) {
-                    setStatus("Проверь команды. Поддерживаются: план:, скажи:, время, таймер:, открой приложение:")
-                    return@setPositiveButton
+                val error = when {
+                    steps.isEmpty() -> "Добавь хотя бы один шаг"
+                    steps.any { !isSupportedChainStep(it) } -> "Неизвестная команда: " + steps.first { !isSupportedChainStep(it) }
+                    steps.any { (it.startsWith("план:", true) || it.startsWith("запиши план:", true) || it.startsWith("скажи:", true)) && it.substringAfter(":").isBlank() } ->
+                        "После двоеточия нужно добавить текст"
+                    steps.dropLast(1).any { isExternalChainStep(it) } ->
+                        "Таймер и запуск приложения должны быть последним шагом"
+                    else -> null
                 }
-                if (steps.dropLast(1).any { isExternalChainStep(it) }) {
-                    setStatus("Таймер и запуск приложений должны быть последним шагом цепочки")
-                    return@setPositiveButton
+                if (error != null) {
+                    setStatus(error)
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
                 }
                 val all = loadActionChains()
-                all.put(JSONObject().put("id", System.currentTimeMillis().toString())
-                    .put("title", title).put("steps", JSONArray(steps)).put("created", System.currentTimeMillis()))
+                val id = existing?.optString("id")?.takeIf { it.isNotBlank() } ?: System.currentTimeMillis().toString()
+                val updated = JSONObject().put("id", id).put("title", title)
+                    .put("steps", JSONArray(steps))
+                    .put("created", existing?.optLong("created", System.currentTimeMillis()) ?: System.currentTimeMillis())
+                    .put("updated", System.currentTimeMillis())
+                if (existing == null) all.put(updated) else {
+                    var replaced = false
+                    for (i in 0 until all.length()) {
+                        if (all.optJSONObject(i)?.optString("id") == id) {
+                            all.put(i, updated); replaced = true; break
+                        }
+                    }
+                    if (!replaced) all.put(updated)
+                }
                 saveActionChains(all)
+                dialog.dismiss()
                 showActionChains()
-                setStatus("Цепочка сохранена на телефоне")
-            }.show()
+                setStatus(if (existing == null) "Цепочка сохранена" else "Цепочка обновлена")
+            }
+        }
+        dialog.show()
     }
+
+    private fun createActionChainDialog() = buildChainEditor(null)
+    private fun editActionChainDialog(chain: JSONObject) = buildChainEditor(chain)
 
     private fun runActionChain(chain: JSONObject) {
         val steps = chain.optJSONArray("steps") ?: JSONArray()
-        val commands = (0 until steps.length()).map { steps.optString(it) }
-        if (commands.isEmpty()) return
-        val summary = commands.joinToString("\n") { "• $it" }
-        AlertDialog.Builder(this)
-            .setTitle("Запустить «${chain.optString("title")}»?")
-            .setMessage(summary + "\n\nVOX выполнит эти действия по очереди.")
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Запустить") { _, _ -> runActionChainStep(commands, 0) }
-            .show()
+        val commands = (0 until steps.length()).map { steps.optString(it).trim() }.filter { it.isNotBlank() }
+        if (commands.isEmpty()) { setStatus("В цепочке нет шагов"); return }
+        if (commands.any { !isSupportedChainStep(it) }) {
+            setStatus("В цепочке есть неподдерживаемая команда. Измени сценарий.")
+            return
+        }
+        val summary = commands.mapIndexed { index, command -> (index + 1).toString() + ". " + command }.joinToString("\n")
+        AlertDialog.Builder(this).setTitle("Запустить сценарий?")
+            .setMessage(chain.optString("title", "Моя цепочка") + "\n\n" + summary + "\n\nVOX выполнит шаги последовательно.")
+            .setNegativeButton("ОТМЕНА", null)
+            .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
+                val token = System.currentTimeMillis().toString()
+                activeChainRunToken = token
+                setStatus("Запуск цепочки: " + chain.optString("title", "сценарий"))
+                runActionChainStep(commands, 0, token)
+            }.show()
     }
 
-    private fun runActionChainStep(commands: List<String>, index: Int) {
+    private fun runActionChainStep(commands: List<String>, index: Int, runToken: String) {
+        if (activeChainRunToken != runToken || isFinishing || isDestroyed) return
         if (index >= commands.size) {
+            activeChainRunToken = null
             setStatus("Цепочка выполнена")
             speak("Цепочка выполнена")
+            addHistory("Цепочка", "Успешно выполнено " + commands.size + " шагов")
             return
         }
         val raw = commands[index].trim()
-        val value = raw.lowercase(Locale("ru"))
+        val value = normalizedChainStep(raw)
         try {
-            when {
-                value.startsWith("план:") -> {
+            val result = when {
+                value.startsWith("план:") || value.startsWith("запиши план:") -> {
                     val text = raw.substringAfter(":").trim()
-                    if (text.isNotBlank()) savePlan(text)
-                    setStatus("План добавлен")
-                }
-                value.startsWith("запиши план:") -> {
-                    val text = raw.substringAfter(":").trim()
-                    if (text.isNotBlank()) savePlan(text)
-                    setStatus("План добавлен")
+                    if (text.isBlank()) throw IllegalArgumentException("Пустой текст плана")
+                    savePlan(text)
+                    "План добавлен"
                 }
                 value.startsWith("скажи:") -> {
                     val text = raw.substringAfter(":").trim()
+                    if (text.isBlank()) throw IllegalArgumentException("Пустой текст для озвучивания")
                     speak(text)
-                    setStatus("Озвучиваю текст")
+                    "Фраза отправлена на озвучивание"
                 }
                 value == "время" -> {
-                    val time = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
                     speak("Сейчас $time")
-                    setStatus("Время озвучено")
+                    "Текущее время: " + time
                 }
                 value.startsWith("таймер:") -> {
-                    val minutes = Regex("(\\d+)").find(raw.substringAfter(":"))?.groupValues?.get(1)?.toIntOrNull()
-                    if (minutes == null || minutes !in 1..1440) {
-                        setStatus("Некорректная длительность таймера")
-                        return
-                    }
-                    startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
-                        .putExtra(AlarmClock.EXTRA_LENGTH, minutes * 60)
-                        .putExtra(AlarmClock.EXTRA_MESSAGE, "VOX"))
-                    setStatus("Таймер передан системным часам")
+                    val duration = raw.substringAfter(":").trim().lowercase(Locale("ru"))
+                    val hours = Regex("(\\d+)\\s*(?:ч|час|часа|часов)").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val minutes = Regex("(\\d+)\\s*(?:м|мин|минута|минуты|минут)").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    val secs = Regex("(\\d+)\\s*(?:с|сек|секунда|секунды|секунд)").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    var seconds = hours * 3600 + minutes * 60 + secs
+                    if (seconds == 0) seconds = (Regex("^\\s*(\\d+)\\s*$").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0) * 60
+                    if (seconds !in 1..86400) throw IllegalArgumentException("Укажи таймер от 1 секунды до 24 часов")
+                    val intent = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                        .putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")
+                    if (intent.resolveActivity(packageManager) == null) throw IllegalStateException("На устройстве нет приложения часов")
+                    startActivity(intent)
+                    "Таймер передан приложению часов"
                 }
                 value.startsWith("открой приложение:") -> {
                     val app = raw.substringAfter(":").trim()
-                    if (app.isBlank()) { setStatus("Не указано приложение"); return }
+                    if (app.isBlank()) throw IllegalArgumentException("Не указано приложение")
                     launchByName(app)
+                    if (statusText.startsWith("Не нашёл")) throw IllegalStateException(statusText)
+                    statusText.ifBlank { "Команда запуска передана" }
                 }
+                else -> throw IllegalArgumentException("Неподдерживаемая команда")
             }
-            addHistory("Цепочка · $raw", statusText)
-        } catch (_: Exception) {
-            setStatus("Ошибка шага цепочки: $raw")
+            addHistory("Цепочка · шаг " + (index + 1) + ": " + raw, result)
+            setStatus("Шаг " + (index + 1) + "/" + commands.size + ": " + result)
+        } catch (error: Exception) {
+            activeChainRunToken = null
+            val message = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
+            setStatus("Цепочка остановлена на шаге " + (index + 1) + ": " + message)
+            addHistory("Цепочка · ошибка: " + raw, message)
+            Toast.makeText(this, "Шаг " + (index + 1) + " не выполнен: " + message, Toast.LENGTH_LONG).show()
             return
         }
-        if (index < commands.lastIndex && !isExternalChainStep(raw)) {
-            promptHandler.postDelayed({ runActionChainStep(commands, index + 1) }, 650L)
-        } else if (index == commands.lastIndex) {
-            setStatus("Цепочка выполнена")
+        if (index < commands.lastIndex && activeChainRunToken == runToken) {
+            promptHandler.postDelayed({ runActionChainStep(commands, index + 1, runToken) }, 850L)
+        } else if (index == commands.lastIndex && activeChainRunToken == runToken) {
+            activeChainRunToken = null
+            setStatus("Цепочка выполнена · " + commands.size + " шаг(а)")
+            speak("Цепочка выполнена")
+            addHistory("Цепочка", "Успешно выполнено " + commands.size + " шагов")
         }
     }
 
