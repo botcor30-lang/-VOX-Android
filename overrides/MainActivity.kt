@@ -1469,8 +1469,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     stopAiProgress()
                     updateAiProgress(100, "Готово")
-                    setStatus(answer)
-                    speak(answer)
+                    val isCode = answer.contains("<html", ignoreCase = true) || answer.contains("markdown html", ignoreCase = true) ||
+                        answer.contains("<!doctype", ignoreCase = true)
+                    setStatus(if (isCode) "HTML / код подготовлен локальной моделью" else answer)
+                    if (isCode) speak("Код подготовлен. Посмотри результат в сообщении.") else speak(answer)
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
