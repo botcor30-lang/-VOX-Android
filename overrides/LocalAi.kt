@@ -26,31 +26,26 @@ object VoxLocalAi {
     private var loadedPath: String? = null
 
     private val models = listOf(
-        VoxModelInfo("qwen05", "Qwen 2.5 · Nano", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
-            "Самая лёгкая модель для простых команд и коротких ответов.", "Рекомендуется от 2 ГБ свободной RAM · контекст 2K",
-            "qwen2.5-0.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
+            "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · контекст 2K · начни с неё",
+            "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
             450_000_000L, 2048, 2),
-        VoxModelInfo("qwen15", "Qwen 2.5 · Lite", "1.5B параметров", "≈ 1.1 ГБ", "◈", 0xFF426AA8.toInt(),
-            "Сильнее Nano: лучше держит контекст, инструкции и простые рассуждения.", "Рекомендуется от 3 ГБ свободной RAM · контекст 4K",
-            "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            900_000_000L, 4096, 3),
-        VoxModelInfo("qwen3", "Qwen 2.5 · Pro", "3B параметров", "≈ 2.1 ГБ", "⬡", 0xFF7557B7.toInt(),
-            "Лучше справляется с длинными инструкциями, анализом, планированием и кодом.", "Рекомендуется от 5 ГБ свободной RAM · контекст 4K",
-            "qwen2.5-3b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
-            1_900_000_000L, 4096, 4),
-        VoxModelInfo("qwen7", "Qwen 2.5 · Ultra", "7B параметров", "≈ 4.7 ГБ", "✺", 0xFF9B7548.toInt(),
-            "Самая мощная модель линейки для сложных запросов, многошаговых задач и программирования.", "Рекомендуется от 8 ГБ свободной RAM и 6 ГБ места · контекст 4K",
-            "qwen2.5-7b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf",
-            4_200_000_000L, 4096, 4)
+        VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "◈", 0xFF426AA8.toInt(),
+            "Основной баланс для создания одностраничных сайтов, адаптивных интерфейсов, скриптов и отладки.", "Лучше на телефонах с 6 ГБ RAM · контекст 3K",
+            "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+            900_000_000L, 3072, 3),
+        VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⬡", 0xFF7557B7.toInt(),
+            "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с 8 ГБ RAM и большим запасом памяти · контекст 4K",
+            "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+            1_800_000_000L, 4096, 4)
     )
 
     fun catalog(): List<VoxModelInfo> = models
     fun selectedModelId(context: Context): String =
-        context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).getString(PREF_MODEL, "qwen05") ?: "qwen05"
+        context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).getString(PREF_MODEL, "coder05") ?: "coder05"
 
     fun selectModel(context: Context, id: String) {
         require(models.any { it.id == id }) { "Неизвестная модель" }
@@ -96,10 +91,17 @@ object VoxLocalAi {
         }
         onStatus("VOX думает локально · " + model.name + "…")
         val result = Llama.complete(loadedModel!!, prompt = prompt,
-            systemPrompt = "Ты VOX, локальный русскоязычный голосовой помощник. Отвечай естественно, дружелюбно и по делу. " +
-                "Учитывай историю диалога в сообщении. Не выдумывай факты о пользователе. Пиши кратко, если не попросили подробно. " +
-                "Ты работаешь на телефоне без доступа к интернету.",
-            maxTokens = 320)
+            systemPrompt = "Ты VOX, локальный русскоязычный помощник и разработчик. Отвечай по делу и учитывай историю диалога. " +
+                "Если просят создать сайт, страницу, HTML, CSS или JavaScript, обязательно выдай полноценный рабочий результат, а не советы. " +
+                "Для сайта создавай один самодостаточный HTML-файл: HTML, CSS и JS внутри одного документа, адаптивная вёрстка, аккуратный современный дизайн, " +
+                "без внешних библиотек, если их явно не попросили. Верни весь код в одном блоке markdown html, не обрезай начало и конец, не используй заглушки. " +
+                "Если задача большая, сначала сделай законченную компактную версию, затем перечисли улучшения. Для исправления кода верни полный исправленный файл. " +
+                "Не утверждай, что запускал или проверил код, если этого не делал. Ты работаешь локально на телефоне.",
+            maxTokens = when (model.id) {
+                "coder05" -> 2048
+                "coder15" -> 3072
+                else -> 4096
+            })
         result.text.trim().ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
     }
 
