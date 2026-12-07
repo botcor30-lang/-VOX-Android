@@ -181,6 +181,90 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(44)))
+
+        val modelDock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(18)
+            setPadding(dp(11), dp(7), dp(8), dp(7))
+            elevation = dp(2).toFloat()
+        }
+        val selectedModel = VoxLocalAi.catalog().firstOrNull { it.id == VoxLocalAi.selectedModelId(this) }
+            ?: VoxLocalAi.catalog().first()
+        val modelInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(2), 0, dp(5), 0)
+        }
+        val modelTitle = label(selectedModel.name, 12f, white, true)
+        val modelSubtitle = label(if (VoxLocalAi.isInstalled(this, selectedModel.id)) "Установлена · локально" else selectedModel.sizeLabel + " · не установлена", 9f, muted)
+        modelInfo.addView(modelTitle)
+        modelInfo.addView(modelSubtitle.apply { setPadding(0, dp(2), 0, 0) })
+        modelDock.addView(modelInfo, LinearLayout.LayoutParams(0, -2, 1f))
+        modelDock.addView(TextView(this).apply {
+            text = "▾ МОДЕЛЬ"
+            textSize = 10f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(accent)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = selectableGlass()
+            setOnClickListener {
+                val models = VoxLocalAi.catalog()
+                val current = VoxLocalAi.selectedModelId(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Выбрать локальную модель")
+                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel }.toTypedArray(), models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
+                        VoxLocalAi.selectModel(this@MainActivity, models[which].id)
+                        dialog.dismiss()
+                        showConversation()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }
+        })
+        val installModel = TextView(this).apply {
+            text = if (VoxLocalAi.isInstalled(this@MainActivity, selectedModel.id)) "✓" else "↓"
+            textSize = 17f
+            setTextColor(if (VoxLocalAi.isInstalled(this@MainActivity, selectedModel.id)) Color.rgb(91,220,139) else white)
+            gravity = Gravity.CENTER
+            setPadding(dp(13), dp(5), dp(10), dp(5))
+        }
+        installModel.setOnClickListener {
+            val model = VoxLocalAi.catalog().firstOrNull { it.id == VoxLocalAi.selectedModelId(this@MainActivity) } ?: return@setOnClickListener
+            if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
+                Toast.makeText(this@MainActivity, model.name + " уже установлена", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            installModel.isEnabled = false
+            installModel.text = "…"
+            modelSubtitle.text = "Подготовка загрузки…"
+            Thread {
+                try {
+                    runBlocking {
+                        VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
+                            runOnUiThread { if (!isFinishing && !isDestroyed) modelSubtitle.text = stage }
+                        }
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this@MainActivity, model.name + " установлена", Toast.LENGTH_LONG).show()
+                            showConversation()
+                        }
+                    }
+                } catch (error: Throwable) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            modelSubtitle.text = "Ошибка установки"
+                            installModel.text = "↻"
+                            installModel.isEnabled = true
+                            Toast.makeText(this@MainActivity, error.message ?: "Ошибка загрузки модели", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }.start()
+        }
+        modelDock.addView(installModel)
+        root.addView(modelDock, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
