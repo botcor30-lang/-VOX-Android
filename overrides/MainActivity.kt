@@ -2554,6 +2554,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     private fun ensureBundledRollbackBackup() {
+        // Seed the last known good signed build on the first launch after this update.
         val folder = java.io.File(filesDir, "rollback")
         val backup = java.io.File(folder, "vox_previous.apk")
         if (backup.exists() && backup.length() > 0L) return
