@@ -439,6 +439,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private var activeChainRunToken: String? = null
+    private var chainWaitingForAi: Boolean = false
+    private var activeChainCommands: List<String> = emptyList()
+    private var activeChainIndex: Int = 0
 
     private fun loadActionChains(): JSONArray = try {
         JSONArray(prefs.getString("action_chains", "[]") ?: "[]")
@@ -451,29 +454,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun normalizedChainStep(step: String): String =
         step.trim().replace(Regex("\\s+"), " ").lowercase(Locale("ru"))
 
-    private fun isSupportedChainStep(step: String): Boolean {
-        val value = normalizedChainStep(step)
-        return value.startsWith("план:") || value.startsWith("запиши план:") ||
-            value.startsWith("скажи:") || value == "время" ||
-            value.startsWith("таймер:") || value.startsWith("открой приложение:")
-    }
+    // Принимаем любые непустые команды: выполнение идёт через тот же диспетчер,
+    // что и обычный ввод в чат VOX, а не через отдельный короткий список.
+    private fun isSupportedChainStep(step: String): Boolean = step.isNotBlank()
 
-    private fun isExternalChainStep(step: String): Boolean {
-        val value = normalizedChainStep(step)
-        return value.startsWith("таймер:") || value.startsWith("открой приложение:")
-    }
+    private fun isExternalChainStep(step: String): Boolean = false
 
-    private fun chainStepHint(step: String): String {
-        val value = normalizedChainStep(step)
-        return when {
-            value.startsWith("план:") || value.startsWith("запиши план:") -> "Сохранить задачу в планы"
-            value.startsWith("скажи:") -> "Произнести текст голосом"
-            value == "время" -> "Сообщить текущее время"
-            value.startsWith("таймер:") -> "Открыть системный таймер"
-            value.startsWith("открой приложение:") -> "Запустить установленное приложение"
-            else -> "Команда не распознана"
-        }
-    }
+    private fun chainStepHint(step: String): String = "Команда будет обработана основным движком VOX"
 
     private fun showActionChains() {
         currentTab = "action_chains"
@@ -611,7 +598,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         val helper = label(
-            "Доступные шаги:\nплан: текст · скажи: фраза · время · таймер: 25 минут · открой приложение: Telegram\n\nТаймер и запуск приложения ставь последними.",
+            "Поддерживаются все команды обычного VOX: приложения, настройки, поиск, планы, таймеры, будильники, звонки, пользовательские команды и запросы к локальному ИИ. Каждый шаг вводится с новой строки.",
             10f, muted
         )
         val box = LinearLayout(this).apply {
@@ -634,11 +621,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val steps = stepsField.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }
                 val error = when {
                     steps.isEmpty() -> "Добавь хотя бы один шаг"
-                    steps.any { !isSupportedChainStep(it) } -> "Неизвестная команда: " + steps.first { !isSupportedChainStep(it) }
-                    steps.any { (it.startsWith("план:", true) || it.startsWith("запиши план:", true) || it.startsWith("скажи:", true)) && it.substringAfter(":").isBlank() } ->
-                        "После двоеточия нужно добавить текст"
-                    steps.dropLast(1).any { isExternalChainStep(it) } ->
-                        "Таймер и запуск приложения должны быть последним шагом"
                     else -> null
                 }
                 if (error != null) {
@@ -697,59 +679,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (activeChainRunToken != runToken || isFinishing || isDestroyed) return
         if (index >= commands.size) {
             activeChainRunToken = null
-            setStatus("Цепочка выполнена")
+            chainWaitingForAi = false
+            activeChainCommands = emptyList()
+            setStatus("Цепочка выполнена · ${commands.size} шаг(а)")
             speak("Цепочка выполнена")
-            addHistory("Цепочка", "Успешно выполнено " + commands.size + " шагов")
+            addHistory("Цепочка", "Успешно выполнено ${commands.size} шагов")
             return
         }
+        activeChainIndex = index
         val raw = commands[index].trim()
         val value = normalizedChainStep(raw)
         try {
-            val result = when {
-                value.startsWith("план:") || value.startsWith("запиши план:") -> {
-                    val text = raw.substringAfter(":").trim()
-                    if (text.isBlank()) throw IllegalArgumentException("Пустой текст плана")
-                    savePlan(text)
-                    "План добавлен"
-                }
+            chainWaitingForAi = false
+            // Короткие алиасы для удобства, остальные команды проходят через execute(),
+            // то есть используют весь штатный набор VOX и пользовательские команды.
+            when {
                 value.startsWith("скажи:") -> {
-                    val text = raw.substringAfter(":").trim()
-                    if (text.isBlank()) throw IllegalArgumentException("Пустой текст для озвучивания")
-                    speak(text)
-                    "Фраза отправлена на озвучивание"
+                    val phrase = raw.substringAfter(":").trim()
+                    if (phrase.isBlank()) throw IllegalArgumentException("После «скажи:» укажи фразу")
+                    speak(phrase)
+                    setStatus("Произношу: " + phrase)
                 }
-                value == "время" -> {
-                    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
-                    speak("Сейчас $time")
-                    "Текущее время: " + time
-                }
-                value.startsWith("таймер:") -> {
-                    val duration = raw.substringAfter(":").trim().lowercase(Locale("ru"))
-                    val hours = Regex("(\\d+)\\s*(?:ч|час|часа|часов)").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    val minutes = Regex("(\\d+)\\s*(?:м|мин|минута|минуты|минут)").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    val secs = Regex("(\\d+)\\s*(?:с|сек|секунда|секунды|секунд)").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                    var seconds = hours * 3600 + minutes * 60 + secs
-                    if (seconds == 0) seconds = (Regex("^\\s*(\\d+)\\s*$").find(duration)?.groupValues?.get(1)?.toIntOrNull() ?: 0) * 60
-                    if (seconds !in 1..86400) throw IllegalArgumentException("Укажи таймер от 1 секунды до 24 часов")
-                    val intent = Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                        .putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")
-                    if (intent.resolveActivity(packageManager) == null) throw IllegalStateException("На устройстве нет приложения часов")
-                    startActivity(intent)
-                    "Таймер передан приложению часов"
-                }
-                value.startsWith("открой приложение:") -> {
-                    val app = raw.substringAfter(":").trim()
-                    if (app.isBlank()) throw IllegalArgumentException("Не указано приложение")
-                    launchByName(app)
-                    if (statusText.startsWith("Не нашёл")) throw IllegalStateException(statusText)
-                    statusText.ifBlank { "Команда запуска передана" }
-                }
-                else -> throw IllegalArgumentException("Неподдерживаемая команда")
+                value.startsWith("план:") -> execute("запиши план: " + raw.substringAfter(":").trim())
+                value.startsWith("запиши план:") -> execute(raw.replaceFirst(Regex("(?i)^запиши план:"), "запиши план:"))
+                value == "время" -> execute("который час")
+                value.startsWith("открой приложение:") -> execute("открой " + raw.substringAfter(":").trim())
+                else -> execute(raw)
             }
-            addHistory("Цепочка · шаг " + (index + 1) + ": " + raw, result)
-            setStatus("Шаг " + (index + 1) + "/" + commands.size + ": " + result)
+            if (chainWaitingForAi) return
+            addHistory("Цепочка · шаг ${index + 1}: " + raw, statusText)
+            setStatus("Шаг ${index + 1}/${commands.size}: " + statusText)
         } catch (error: Exception) {
             activeChainRunToken = null
+            chainWaitingForAi = false
             val message = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
             setStatus("Цепочка остановлена на шаге " + (index + 1) + ": " + message)
             addHistory("Цепочка · ошибка: " + raw, message)
@@ -757,12 +719,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (index < commands.lastIndex && activeChainRunToken == runToken) {
-            promptHandler.postDelayed({ runActionChainStep(commands, index + 1, runToken) }, 850L)
-        } else if (index == commands.lastIndex && activeChainRunToken == runToken) {
-            activeChainRunToken = null
-            setStatus("Цепочка выполнена · " + commands.size + " шаг(а)")
-            speak("Цепочка выполнена")
-            addHistory("Цепочка", "Успешно выполнено " + commands.size + " шагов")
+            promptHandler.postDelayed({ runActionChainStep(commands, index + 1, runToken) }, 900L)
+        } else if (activeChainRunToken == runToken) {
+            runActionChainStep(commands, commands.size, runToken)
+        }
+    }
+
+    private fun continueChainAfterAi() {
+        if (!chainWaitingForAi) return
+        chainWaitingForAi = false
+        val token = activeChainRunToken ?: return
+        val commands = activeChainCommands
+        val nextIndex = activeChainIndex + 1
+        if (nextIndex <= commands.lastIndex) {
+            promptHandler.postDelayed({ runActionChainStep(commands, nextIndex, token) }, 900L)
+        } else {
+            runActionChainStep(commands, commands.size, token)
         }
     }
 
@@ -1397,6 +1369,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun runLocalAi(raw: String) {
+        if (activeChainRunToken != null) chainWaitingForAi = true
         stopAiProgress()
         updateAiProgress(3, "Подготовка локальной модели…")
         setStatus("Локальная модель готовится к ответу…")
@@ -1429,6 +1402,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
+                    continueChainAfterAi()
                     promptHandler.postDelayed({
                         aiProgressPercent = -1
                         generationProgressBar = null
@@ -1450,6 +1424,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, message)
                     appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
+                    continueChainAfterAi()
                 }
             }
         }.start()
