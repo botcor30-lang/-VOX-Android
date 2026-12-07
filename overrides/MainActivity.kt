@@ -159,6 +159,51 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { if (isListening) stopListening() else startListening() }
         }
         micButtonView = micButton
+        val modelButton = TextView(this).apply {
+            text = "Q"
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            background = glass(16)
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            contentDescription = "Выбор локальной модели"
+            setOnClickListener {
+                val models = VoxLocalAi.catalog()
+                val current = VoxLocalAi.selectedModelId(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Локальная модель")
+                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this@MainActivity, it.id)) " · установлена" else " · скачать" }.toTypedArray(),
+                        models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
+                        val model = models[which]
+                        VoxLocalAi.selectModel(this@MainActivity, model.id)
+                        dialog.dismiss()
+                        if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
+                            Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                        } else {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Установить " + model.name + "?")
+                                .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
+                                .setNegativeButton("Позже", null)
+                                .setPositiveButton("Установить") { _, _ ->
+                                    Thread {
+                                        try {
+                                            runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
+                                                runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
+                                            } }
+                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, "Модель установлена", Toast.LENGTH_LONG).show() }
+                                        } catch (e: Throwable) {
+                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }.start()
+                                }.show()
+                        }
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }
+        }
+        composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(42)).apply { rightMargin = dp(4) })
         composer.addView(micButton, LinearLayout.LayoutParams(dp(44), dp(44)))
         val sendButton = TextView(this).apply {
             text = "↑"
@@ -182,89 +227,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(44)))
 
-        val modelDock = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = glass(18)
-            setPadding(dp(11), dp(7), dp(8), dp(7))
-            elevation = dp(2).toFloat()
-        }
-        val selectedModel = VoxLocalAi.catalog().firstOrNull { it.id == VoxLocalAi.selectedModelId(this) }
-            ?: VoxLocalAi.catalog().first()
-        val modelInfo = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), 0, dp(5), 0)
-        }
-        val modelTitle = label(selectedModel.name, 12f, white, true)
-        val modelSubtitle = label(if (VoxLocalAi.isInstalled(this, selectedModel.id)) "Установлена · локально" else selectedModel.sizeLabel + " · не установлена", 9f, muted)
-        modelInfo.addView(modelTitle)
-        modelInfo.addView(modelSubtitle.apply { setPadding(0, dp(2), 0, 0) })
-        modelDock.addView(modelInfo, LinearLayout.LayoutParams(0, -2, 1f))
-        modelDock.addView(TextView(this).apply {
-            text = "▾ МОДЕЛЬ"
-            textSize = 10f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(accent)
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(9), dp(10), dp(9))
-            background = selectableGlass()
-            setOnClickListener {
-                val models = VoxLocalAi.catalog()
-                val current = VoxLocalAi.selectedModelId(this@MainActivity)
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Выбрать локальную модель")
-                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel }.toTypedArray(), models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
-                        VoxLocalAi.selectModel(this@MainActivity, models[which].id)
-                        dialog.dismiss()
-                        showConversation()
-                    }
-                    .setNegativeButton("Отмена", null)
-                    .show()
-            }
-        })
-        val installModel = TextView(this).apply {
-            text = if (VoxLocalAi.isInstalled(this@MainActivity, selectedModel.id)) "✓" else "↓"
-            textSize = 17f
-            setTextColor(if (VoxLocalAi.isInstalled(this@MainActivity, selectedModel.id)) Color.rgb(91,220,139) else white)
-            gravity = Gravity.CENTER
-            setPadding(dp(13), dp(5), dp(10), dp(5))
-        }
-        installModel.setOnClickListener {
-            val model = VoxLocalAi.catalog().firstOrNull { it.id == VoxLocalAi.selectedModelId(this@MainActivity) } ?: return@setOnClickListener
-            if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
-                Toast.makeText(this@MainActivity, model.name + " уже установлена", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            installModel.isEnabled = false
-            installModel.text = "…"
-            modelSubtitle.text = "Подготовка загрузки…"
-            Thread {
-                try {
-                    runBlocking {
-                        VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
-                            runOnUiThread { if (!isFinishing && !isDestroyed) modelSubtitle.text = stage }
-                        }
-                    }
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            Toast.makeText(this@MainActivity, model.name + " установлена", Toast.LENGTH_LONG).show()
-                            showConversation()
-                        }
-                    }
-                } catch (error: Throwable) {
-                    runOnUiThread {
-                        if (!isFinishing && !isDestroyed) {
-                            modelSubtitle.text = "Ошибка установки"
-                            installModel.text = "↻"
-                            installModel.isEnabled = true
-                            Toast.makeText(this@MainActivity, error.message ?: "Ошибка загрузки модели", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }
-            }.start()
-        }
-        modelDock.addView(installModel)
-        root.addView(modelDock, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1131,9 +1093,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun chatHistoryScroll(messages: JSONArray): ScrollView {
-        val historyContent = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val historyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (i in 0 until messages.length()) {
             val message = messages.optJSONObject(i) ?: continue
             val isUser = message.optString("role") == "user"
@@ -1142,18 +1102,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 fullLp(bottom = 7)
             )
         }
-
         return ScrollView(this).apply {
             isFillViewport = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            isVerticalScrollBarEnabled = false
-            visibility = if (historyContent.childCount == 0) View.GONE else View.INVISIBLE
-            addView(historyContent, ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-            layoutParams = fullLp().apply { height = dp(1) }
+            isVerticalScrollBarEnabled = true
+            visibility = if (historyContent.childCount == 0) View.GONE else View.VISIBLE
+            addView(historyContent, ViewGroup.LayoutParams(-1, -2))
+            layoutParams = fullLp().apply { height = dp(300) }
             setOnTouchListener { view, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
                     event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
@@ -1161,22 +1117,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 false
             }
-            post {
-                if (historyContent.childCount == 0) return@post
-                val firstVisible = (historyContent.childCount - 2).coerceAtLeast(0)
-                var visibleHeight = 0
-                for (index in firstVisible until historyContent.childCount) {
-                    val child = historyContent.getChildAt(index)
-                    val margins = child.layoutParams as? LinearLayout.LayoutParams
-                    visibleHeight += child.measuredHeight +
-                        (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
-                }
-                val params = layoutParams
-                params.height = visibleHeight.coerceAtLeast(dp(2))
-                layoutParams = params
-                visibility = View.VISIBLE
-                post { fullScroll(View.FOCUS_DOWN) }
-            }
+            post { if (historyContent.childCount > 0) fullScroll(View.FOCUS_DOWN) }
         }
     }
 
@@ -1915,6 +1856,52 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private fun showAiPersonalitySettings() {
+        val prefs = getSharedPreferences("vox_local", Context.MODE_PRIVATE)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(4), dp(8), 0)
+        }
+        panel.addView(label("Режим ответа", 12f, muted, true))
+        val mode = Spinner(this)
+        mode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Обычное общение", "Разработка и код"))
+        mode.setSelection(if (prefs.getString("ai_mode", "chat") == "coder") 1 else 0)
+        panel.addView(mode)
+        panel.addView(label("Манера общения", 12f, muted, true).apply { setPadding(0, dp(12), 0, 0) })
+        val style = Spinner(this)
+        style.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Дружелюбная", "Нейтральная", "Деловая", "Дерзкая"))
+        style.setSelection(prefs.getInt("ai_style", 0).coerceIn(0, 3))
+        panel.addView(style)
+        val swear = CheckBox(this).apply {
+            text = "Разрешить мат в ответах"
+            setTextColor(white)
+            isChecked = prefs.getBoolean("ai_swear", false)
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+        }
+        panel.addView(swear)
+        val concise = CheckBox(this).apply {
+            text = "Отвечать короче"
+            setTextColor(white)
+            isChecked = prefs.getBoolean("ai_concise", false)
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+        }
+        panel.addView(concise)
+        AlertDialog.Builder(this)
+            .setTitle("Характер VOX")
+            .setView(panel)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить") { _, _ ->
+                prefs.edit()
+                    .putString("ai_mode", if (mode.selectedItemPosition == 1) "coder" else "chat")
+                    .putInt("ai_style", style.selectedItemPosition)
+                    .putBoolean("ai_swear", swear.isChecked)
+                    .putBoolean("ai_concise", concise.isChecked)
+                    .apply()
+                Toast.makeText(this, "Стиль общения сохранён", Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
     private fun showSettings() {
         currentTab = "settings"
         updateSnowControls()
@@ -1925,6 +1912,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
             addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             setOnClickListener { showInterfaceCustomization() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ОБЩЕНИЕ С VOX", 9f, muted, true))
+            addView(label("Характер и стиль ответов", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Режим собеседника, тон, мат и длина ответов.", 12f, muted))
+            setOnClickListener { showAiPersonalitySettings() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
