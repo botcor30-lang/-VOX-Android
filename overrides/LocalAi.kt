@@ -27,20 +27,20 @@ object VoxLocalAi {
 
     private val models = listOf(
         VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
-            "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · контекст 2K · начни с неё",
+            "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · облегчённый контекст 1K · начни с неё",
             "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
             "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
-            450_000_000L, 2048, 2),
+            450_000_000L, 1024, 2),
         VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "◈", 0xFF426AA8.toInt(),
-            "Основной баланс для создания одностраничных сайтов, адаптивных интерфейсов, скриптов и отладки.", "Лучше на телефонах с 6 ГБ RAM · контекст 3K",
+            "Основной баланс для создания одностраничных сайтов, адаптивных интерфейсов, скриптов и отладки.", "Для устройств с запасом памяти · облегчённый контекст 1K",
             "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            900_000_000L, 3072, 3),
+            900_000_000L, 1024, 2),
         VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⬡", 0xFF7557B7.toInt(),
-            "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с 8 ГБ RAM и большим запасом памяти · контекст 4K",
+            "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с большим запасом памяти · облегчённый контекст 1K",
             "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            1_800_000_000L, 4096, 4)
+            1_800_000_000L, 1024, 2)
     )
 
     fun catalog(): List<VoxModelInfo> = models
@@ -102,9 +102,9 @@ object VoxLocalAi {
         // the process inside the native runtime on phones with limited RAM.
         val safePrompt = prompt.takeLast(5000)
         val safeMaxTokens = when (model.id) {
-            "coder05" -> 768
-            "coder15" -> 1024
-            else -> 1536
+            "coder05" -> 512
+            "coder15" -> 512
+            else -> 512
         }
         val result = Llama.complete(loadedModel!!, prompt = safePrompt,
             systemPrompt = "Ты VOX, локальный русскоязычный помощник и разработчик. Отвечай по делу и учитывай историю диалога. " +
