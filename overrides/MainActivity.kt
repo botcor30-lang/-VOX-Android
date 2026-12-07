@@ -73,6 +73,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureBundledRollbackBackup()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -2552,6 +2553,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
 
+    private fun ensureBundledRollbackBackup() {
+        val folder = java.io.File(filesDir, "rollback")
+        val backup = java.io.File(folder, "vox_previous.apk")
+        if (backup.exists() && backup.length() > 0L) return
+        try {
+            if (!folder.exists() && !folder.mkdirs()) return
+            assets.open("rollback/vox_previous.apk").use { input ->
+                backup.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            val info = packageManager.getPackageArchiveInfo(backup.absolutePath, 0)
+            if (info != null) {
+                val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                prefs.edit().putLong("rollback_version_code", version)
+                    .putString("rollback_version_name", info.versionName ?: "предыдущая").apply()
+            }
+        } catch (_: Exception) {
+            try { backup.delete() } catch (_: Exception) {}
+        }
+    }
+
     private fun backupInstalledApk() {
         try {
             val source = java.io.File(applicationInfo.sourceDir)
@@ -2911,7 +2939,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val old = prefs.getString("history", "") ?: ""
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val line = "$time  ·  $command  ·  $result"
-        prefs.edit().putString("history", (line + "\n" + old).lines().take(20).joinToString("\n")).apply()
+        prefs.edit().putString("history", (line + "\n" + old).lines().take(5000).joinToString("\n")).apply()
         prefs.edit().putString("last_transcript", "«$command»").apply()
     }
 
