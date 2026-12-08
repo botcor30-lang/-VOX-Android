@@ -53,25 +53,10 @@ object VoxLocalAi {
             "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
             1_200_000_000L, 2048, 2),
         VoxModelInfo("chat4", "VOX Advanced", "4B параметров", "≈ 2.5 ГБ", "⬡", 0xFF7557B7.toInt(),
-            "Самая мощная разговорная модель мобильной линейки. Лучше справляется со сложными запросами и длинными инструкциями, но требует заметно больше памяти и работает медленнее.", "Ориентир: от 8 ГБ RAM · контекст 2K · скачивай только при достатке свободной памяти"),
+            "Самая мощная разговорная модель мобильной линейки. Лучше справляется со сложными запросами и длинными инструкциями, но требует заметно больше памяти и работает медленнее.", "Ориентир: от 8 ГБ RAM · контекст 2K · скачивай только при достатке свободной памяти",
             "Qwen3-4B-Q4_K_M.gguf",
             "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-            2_300_000_000L, 2048, 4),
-        VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "⌘", 0xFF397D78.toInt(),
-            "Лёгкая специализированная модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · контекст 1K",
-            "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
-            450_000_000L, 1024, 2),
-        VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "⌘", 0xFF426AA8.toInt(),
-            "Специализированная модель для сайтов, адаптивных интерфейсов, скриптов и отладки.", "Для устройств с запасом памяти · контекст 1K",
-            "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            900_000_000L, 1024, 2),
-        VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⌘", 0xFF7557B7.toInt(),
-            "Модель для более сложной вёрстки, логики JavaScript и длинных фрагментов кода.", "Только для устройств с большим запасом памяти · контекст 1K",
-            "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            1_800_000_000L, 1024, 2)
+            2_300_000_000L, 2048, 4)
     )
 
     fun catalog(): List<VoxModelInfo> = models
