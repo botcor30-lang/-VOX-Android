@@ -40,7 +40,13 @@ object VoxLocalAi {
             "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с большим запасом памяти · облегчённый контекст 1K",
             "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            1_800_000_000L, 1024, 2)
+            1_800_000_000L, 1024, 2),
+        VoxModelInfo("chat17", "Qwen3 · Собеседник", "1.7B параметров", "≈ 1.28 ГБ", "✧", 0xFF397DCE.toInt(),
+            "Основная локальная модель для живого русского общения, диалогов и повседневных вопросов. Не требует облака.",
+            "Рекомендуется от 4 ГБ RAM · контекст 2K · при нехватке памяти закрой другие приложения",
+            "Qwen3-1.7B-Q4_K_M.gguf",
+            "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+            1_200_000_000L, 2048, 2)
     )
 
     fun catalog(): List<VoxModelInfo> = models
@@ -101,11 +107,7 @@ object VoxLocalAi {
         // Long chat histories and multi-thousand-token generations can terminate
         // the process inside the native runtime on phones with limited RAM.
         val safePrompt = prompt.takeLast(5000)
-        val safeMaxTokens = when (model.id) {
-            "coder05" -> 512
-            "coder15" -> 512
-            else -> 512
-        }
+        val safeMaxTokens = if (model.id == "chat17") 384 else 512
         val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
         val mode = prefs.getString("ai_mode", "chat") ?: "chat"
         val style = when (prefs.getInt("ai_style", 0).coerceIn(0, 3)) {
@@ -136,7 +138,8 @@ object VoxLocalAi {
             "РЕЖИМ ОБЩЕНИЯ: в первую очередь веди нормальный диалог на любые повседневные темы. Не превращай простой разговор в инструкцию или презентацию. " +
                 "Если пользователь попросит написать код, сделать сайт, решить задачу или выполнить действие, помоги с этим напрямую, не отказывайся из-за режима общения."
         val systemInstruction = basePrompt + " " + modePrompt + " Ты работаешь локально на телефоне."
-        val result = Llama.complete(loadedModel!!, prompt = safePrompt,
+        val modelPrompt = if (model.id == "chat17") safePrompt + "\\n/no_think" else safePrompt
+        val result = Llama.complete(loadedModel!!, prompt = modelPrompt,
             systemPrompt = systemInstruction,
             maxTokens = safeMaxTokens)
         result.text.trim().ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
