@@ -496,6 +496,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private var activeChainRunToken: String? = null
     private var chainWaitingForAi: Boolean = false
+    private var chainActivityView: TextView? = null
+    private var chainActivityAnimator: android.animation.ObjectAnimator? = null
     private var activeChainCommands: List<String> = emptyList()
     private var activeChainIndex: Int = 0
 
@@ -518,10 +520,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun chainStepHint(step: String): String = "Команда будет обработана основным движком VOX"
 
-    private fun saveChainProgress(id: String, title: String, commands: List<String>, completed: Int, state: String, failedIndex: Int = -1) {
+    private fun saveChainProgress(id: String, title: String, commands: List<String>, completed: Int, state: String, failedIndex: Int = -1, activeIndex: Int = -1) {
         val data = JSONObject().put("id", id).put("title", title).put("commands", JSONArray(commands))
             .put("completed", completed).put("commands_count", commands.size).put("state", state)
-            .put("failedIndex", failedIndex).put("updated", System.currentTimeMillis())
+            .put("failedIndex", failedIndex).put("activeIndex", activeIndex)
+            .put("activity", if (activeIndex >= 0) "Подготавливаю шаг…" else "")
+            .put("updated", System.currentTimeMillis())
         prefs.edit().putString("chain_run_progress", data.toString()).apply()
         if (currentTab == "action_chains") showActionChains()
     }
@@ -554,11 +558,43 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val activeId = prefs.getString("active_chain_id", "") ?: ""
         if (progress.optString("id") != activeId) return
         saveChainProgress(activeId, progress.optString("title", "Цепочка"),
-            activeChainCommands, (index + 1).coerceAtMost(activeChainCommands.size), "running")
+            activeChainCommands, (index + 1).coerceAtMost(activeChainCommands.size), "running", activeIndex = -1)
+    }
+
+    private fun chainNodeTitle(step: String, index: Int): String {
+        val value = step.trim()
+        val normalized = value.lowercase(Locale("ru"))
+        return when {
+            normalized.contains("проверка системы") || normalized.contains("проверь систему") ||
+                normalized.contains("диагностика системы") -> "Проверка системы"
+            normalized.contains("проверка планов") || normalized.contains("проверь планы") ||
+                normalized.contains("мои планы") -> "Проверка планов"
+            normalized.startsWith("план:") || normalized.startsWith("запиши план:") -> "Обновление планов"
+            normalized.startsWith("скажи:") -> "Голосовое действие"
+            normalized.startsWith("открой приложение:") -> "Открытие " + value.substringAfter(":").trim().take(24)
+            else -> value.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() }.take(42)
+        }
+    }
+
+    private fun chainActivityHint(step: String): String {
+        val value = step.lowercase(Locale("ru"))
+        return when {
+            value.contains("проверка системы") || value.contains("проверь систему") ||
+                value.contains("диагностика системы") -> "Проверяю состояние устройства…"
+            value.contains("проверка планов") || value.contains("проверь планы") ||
+                value.contains("мои планы") -> "Собираю и сверяю планы…"
+            value.startsWith("план:") || value.startsWith("запиши план:") -> "Обновляю список задач…"
+            value.startsWith("открой") -> "Подготавливаю запуск приложения…"
+            value.startsWith("скажи:") -> "Готовлю голосовое действие…"
+            else -> "Выполняю команду VOX…"
+        }
     }
 
     private fun showActionChains() {
         currentTab = "action_chains"
+        chainActivityAnimator?.cancel()
+        chainActivityAnimator = null
+        chainActivityView = null
         updateSnowControls()
         body.removeAllViews()
         body.addView(label("АВТОМАТИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
@@ -626,33 +662,79 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 })
                 addView(View(this@MainActivity).apply { setBackgroundColor(line) },
                     fullLp(top = 12, bottom = 10).apply { height = dp(1) })
+                addView(label("СХЕМА ВЫПОЛНЕНИЯ", 9f, muted, true).apply {
+                    setPadding(0, dp(2), 0, dp(9))
+                })
+                val progressData = currentChainProgress()
+                val sameRun = progressData.optString("id") == id
+                val completedCount = if (sameRun) progressData.optInt("completed", 0) else 0
+                val activeIndex = if (sameRun && progressData.optString("state") == "running")
+                    progressData.optInt("activeIndex", -1) else -1
                 for (j in 0 until steps.length()) {
                     val command = steps.optString(j)
-                    addView(LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.TOP
-                        val runProgress = currentChainProgress()
-                    val isDone = runProgress.optString("id") == id && j < runProgress.optInt("completed", 0)
-                    val isFailed = runProgress.optString("id") == id && runProgress.optString("state") == "failed" && j == runProgress.optInt("failedIndex", -1)
-                    addView(label(if (isDone) "✓" else if (isFailed) "!" else (j + 1).toString(), 11f,
-                        if (isDone) Color.rgb(91, 220, 139) else if (isFailed) Color.rgb(255, 120, 110) else accent, true).apply {
-                        gravity = Gravity.CENTER
+                    val isDone = j < completedCount
+                    val isFailed = sameRun && progressData.optString("state") == "failed" &&
+                        j == progressData.optInt("failedIndex", -1)
+                    val isActive = j == activeIndex
+                    val stateColor = when {
+                        isDone -> Color.rgb(91, 220, 139)
+                        isFailed -> Color.rgb(255, 120, 110)
+                        isActive -> Color.rgb(111, 178, 255)
+                        else -> Color.rgb(151, 158, 162)
+                    }
+                    val node = card().apply {
+                        orientation = LinearLayout.VERTICAL
                         background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(if (isDone) Color.rgb(19, 58, 37) else Color.rgb(37, 43, 44))
-                            setStroke(dp(1), if (isDone) Color.rgb(91, 220, 139) else Color.TRANSPARENT)
+                            cornerRadius = dp(15).toFloat()
+                            setColor(when {
+                                isDone -> Color.argb(42, 42, 170, 104)
+                                isFailed -> Color.argb(42, 210, 75, 68)
+                                isActive -> Color.argb(48, 65, 135, 225)
+                                else -> Color.argb(24, 210, 220, 230)
+                            })
+                            setStroke(dp(1), Color.argb(150, Color.red(stateColor), Color.green(stateColor), Color.blue(stateColor)))
                         }
-                    }, LinearLayout.LayoutParams(dp(24), dp(24)))
+                        setPadding(dp(13), dp(11), dp(13), dp(11))
                         addView(LinearLayout(this@MainActivity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(9), 0, 0, dp(9))
-                            addView(label(command, 12f, white, true))
-                            val progressData = currentChainProgress()
-                            val completedStep = progressData.optString("id") == id && j < progressData.optInt("completed", 0)
-                            addView(label(if (completedStep) "Выполнено" else chainStepHint(command), 10f,
-                                if (completedStep) Color.rgb(91, 220, 139) else muted).apply { setPadding(0, dp(2), 0, 0) })
-                        }, LinearLayout.LayoutParams(0, -2, 1f))
-                    }, fullLp(bottom = 2))
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(label(if (isDone) "✓" else if (isFailed) "!" else if (isActive) "●" else (j + 1).toString(),
+                                12f, stateColor, true).apply { gravity = Gravity.CENTER },
+                                LinearLayout.LayoutParams(dp(25), dp(25)))
+                            addView(LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(dp(9), 0, 0, 0)
+                                addView(label(chainNodeTitle(command, j), 13f, white, true))
+                                val stateText = when {
+                                    isDone -> "Выполнено"
+                                    isFailed -> "Ошибка · " + progressData.optString("error", "шаг не выполнен")
+                                    isActive -> progressData.optString("activity").ifBlank { chainActivityHint(command) }
+                                    else -> "Ожидает запуска"
+                                }
+                                val status = label(stateText, 10f, stateColor).apply { setPadding(0, dp(4), 0, 0) }
+                                if (isActive) chainActivityView = status
+                                addView(status)
+                            }, LinearLayout.LayoutParams(0, -2, 1f))
+                            if (isActive) addView(ProgressBar(this@MainActivity).apply {
+                                isIndeterminate = true
+                                indeterminateTintList = android.content.res.ColorStateList.valueOf(stateColor)
+                            }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                        })
+                    }
+                    addView(node, fullLp(bottom = 0))
+                    if (isActive) {
+                        chainActivityAnimator = android.animation.ObjectAnimator.ofFloat(chainActivityView, "alpha", 0.48f, 1f).apply {
+                            duration = 720L
+                            repeatMode = android.animation.ValueAnimator.REVERSE
+                            repeatCount = android.animation.ValueAnimator.INFINITE
+                            start()
+                        }
+                    }
+                    if (j < steps.length() - 1) {
+                        addView(View(this@MainActivity).apply {
+                            setBackgroundColor(if (isDone) Color.rgb(55, 155, 94) else line)
+                        }, LinearLayout.LayoutParams(dp(2), dp(13)).apply { leftMargin = dp(24) })
+                    }
                 }
                 val actions = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -777,8 +859,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 activeChainIndex = 0
                 chainWaitingForAi = false
                 prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
-                saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running")
-                setStatus("Запуск цепочки: " + chain.optString("title", "сценарий"))
+                saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
+                setStatus(chainActivityHint(commands.first()))
                 runActionChainStep(commands, 0, token)
             }.show()
     }
@@ -803,6 +885,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         activeChainIndex = index
         val raw = commands[index].trim()
         val value = normalizedChainStep(raw)
+        val current = currentChainProgress()
+        saveChainProgress(current.optString("id"), current.optString("title", "Цепочка"), commands,
+            current.optInt("completed", 0), "running", activeIndex = index)
+        setStatus(chainActivityHint(raw))
         try {
             chainWaitingForAi = false
             // Короткие алиасы для удобства, остальные команды проходят через execute(),
@@ -822,7 +908,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (chainWaitingForAi) {
                 val progress = currentChainProgress()
-                saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "running")
+                saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "running", activeIndex = index)
                 return
             }
             markChainStepDone(index)
@@ -1305,9 +1391,78 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun runSystemCheck() {
+        val battery = try {
+            (getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
+                .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (_: Exception) { -1 }
+        val freeMb = try {
+            val stat = android.os.StatFs(filesDir.absolutePath)
+            stat.availableBytes / (1024L * 1024L)
+        } catch (_: Exception) { -1L }
+        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val notifications = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val modelId = VoxLocalAi.selectedModelId(this)
+        val modelInstalled = VoxLocalAi.isInstalled(this, modelId)
+        val report = buildString {
+            append("Проверка системы завершена.\n")
+            append("• VOX: приложение запущено, Android ").append(Build.VERSION.RELEASE).append("\n")
+            append("• Микрофон: ").append(if (mic) "доступ разрешён" else "нет разрешения").append("\n")
+            append("• Уведомления: ").append(if (notifications) "доступны" else "нет разрешения").append("\n")
+            append("• Батарея: ").append(if (battery >= 0) "$battery%" else "нет данных").append("\n")
+            append("• Свободное место: ").append(if (freeMb >= 0) "$freeMb МБ" else "нет данных").append("\n")
+            append("• Локальная модель: ").append(if (modelInstalled) "установлена" else "не установлена")
+                .append(" (").append(modelId).append(")")
+        }
+        setStatus(report)
+        addHistory("Проверка системы", report)
+        appendChatMessage("assistant", report)
+        speak("Проверка системы завершена")
+        if (currentTab == "conversation") showConversation()
+    }
+
+    private fun runPlansCheck() {
+        val plans = plansForToday()
+        val total = plans.length()
+        var done = 0
+        val pending = mutableListOf<String>()
+        for (i in 0 until total) {
+            val plan = plans.optJSONObject(i) ?: continue
+            if (plan.optBoolean("done", false)) done++ else pending.add(plan.optString("text"))
+        }
+        val report = if (total == 0) {
+            "Проверка планов завершена. На сегодня задач пока нет."
+        } else buildString {
+            append("Проверка планов завершена.\n")
+            append("Всего задач: ").append(total).append("\n")
+            append("Выполнено: ").append(done).append("\n")
+            append("Осталось: ").append(pending.size)
+            if (pending.isNotEmpty()) {
+                append("\nБлижайшие задачи:\n")
+                pending.take(5).forEachIndexed { index, task -> append(index + 1).append(". ").append(task).append("\n") }
+            }
+        }
+        setStatus(report)
+        addHistory("Проверка планов", report)
+        appendChatMessage("assistant", report)
+        speak(if (total == 0) "На сегодня задач нет" else "Проверка планов завершена. Осталось ${pending.size} задач")
+        if (currentTab == "conversation") showConversation() else if (currentTab == "plans") showPlans()
+    }
+
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
+        if (command.contains("проверка системы") || command.contains("проверь систему") ||
+            command.contains("диагностика системы")) {
+            runSystemCheck()
+            return
+        }
+        if (command.contains("проверка планов") || command.contains("проверь планы") ||
+            command.contains("проверить планы") || command == "мои планы") {
+            runPlansCheck()
+            return
+        }
         when (prefs.getString("awaiting_telegram_step", "") ?: "") {
             "recipient" -> {
                 prefs.edit().putString("telegram_recipient", raw.trim())
@@ -3374,6 +3529,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun setStatus(value: String) {
         statusText = value
         statusView?.text = value
+        val activeId = prefs.getString("active_chain_id", "") ?: ""
+        if (activeId.isNotBlank()) {
+            val progress = currentChainProgress()
+            if (progress.optString("id") == activeId && progress.optString("state") == "running" &&
+                progress.optInt("activeIndex", -1) >= 0) {
+                progress.put("activity", value)
+                prefs.edit().putString("chain_run_progress", progress.toString()).apply()
+                chainActivityView?.text = value
+            }
+        }
     }
 
     private fun speak(text: String) {
