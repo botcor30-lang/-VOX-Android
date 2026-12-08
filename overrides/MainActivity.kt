@@ -594,30 +594,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val result = if (userQuestion != null) {
                     val relevant = VoxDocumentAnalyzer.relevantChunks(documentText, userQuestion, 3)
                     if (relevant.isEmpty()) error("Не удалось найти текстовые фрагменты для вопроса")
-                    val contextText = relevant.mapIndexed { index, part -> "ФРАГМЕНТ \${index + 1}:\n$part" }.joinToString("\n\n")
-                    ask("Ты анализируешь локальный документ «\${info.optString("name")}». Отвечай только на основе приведённых фрагментов. Если ответа в них нет, прямо скажи, что в найденных фрагментах этого нет. Не выдумывай факты.\nВОПРОС: $userQuestion\n\n$contextText\n\nОТВЕТ:")
+                    val contextText = relevant.mapIndexed { index, part -> "ФРАГМЕНТ ${index + 1}:\n$part" }.joinToString("\n\n")
+                    ask("Ты анализируешь локальный документ «${info.optString("name")}». Отвечай только на основе приведённых фрагментов. Если ответа в них нет, прямо скажи, что в найденных фрагментах этого нет. Не выдумывай факты.\nВОПРОС: $userQuestion\n\n$contextText\n\nОТВЕТ:")
                 } else {
                     val chunks = VoxDocumentAnalyzer.splitText(documentText, 2000)
                     if (chunks.isEmpty()) error("Документ не содержит текста")
                     var summaries = mutableListOf<String>()
                     chunks.forEachIndexed { index, chunk ->
-                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus("Анализ документа · фрагмент \${index + 1}/\${chunks.size}") }
-                        val summary = ask("Проанализируй фрагмент \${index + 1} из \${chunks.size} документа «\${info.optString("name")}». Извлеки конкретные факты, тезисы, даты, имена, числа, выводы и спорные места. Не добавляй сведений извне. Пиши компактно.\n\nТЕКСТ ФРАГМЕНТА:\n$chunk\n\nРЕЗУЛЬТАТ РАЗБОРА:")
+                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus("Анализ документа · фрагмент ${index + 1}/${chunks.size}") }
+                        val summary = ask("Проанализируй фрагмент ${index + 1} из ${chunks.size} документа «${info.optString("name")}». Извлеки конкретные факты, тезисы, даты, имена, числа, выводы и спорные места. Не добавляй сведений извне. Пиши компактно.\n\nТЕКСТ ФРАГМЕНТА:\n$chunk\n\nРЕЗУЛЬТАТ РАЗБОРА:")
                         summaries.add(summary)
                     }
                     var level = summaries
                     while (level.size > 3) {
                         val reduced = mutableListOf<String>()
                         level.chunked(3).forEachIndexed { index, group ->
-                            runOnUiThread { if (!isFinishing && !isDestroyed) setStatus("Сведение результатов · этап \${index + 1}") }
-                            reduced.add(ask("Объедини результаты разбора частей одного документа. Сохрани факты, числа, даты и важные различия; убери повторы. Не добавляй новых фактов.\n\n\${group.mapIndexed { i, item -> "РЕЗУЛЬТАТ \${i + 1}:\n$item" }.joinToString("\n\n")}\n\nСВОДКА:"))
+                            runOnUiThread { if (!isFinishing && !isDestroyed) setStatus("Сведение результатов · этап ${index + 1}") }
+                            reduced.add(ask("Объедини результаты разбора частей одного документа. Сохрани факты, числа, даты и важные различия; убери повторы. Не добавляй новых фактов.\n\n${group.mapIndexed { i, item -> "РЕЗУЛЬТАТ ${i + 1}:\n$item" }.joinToString("\n\n")}\n\nСВОДКА:"))
                         }
                         level = reduced
                     }
-                    ask("Составь подробный структурированный анализ документа «\${info.optString("name")}» на основе результатов по всем его частям. Укажи тему, краткое содержание, ключевые тезисы, важные факты и числа, выводы, противоречия или неясности. Не выдумывай то, чего нет в результатах. Если информации недостаточно, укажи это.\n\n\${level.mapIndexed { i, item -> "СВОДКА \${i + 1}:\n$item" }.joinToString("\n\n")}\n\nИТОГОВЫЙ АНАЛИЗ:")
+                    ask("Составь подробный структурированный анализ документа «${info.optString("name")}» на основе результатов по всем его частям. Укажи тему, краткое содержание, ключевые тезисы, важные факты и числа, выводы, противоречия или неясности. Не выдумывай то, чего нет в результатах. Если информации недостаточно, укажи это.\n\n${level.mapIndexed { i, item -> "СВОДКА ${i + 1}:\n$item" }.joinToString("\n\n")}\n\nИТОГОВЫЙ АНАЛИЗ:")
                 }
                 val output = if (userQuestion == null) {
-                    "ПОЛНЫЙ АНАЛИЗ · \${java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())}\n\n$result"
+                    "ПОЛНЫЙ АНАЛИЗ · ${java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())}\n\n$result"
                 } else "ВОПРОС: $userQuestion\n\nОТВЕТ VOX:\n$result"
                 val analysisFile = File(filesDir, "vox_documents/$id-analysis.txt")
                 if (userQuestion == null) analysisFile.writeText(output, Charsets.UTF_8)
