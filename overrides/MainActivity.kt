@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -330,6 +331,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         body.addView(top, fullLp(bottom = 8))
 
+        body.addView(card().apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label("▤", 27f, accent, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(42), dp(42)))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                addView(label("FILE ANALYZER", 14f, white, true))
+                addView(label("Анализ PDF · TXT · DOCX локальным ИИ", 10f, muted).apply { setPadding(0, dp(4), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("↗", 22f, accent, true))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showFileAnalyzer() }
+        }, fullLp(bottom = 6))
+
         val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
@@ -362,6 +379,266 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         body.addView(chatHistoryScroll(recent))
         animateScreen()
+    }
+
+
+    private fun storedDocuments(): JSONArray = try {
+        JSONArray(prefs.getString("vox_documents_index", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun saveDocumentInfo(info: VoxDocumentInfo) {
+        val docs = storedDocuments()
+        val next = JSONArray()
+        next.put(JSONObject().put("id", info.id).put("name", info.name).put("format", info.format)
+            .put("chars", info.chars).put("originalPath", info.originalPath)
+            .put("textPath", info.textPath).put("createdAt", info.createdAt))
+        for (i in 0 until docs.length()) {
+            val item = docs.optJSONObject(i) ?: continue
+            if (item.optString("id") != info.id) next.put(item)
+        }
+        prefs.edit().putString("vox_documents_index", next.toString()).apply()
+    }
+
+    private fun findDocument(id: String): JSONObject? {
+        val docs = storedDocuments()
+        for (i in 0 until docs.length()) {
+            val item = docs.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) return item
+        }
+        return null
+    }
+
+    private fun openDocumentPicker() {
+        try {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf(
+                    "application/pdf",
+                    "text/plain",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivityForResult(intent, 914)
+        } catch (error: Exception) {
+            setStatus("Не удалось открыть выбор файлов: " + (error.message ?: "ошибка"))
+        }
+    }
+
+    private fun importDocument(uri: Uri) {
+        setStatus("Копирую документ в локальное хранилище VOX…")
+        Thread {
+            try {
+                val info = VoxDocumentAnalyzer.importDocument(applicationContext, uri)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    saveDocumentInfo(info)
+                    setStatus("Документ добавлен · " + info.name)
+                    showDocumentDetail(info.id)
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    setStatus("Не удалось прочитать документ")
+                    AlertDialog.Builder(this)
+                        .setTitle("Ошибка обработки файла")
+                        .setMessage(error.message ?: "Неизвестная ошибка")
+                        .setPositiveButton("Понятно", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun deleteDocument(id: String) {
+        val info = findDocument(id)
+        if (info != null) {
+            listOf("originalPath", "textPath").forEach { key ->
+                info.optString(key).takeIf { it.isNotBlank() }?.let { File(it).delete() }
+            }
+            File(filesDir, "vox_documents/$id-analysis.txt").delete()
+        }
+        val old = storedDocuments()
+        val next = JSONArray()
+        for (i in 0 until old.length()) {
+            val item = old.optJSONObject(i) ?: continue
+            if (item.optString("id") != id) next.put(item)
+        }
+        prefs.edit().putString("vox_documents_index", next.toString()).apply()
+        showFileAnalyzer()
+    }
+
+    private fun showFileAnalyzer() {
+        currentTab = "file_analyzer"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ЛОКАЛЬНЫЕ ИНСТРУМЕНТЫ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Анализ документов", 27f, white, true).apply { setPadding(0, 0, 0, dp(7)) })
+        body.addView(label("VOX извлекает содержимое файла и передаёт его установленной модели на этом телефоне. Документы не отправляются на сервер.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(14))
+        })
+        body.addView(actionChip("＋  ЗАГРУЗИТЬ PDF / TXT / DOCX") { openDocumentPicker() }, fullLp(bottom = 14))
+        body.addView(label("МОИ ДОКУМЕНТЫ", 10f, muted, true).apply { setPadding(0, 0, 0, dp(8)) })
+        val docs = storedDocuments()
+        if (docs.length() == 0) {
+            body.addView(card().apply {
+                addView(label("Пока нет документов", 15f, white, true))
+                addView(label("Загрузи PDF, TXT или DOCX. VOX сохранит копию и сможет анализировать её без сети.", 11f, muted).apply {
+                    setPadding(0, dp(6), 0, 0)
+                })
+            }, fullLp(bottom = 10))
+        } else {
+            for (i in 0 until docs.length()) {
+                val item = docs.optJSONObject(i) ?: continue
+                val id = item.optString("id")
+                body.addView(card().apply {
+                    addView(label(item.optString("name"), 14f, white, true))
+                    addView(label(item.optString("format") + " · " + item.optInt("chars") + " символов", 10f, muted).apply {
+                        setPadding(0, dp(4), 0, dp(9))
+                    })
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        addView(actionChip("ОТКРЫТЬ") { showDocumentDetail(id) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+                        addView(actionChip("УДАЛИТЬ") {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Удалить документ?")
+                                .setMessage("Файл и сохранённый анализ будут удалены из локального хранилища VOX.")
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Удалить") { _, _ -> deleteDocument(id) }
+                                .show()
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                    })
+                }, fullLp(bottom = 8))
+            }
+        }
+        body.addView(actionChip("← НАЗАД К VOX") { showConversation() }, fullLp(top = 12))
+        animateScreen()
+    }
+
+    private fun showDocumentDetail(id: String) {
+        val info = findDocument(id)
+        if (info == null) { showFileAnalyzer(); return }
+        currentTab = "document_detail"
+        updateSnowControls()
+        body.removeAllViews()
+        val textFile = File(info.optString("textPath"))
+        if (!textFile.exists()) {
+            body.addView(label("Не найден локальный текст документа", 14f, white, true))
+            body.addView(actionChip("← К ДОКУМЕНТАМ") { showFileAnalyzer() }, fullLp(top = 12))
+            return
+        }
+        val documentText = textFile.readText(Charsets.UTF_8)
+        body.addView(label(info.optString("format") + " · ДОКУМЕНТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        body.addView(label(info.optString("name"), 23f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label(info.optInt("chars").toString() + " символов · хранится только на устройстве", 10f, muted).apply {
+            setPadding(0, 0, 0, dp(13))
+        })
+        body.addView(actionChip("✦  ПОЛНЫЙ АНАЛИЗ ДОКУМЕНТА") { runDocumentAnalysis(id, null) }, fullLp(bottom = 10))
+        val question = EditText(this).apply {
+            hint = "Задай вопрос по содержимому документа…"
+            setTextColor(white)
+            setHintTextColor(muted)
+            textSize = 13f
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = glass(14)
+        }
+        body.addView(question, fullLp(bottom = 7))
+        body.addView(actionChip("СПРОСИТЬ VOX ПО ЭТОМУ ФАЙЛУ") {
+            val value = question.text.toString().trim()
+            if (value.isBlank()) setStatus("Сначала напиши вопрос по документу")
+            else runDocumentAnalysis(id, value)
+        }, fullLp(bottom = 14))
+        val analysisFile = File(filesDir, "vox_documents/$id-analysis.txt")
+        if (analysisFile.exists() && analysisFile.length() > 0L) {
+            body.addView(label("РЕЗУЛЬТАТЫ РАБОТЫ VOX", 10f, accent, true).apply { setPadding(0, 0, 0, dp(7)) })
+            body.addView(card().apply {
+                addView(label(analysisFile.readText(Charsets.UTF_8).takeLast(9000), 12f, white))
+            }, fullLp(bottom = 12))
+        }
+        body.addView(label("ФРАГМЕНТ ДОКУМЕНТА", 10f, muted, true).apply { setPadding(0, 0, 0, dp(7)) })
+        body.addView(card().apply {
+            addView(label(documentText.take(2600) + if (documentText.length > 2600) "\n\n…предпросмотр сокращён; для анализа используется весь извлечённый текст." else "", 11f, white))
+        }, fullLp(bottom = 12))
+        body.addView(actionChip("← К СПИСКУ ДОКУМЕНТОВ") { showFileAnalyzer() }, fullLp())
+        animateScreen()
+    }
+
+    private fun runDocumentAnalysis(id: String, userQuestion: String?) {
+        val info = findDocument(id)
+        if (info == null) { setStatus("Документ не найден"); return }
+        val modelId = VoxLocalAi.selectedModelId(this)
+        if (!VoxLocalAi.isInstalled(this, modelId)) {
+            AlertDialog.Builder(this)
+                .setTitle("Нужна локальная модель")
+                .setMessage("Для анализа документов установи модель VOX заранее. Сам документ останется на телефоне и не будет отправлен в сеть.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("МОДЕЛИ") { _, _ -> showLocalModels() }
+                .show()
+            return
+        }
+        val textFile = File(info.optString("textPath"))
+        if (!textFile.exists()) { setStatus("Локальный текст документа не найден"); return }
+        val documentText = textFile.readText(Charsets.UTF_8)
+        setStatus(if (userQuestion == null) "VOX готовится разобрать весь документ…" else "VOX ищет ответ в документе…")
+        Thread {
+            try {
+                fun ask(prompt: String): String = runBlocking {
+                    VoxLocalAi.answer(applicationContext, prompt) { stage ->
+                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
+                    }
+                }
+                val result = if (userQuestion != null) {
+                    val relevant = VoxDocumentAnalyzer.relevantChunks(documentText, userQuestion, 3)
+                    if (relevant.isEmpty()) error("Не удалось найти текстовые фрагменты для вопроса")
+                    val contextText = relevant.mapIndexed { index, part -> "ФРАГМЕНТ \${index + 1}:\n$part" }.joinToString("\n\n")
+                    ask("Ты анализируешь локальный документ «\${info.optString("name")}». Отвечай только на основе приведённых фрагментов. Если ответа в них нет, прямо скажи, что в найденных фрагментах этого нет. Не выдумывай факты.\nВОПРОС: $userQuestion\n\n$contextText\n\nОТВЕТ:")
+                } else {
+                    val chunks = VoxDocumentAnalyzer.splitText(documentText, 2000)
+                    if (chunks.isEmpty()) error("Документ не содержит текста")
+                    var summaries = mutableListOf<String>()
+                    chunks.forEachIndexed { index, chunk ->
+                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus("Анализ документа · фрагмент \${index + 1}/\${chunks.size}") }
+                        val summary = ask("Проанализируй фрагмент \${index + 1} из \${chunks.size} документа «\${info.optString("name")}». Извлеки конкретные факты, тезисы, даты, имена, числа, выводы и спорные места. Не добавляй сведений извне. Пиши компактно.\n\nТЕКСТ ФРАГМЕНТА:\n$chunk\n\nРЕЗУЛЬТАТ РАЗБОРА:")
+                        summaries.add(summary)
+                    }
+                    var level = summaries
+                    while (level.size > 3) {
+                        val reduced = mutableListOf<String>()
+                        level.chunked(3).forEachIndexed { index, group ->
+                            runOnUiThread { if (!isFinishing && !isDestroyed) setStatus("Сведение результатов · этап \${index + 1}") }
+                            reduced.add(ask("Объедини результаты разбора частей одного документа. Сохрани факты, числа, даты и важные различия; убери повторы. Не добавляй новых фактов.\n\n\${group.mapIndexed { i, item -> "РЕЗУЛЬТАТ \${i + 1}:\n$item" }.joinToString("\n\n")}\n\nСВОДКА:"))
+                        }
+                        level = reduced
+                    }
+                    ask("Составь подробный структурированный анализ документа «\${info.optString("name")}» на основе результатов по всем его частям. Укажи тему, краткое содержание, ключевые тезисы, важные факты и числа, выводы, противоречия или неясности. Не выдумывай то, чего нет в результатах. Если информации недостаточно, укажи это.\n\n\${level.mapIndexed { i, item -> "СВОДКА \${i + 1}:\n$item" }.joinToString("\n\n")}\n\nИТОГОВЫЙ АНАЛИЗ:")
+                }
+                val output = if (userQuestion == null) {
+                    "ПОЛНЫЙ АНАЛИЗ · \${java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date())}\n\n$result"
+                } else "ВОПРОС: $userQuestion\n\nОТВЕТ VOX:\n$result"
+                val analysisFile = File(filesDir, "vox_documents/$id-analysis.txt")
+                if (userQuestion == null) analysisFile.writeText(output, Charsets.UTF_8)
+                else analysisFile.appendText("\n\n$output", Charsets.UTF_8)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    setStatus(if (userQuestion == null) "Полный анализ документа завершён локально" else "Ответ по документу готов")
+                    showDocumentDetail(id)
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    setStatus("Ошибка анализа документа")
+                    AlertDialog.Builder(this)
+                        .setTitle("Не удалось проанализировать документ")
+                        .setMessage(error.message ?: "Неизвестная ошибка")
+                        .setPositiveButton("Понятно", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 
     private fun showPlans() {
@@ -3252,6 +3529,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 914) {
+            if (resultCode == RESULT_OK) data?.data?.let { importDocument(it) }
+            else if (currentTab == "file_analyzer") showFileAnalyzer()
+            return
+        }
         if (requestCode == 911 && resultCode == RESULT_OK) {
             data?.data?.let { installLocalUpdate(it) }
             return
