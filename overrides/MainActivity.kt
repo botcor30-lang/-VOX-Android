@@ -1426,11 +1426,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun runPlansCheck() {
         val plans = plansForToday()
-        val total = plans.length()
+        val total = plans.size
         var done = 0
         val pending = mutableListOf<String>()
-        for (i in 0 until total) {
-            val plan = plans.optJSONObject(i) ?: continue
+        plans.forEach { plan ->
             if (plan.optBoolean("done", false)) done++ else pending.add(plan.optString("text"))
         }
         val report = if (total == 0) {
