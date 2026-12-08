@@ -26,21 +26,6 @@ object VoxLocalAi {
     private var loadedPath: String? = null
 
     private val models = listOf(
-        VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
-            "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · облегчённый контекст 1K · начни с неё",
-            "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
-            450_000_000L, 1024, 2),
-        VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "◈", 0xFF426AA8.toInt(),
-            "Основной баланс для создания одностраничных сайтов, адаптивных интерфейсов, скриптов и отладки.", "Для устройств с запасом памяти · облегчённый контекст 1K",
-            "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            900_000_000L, 1024, 2),
-        VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⬡", 0xFF7557B7.toInt(),
-            "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с большим запасом памяти · облегчённый контекст 1K",
-            "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            1_800_000_000L, 1024, 2),
         // VOX conversation line: separate from the coding-specialized Qwen Coder models.
         VoxModelInfo("chat06", "VOX Mini", "0.6B параметров", "≈ 429 МБ", "✦", 0xFF397D78.toInt(),
             "Самая лёгкая разговорная модель VOX. Для коротких диалогов, быстрых ответов и повседневных вопросов на телефонах с небольшим запасом памяти.", "Ориентир: от 3 ГБ RAM · контекст 1K · минимальная нагрузка",
@@ -56,7 +41,22 @@ object VoxLocalAi {
             "Самая мощная разговорная модель мобильной линейки. Лучше справляется со сложными запросами и длинными инструкциями, но требует заметно больше памяти и работает медленнее.", "Ориентир: от 8 ГБ RAM · контекст 2K · скачивай только при достатке свободной памяти",
             "Qwen3-4B-Q4_K_M.gguf",
             "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
-            2_300_000_000L, 2048, 4)
+            2_300_000_000L, 2048, 4)        VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
+            "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · облегчённый контекст 1K · начни с неё",
+            "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            450_000_000L, 1024, 2),
+        VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "◈", 0xFF426AA8.toInt(),
+            "Основной баланс для создания одностраничных сайтов, адаптивных интерфейсов, скриптов и отладки.", "Для устройств с запасом памяти · облегчённый контекст 1K",
+            "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+            900_000_000L, 1024, 2),
+        VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⬡", 0xFF7557B7.toInt(),
+            "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с большим запасом памяти · облегчённый контекст 1K",
+            "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+            1_800_000_000L, 1024, 2),
+
     )
 
     fun catalog(): List<VoxModelInfo> = models
