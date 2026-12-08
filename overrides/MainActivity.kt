@@ -770,7 +770,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setText(existing?.optString("title", "") ?: "")
         }
         val stepsField = EditText(this).apply {
-            hint = "план: проверить задачи\nскажи: доброе утро\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
+            hint = "проверка системы\nпроверка планов\nплан: проверить задачи\nскажи: доброе утро\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
             setTextColor(white); setHintTextColor(muted); textSize = 13f
             minLines = 5; maxLines = 9; gravity = Gravity.TOP
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
@@ -1097,7 +1097,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "«Который час?» или «Какая дата?»" to "Отвечает голосом",
             "«Найди погоду в Осло»" to "Ищет запрос в Яндексе",
             "«Запиши план на сегодня: ...»" to "Сохраняет план на телефоне",
-            "«Какие у меня планы?»" to "Зачитывает планы на сегодня"
+            "«Какие у меня планы?»" to "Зачитывает планы на сегодня",
+            "«Проверка системы»" to "Проверяет разрешения, батарею, свободное место и локальную модель",
+            "«Проверка планов»" to "Считает выполненные и оставшиеся задачи на сегодня"
         )
         examples.forEach { (title, desc) -> body.addView(card().apply {
             addView(label(title, 15f, white, true))
@@ -1415,7 +1417,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             append("• Локальная модель: ").append(if (modelInstalled) "установлена" else "не установлена")
                 .append(" (").append(modelId).append(")")
         }
-        setStatus(report)
+        setStatus("Проверка системы завершена")
         addHistory("Проверка системы", report)
         appendChatMessage("assistant", report)
         speak("Проверка системы завершена")
@@ -1443,7 +1445,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 pending.take(5).forEachIndexed { index, task -> append(index + 1).append(". ").append(task).append("\n") }
             }
         }
-        setStatus(report)
+        setStatus("Проверка планов завершена · осталось ${pending.size}")
         addHistory("Проверка планов", report)
         appendChatMessage("assistant", report)
         speak(if (total == 0) "На сегодня задач нет" else "Проверка планов завершена. Осталось ${pending.size} задач")
