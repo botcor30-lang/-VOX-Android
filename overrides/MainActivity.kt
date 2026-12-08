@@ -520,10 +520,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun chainStepHint(step: String): String = "Команда будет обработана основным движком VOX"
 
-    private fun saveChainProgress(id: String, title: String, commands: List<String>, completed: Int, state: String, failedIndex: Int = -1, activeIndex: Int = -1) {
+    private fun saveChainProgress(id: String, title: String, commands: List<String>, completed: Int, state: String, failedIndex: Int = -1, activeIndex: Int = -1, error: String = "") {
         val data = JSONObject().put("id", id).put("title", title).put("commands", JSONArray(commands))
             .put("completed", completed).put("commands_count", commands.size).put("state", state)
-            .put("failedIndex", failedIndex).put("activeIndex", activeIndex)
+            .put("failedIndex", failedIndex).put("activeIndex", activeIndex).put("error", error)
             .put("activity", if (activeIndex >= 0) "Подготавливаю шаг…" else "")
             .put("updated", System.currentTimeMillis())
         prefs.edit().putString("chain_run_progress", data.toString()).apply()
@@ -919,7 +919,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             chainWaitingForAi = false
             val message = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
             val progress = currentChainProgress()
-            saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "failed", index)
+            saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "failed", index, error = message)
             prefs.edit().remove("active_chain_id").apply()
             notifyChainFinished(progress.optString("title", "Цепочка"), index, true)
             setStatus("Цепочка остановлена на шаге " + (index + 1) + ": " + message)
