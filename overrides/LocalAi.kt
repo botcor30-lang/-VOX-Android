@@ -41,23 +41,48 @@ object VoxLocalAi {
             "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
             "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
             1_800_000_000L, 1024, 2),
-        VoxModelInfo("chat17", "Qwen3 · Собеседник", "1.7B параметров", "≈ 1.28 ГБ", "✧", 0xFF397DCE.toInt(),
-            "Основная локальная модель для живого русского общения, диалогов и повседневных вопросов. Не требует облака.",
-            "Рекомендуется от 4 ГБ RAM · контекст 2K · при нехватке памяти закрой другие приложения",
+        // VOX conversation line: separate from the coding-specialized Qwen Coder models.
+        VoxModelInfo("chat06", "VOX Mini", "0.6B параметров", "≈ 429 МБ", "✦", 0xFF397D78.toInt(),
+            "Самая лёгкая разговорная модель VOX. Для коротких диалогов, быстрых ответов и повседневных вопросов на телефонах с небольшим запасом памяти.", "Ориентир: от 3 ГБ RAM · контекст 1K · минимальная нагрузка",
+            "Qwen3-0.6B-Q4_0.gguf",
+            "https://huggingface.co/ggml-org/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_0.gguf",
+            400_000_000L, 1024, 2),
+        VoxModelInfo("chat17", "VOX Plus", "1.7B параметров", "≈ 1.28 ГБ", "◈", 0xFF426AA8.toInt(),
+            "Основная модель VOX для естественного общения, русского языка, повседневных задач и более содержательных ответов. Рекомендуемый баланс качества и скорости.", "Ориентир: от 4 ГБ RAM · контекст 2K · рекомендуемая модель",
             "Qwen3-1.7B-Q4_K_M.gguf",
             "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
-            1_200_000_000L, 2048, 2)
+            1_200_000_000L, 2048, 2),
+        VoxModelInfo("chat4", "VOX Advanced", "4B параметров", "≈ 2.5 ГБ", "⬡", 0xFF7557B7.toInt(),
+            "Самая мощная разговорная модель мобильной линейки. Лучше справляется со сложными запросами и длинными инструкциями, но требует заметно больше памяти и работает медленнее.", "Ориентир: от 8 ГБ RAM · контекст 2K · скачивай только при достатке свободной памяти"),
+            "Qwen3-4B-Q4_K_M.gguf",
+            "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+            2_300_000_000L, 2048, 4),
+        VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "⌘", 0xFF397D78.toInt(),
+            "Лёгкая специализированная модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · контекст 1K",
+            "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+            450_000_000L, 1024, 2),
+        VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "⌘", 0xFF426AA8.toInt(),
+            "Специализированная модель для сайтов, адаптивных интерфейсов, скриптов и отладки.", "Для устройств с запасом памяти · контекст 1K",
+            "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+            900_000_000L, 1024, 2),
+        VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⌘", 0xFF7557B7.toInt(),
+            "Модель для более сложной вёрстки, логики JavaScript и длинных фрагментов кода.", "Только для устройств с большим запасом памяти · контекст 1K",
+            "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+            1_800_000_000L, 1024, 2)
     )
 
     fun catalog(): List<VoxModelInfo> = models
     fun selectedModelId(context: Context): String {
         val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
-        val stored = prefs.getString(PREF_MODEL, "coder05") ?: "coder05"
+        val stored = prefs.getString(PREF_MODEL, "chat17") ?: "chat17"
         if (stored == "qwen05" || stored == "qwen15" || stored == "qwen3" || stored == "qwen7") {
-            prefs.edit().putString(PREF_MODEL, "coder05").apply()
-            return "coder05"
+            prefs.edit().putString(PREF_MODEL, "chat17").apply()
+            return "chat17"
         }
-        return if (models.any { it.id == stored }) stored else "coder05"
+        return if (models.any { it.id == stored }) stored else "chat17"
     }
 
     fun selectModel(context: Context, id: String) {
@@ -107,7 +132,7 @@ object VoxLocalAi {
         // Long chat histories and multi-thousand-token generations can terminate
         // the process inside the native runtime on phones with limited RAM.
         val safePrompt = prompt.takeLast(5000)
-        val safeMaxTokens = if (model.id == "chat17") 384 else 512
+        val safeMaxTokens = if (model.id.startsWith("chat")) 384 else 512
         val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
         val mode = prefs.getString("ai_mode", "chat") ?: "chat"
         val style = when (prefs.getInt("ai_style", 0).coerceIn(0, 3)) {
@@ -138,7 +163,7 @@ object VoxLocalAi {
             "РЕЖИМ ОБЩЕНИЯ: в первую очередь веди нормальный диалог на любые повседневные темы. Не превращай простой разговор в инструкцию или презентацию. " +
                 "Если пользователь попросит написать код, сделать сайт, решить задачу или выполнить действие, помоги с этим напрямую, не отказывайся из-за режима общения."
         val systemInstruction = basePrompt + " " + modePrompt + " Ты работаешь локально на телефоне."
-        val modelPrompt = if (model.id == "chat17") safePrompt + "\\n/no_think" else safePrompt
+        val modelPrompt = if (model.id.startsWith("chat")) safePrompt + "\n/no_think" else safePrompt
         val result = Llama.complete(loadedModel!!, prompt = modelPrompt,
             systemPrompt = systemInstruction,
             maxTokens = safeMaxTokens)
