@@ -643,11 +643,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(14).toFloat()
-                        setColor(Color.rgb(31, 39, 38))
-                        setStroke(dp(1), Color.rgb(55, 72, 67))
-                    }
+                    background = chainSurfaceDrawable(14)
                     addView(label(item.first, 13f, white, true))
                     addView(label(item.third, 10f, muted).apply { setPadding(0, dp(3), 0, 0) })
                     setOnClickListener {
@@ -659,7 +655,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     isFocusable = true
                 }, fullLp(bottom = 7))
             }
-            addView(actionChip("+ СОЗДАТЬ ЦЕПОЧКУ") {
+            addView(chainActionChip("+ СОЗДАТЬ ЦЕПОЧКУ") {
                 popup.dismiss()
                 chainWorkspaceTab = "workflows"
                 showActionChains()
@@ -691,7 +687,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(label(title, 14f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
             })
             addView(label(detail, 10f, muted).apply { setPadding(0, dp(8), 0, dp(10)) })
-            addView(actionChip("ОТКРЫТЬ") { action.invoke() }, fullLp())
+            addView(chainActionChip("ОТКРЫТЬ") { action.invoke() }, fullLp())
         }
 
 
@@ -3010,7 +3006,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val c1 = if (applyTuning) colorTuner(palette.center) else palette.center
             val c2 = if (applyTuning) colorTuner(palette.edge) else palette.edge
             val c3 = if (applyTuning) colorTuner(Color.rgb(7,9,12)) else Color.rgb(7,9,12)
-            val angle = prefs.getInt(if (chainScope) "chain_window_gradient" else "backdrop_gradient", 0)
+            val previewOnly = !applyTuning && !applyGlow
+            val angle = if (previewOnly) 0 else prefs.getInt(if (chainScope) "chain_window_gradient" else "backdrop_gradient", 0)
             val cx = b.exactCenterX()
             val cy = b.exactCenterY()
             val coords = when(angle) {
@@ -3032,7 +3029,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 p.shader = null
             }
 
-            val opacity = prefs.getInt(if (chainScope) "chain_window_pattern_opacity" else "backdrop_pattern_opacity", 24).coerceIn(0,100)
+            val opacity = if (previewOnly) 0 else prefs.getInt(if (chainScope) "chain_window_pattern_opacity" else "backdrop_pattern_opacity", 24).coerceIn(0,100)
             val style = prefs.getInt(if (chainScope) "chain_window_pattern" else "backdrop_pattern", 0)
             if (opacity > 0) {
                 p.color = if (applyTuning) colorTuner(palette.symbol) else palette.symbol
