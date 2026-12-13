@@ -47,7 +47,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val line = Color.rgb(65, 69, 72)
     private val white = Color.rgb(240, 242, 243)
     private val muted = Color.rgb(151, 158, 162)
-    private val accent = Color.rgb(170, 207, 207)
+    private val accent: Int
+        get() = prefs.getInt("style_accent", Color.rgb(170, 207, 207))
     private lateinit var body: LinearLayout
     private lateinit var rootView: LinearLayout
     private var statusView: TextView? = null
@@ -1174,9 +1175,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun chatMessageCard(author: String, message: String): LinearLayout {
+        val isUser = author == "ТЫ"
+        val colors = intArrayOf(
+            Color.rgb(43, 57, 62), Color.rgb(42, 58, 48), Color.rgb(59, 48, 67),
+            Color.rgb(66, 53, 43), Color.rgb(45, 49, 56), Color.rgb(42, 62, 68)
+        )
+        val colorIndex = prefs.getInt(if (isUser) "style_user_bubble" else "style_vox_bubble", if (isUser) 0 else 4)
+            .coerceIn(0, colors.lastIndex)
+        val base = colors[colorIndex]
+        val alpha = (prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100) * 255 / 100)
+        val scale = prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140) / 100f
         return card().apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base)))
+                setStroke(dp(1), Color.argb(45, 230, 238, 242))
+            }
             addView(label(author, 9f, accent, true))
-            addView(label(message, 13f, white).apply { setPadding(0, dp(5), 0, dp(5)) })
+            addView(label(message, 13f * scale, white).apply { setPadding(0, dp(5), 0, dp(5)) })
             addView(label("Копировать", 10f, muted, true).apply {
                 gravity = Gravity.END
                 setPadding(dp(8), dp(5), dp(2), dp(2))
@@ -2114,12 +2131,150 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private fun showStyles() {
+        currentTab = "styles"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Меняй оформление, не затрагивая расположение кнопок и работу VOX.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+
+        body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(intent, 914)
+        }, fullLp(bottom = 7))
+        body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
+            prefs.edit().remove("style_wallpaper_uri").apply()
+            applyBackdrop()
+            showStyles()
+        }, fullLp(bottom = 5))
+        val dimLabel = label("", 12f, muted)
+        fun updateDim(v: Int) { dimLabel.text = "Затемнение обоев: $v%" }
+        updateDim(prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80))
+        body.addView(dimLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 80
+            progress = prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    updateDim(value)
+                    if (fromUser) { prefs.edit().putInt("style_wallpaper_dim", value).apply(); applyBackdrop() }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 10))
+
+        body.addView(dividerLine(), fullLp(top = 8, bottom = 8))
+        body.addView(label("ЦВЕТ АКЦЕНТА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val accentNames = listOf("Ледяной", "Мятный", "Лавандовый", "Тёплый", "Янтарный", "Белый")
+        val accentColors = intArrayOf(Color.rgb(170,207,207), Color.rgb(137,207,170), Color.rgb(190,170,235), Color.rgb(225,190,150), Color.rgb(220,165,90), Color.rgb(235,238,240))
+        val accentPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, accentNames)
+            setSelection(accentColors.indexOf(prefs.getInt("style_accent", accentColors[0])).coerceAtLeast(0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("style_accent", accentColors[0]) != accentColors[position]) {
+                        prefs.edit().putInt("style_accent", accentColors[position]).apply()
+                        showStyles()
+                    }
+                }
+            }
+        }
+        body.addView(accentPicker, fullLp(bottom = 10))
+
+        body.addView(label("ЦВЕТ СООБЩЕНИЙ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val bubbleNames = listOf("Графит", "Зелёный", "Фиолетовый", "Песочный", "Серый", "Морской")
+        fun bubblePicker(title: String, key: String, initial: Int) {
+            body.addView(label(title, 12f, muted).apply { setPadding(0, dp(5), 0, dp(4)) })
+            val picker = Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, bubbleNames)
+                setSelection(prefs.getInt(key, initial).coerceIn(0, bubbleNames.lastIndex))
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        if (prefs.getInt(key, initial) != position) prefs.edit().putInt(key, position).apply()
+                    }
+                }
+            }
+            body.addView(picker, fullLp(bottom = 6))
+        }
+        bubblePicker("Сообщения пользователя", "style_user_bubble", 0)
+        bubblePicker("Сообщения VOX", "style_vox_bubble", 4)
+
+        val alphaLabel = label("", 12f, muted)
+        fun updateAlpha(v: Int) { alphaLabel.text = "Прозрачность сообщений: $v%" }
+        updateAlpha(prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100))
+        body.addView(alphaLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 65
+            progress = prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100) - 35
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value + 35
+                    updateAlpha(v)
+                    if (fromUser) prefs.edit().putInt("style_bubble_alpha", v).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+
+        val textLabel = label("", 12f, muted)
+        fun updateText(v: Int) { textLabel.text = "Размер текста сообщений: $v%" }
+        updateText(prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140))
+        body.addView(textLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 60
+            progress = prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140) - 80
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value + 80
+                    updateText(v)
+                    if (fromUser) prefs.edit().putInt("style_chat_text_scale", v).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+
+        body.addView(actionChip("СБРОСИТЬ СТИЛИ") {
+            prefs.edit().remove("style_wallpaper_uri").remove("style_wallpaper_dim")
+                .remove("style_accent").remove("style_user_bubble").remove("style_vox_bubble")
+                .remove("style_bubble_alpha").remove("style_chat_text_scale").apply()
+            applyBackdrop()
+            showStyles()
+        }, fullLp(top = 12, bottom = 8))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 6))
+        animateScreen()
+    }
+
     private fun showSettings() {
         currentTab = "settings"
         updateSnowControls()
         body.removeAllViews()
         body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
+        body.addView(card().apply {
+            addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
+            addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Обои из галереи, цвета сообщений, акцент и прозрачность.", 12f, muted))
+            setOnClickListener { showStyles() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
         body.addView(card().apply {
             addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
             addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
@@ -2388,6 +2543,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun selectedBackdrop(): android.graphics.drawable.Drawable {
+        val uriText = prefs.getString("style_wallpaper_uri", null)
+        if (!uriText.isNullOrBlank()) {
+            try {
+                val uri = Uri.parse(uriText)
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 3 }
+                val bitmap = contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                }
+                if (bitmap != null) {
+                    val photo = android.graphics.drawable.BitmapDrawable(resources, bitmap).apply {
+                        gravity = Gravity.FILL
+                    }
+                    val dim = prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80)
+                    return android.graphics.drawable.LayerDrawable(arrayOf(
+                        photo,
+                        android.graphics.drawable.ColorDrawable(Color.argb(dim * 255 / 100, 0, 0, 0))
+                    ))
+                }
+            } catch (_: Exception) {}
+        }
         val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
         val palette = giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
         return GiftBackdropDrawable(palette)
@@ -3252,6 +3427,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 914 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    prefs.edit().putString("style_wallpaper_uri", uri.toString()).apply()
+                    applyBackdrop()
+                    if (currentTab == "styles") showStyles()
+                    setStatus("Обои обновлены")
+                } catch (_: Exception) {
+                    setStatus("Не удалось сохранить доступ к изображению")
+                }
+            }
+            return
+        }
         if (requestCode == 911 && resultCode == RESULT_OK) {
             data?.data?.let { installLocalUpdate(it) }
             return
