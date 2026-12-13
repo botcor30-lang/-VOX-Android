@@ -1711,24 +1711,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val messages = currentChat().optJSONArray("messages") ?: JSONArray()
         val lastUserIndex = (messages.length() - 1 downTo 0).firstOrNull { index ->
             messages.optJSONObject(index)?.optString("role") == "user"
-        } ?: return "Пользователь начал новый разговор."
+        } ?: return "Начни новый разговор и кратко поприветствуй пользователя."
         val latest = messages.optJSONObject(lastUserIndex)?.optString("text", "")?.trim().orEmpty()
         val previous = buildList {
-            for (i in (lastUserIndex - 1 downTo 0).take(6).reversed()) {
+            for (i in (lastUserIndex - 1 downTo 0).take(4).reversed()) {
                 val item = messages.optJSONObject(i) ?: continue
-                val role = if (item.optString("role") == "user") "Пользователь" else "VOX"
-                val text = item.optString("text", "").trim()
-                if (text.isNotBlank()) add("$role: ${text.take(420)}")
+                val role = if (item.optString("role") == "user") "Пользователь" else "Ассистент"
+                val value = item.optString("text", "").trim()
+                if (value.isNotBlank()) add("$role: " + value.take(240))
             }
         }
         return buildString {
-            if (previous.isNotEmpty()) {
-                append("КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА (это уже сказано, не повторяй):\n")
-                previous.forEach { append(it).append("\n") }
-            }
-            append("\nНОВОЕ СООБЩЕНИЕ ПОЛЬЗОВАТЕЛЯ:\n")
+            append("Краткий контекст беседы (используй только если относится к вопросу):\n")
+            if (previous.isEmpty()) append("Это начало диалога.\n")
+            else previous.forEach { append(it).append("\n") }
+            append("\nПоследнее сообщение пользователя:\n")
             append(latest)
-            append("\n\nОТВЕТ VOX:")
+            append("\n\nОтветь естественно и по существу. Не повторяй сообщение пользователя.")
         }
     }
 
