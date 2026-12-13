@@ -26,32 +26,35 @@ object VoxLocalAi {
     private var loadedPath: String? = null
 
     private val models = listOf(
-        VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
-            "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · облегчённый контекст 1K · начни с неё",
-            "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
-            "https://huggingface.co/Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
+        VoxModelInfo("chat05", "Qwen · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
+            "Универсальная разговорная модель для коротких диалогов, команд и простых вопросов.", "Для обычных Android-смартфонов · контекст 1K",
+            "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
             450_000_000L, 1024, 2),
-        VoxModelInfo("coder15", "Qwen Coder · Plus", "1.5B параметров", "≈ 986 МБ", "◈", 0xFF426AA8.toInt(),
-            "Основной баланс для создания одностраничных сайтов, адаптивных интерфейсов, скриптов и отладки.", "Для устройств с запасом памяти · облегчённый контекст 1K",
-            "Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-            900_000_000L, 1024, 2),
-        VoxModelInfo("coder3", "Qwen Coder · Max", "3B параметров", "≈ 1.93 ГБ", "⬡", 0xFF7557B7.toInt(),
-            "Самая сильная из мобильной линейки: более сложная вёрстка, логика JavaScript и длинные фрагменты кода.", "Только для устройств с большим запасом памяти · облегчённый контекст 1K",
-            "Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-            1_800_000_000L, 1024, 2)
+        VoxModelInfo("chat15", "Qwen · Plus", "1.5B параметров", "≈ 1.1 ГБ", "◈", 0xFF426AA8.toInt(),
+            "Более связные ответы, лучшее понимание контекста и повседневных запросов.", "Нужен запас оперативной памяти · контекст 1.5K",
+            "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            950_000_000L, 1536, 2),
+        VoxModelInfo("chat3", "Qwen · Max", "3B параметров", "≈ 2.0 ГБ", "⬡", 0xFF7557B7.toInt(),
+            "Самая сильная мобильная модель в линейке: лучше держит длинный диалог и сложные вопросы.", "Для телефонов с большим запасом RAM · контекст 2K",
+            "qwen2.5-3b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+            1_800_000_000L, 2048, 2)
     )
 
     fun catalog(): List<VoxModelInfo> = models
     fun selectedModelId(context: Context): String {
         val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
-        val stored = prefs.getString(PREF_MODEL, "coder05") ?: "coder05"
-        if (stored == "qwen05" || stored == "qwen15" || stored == "qwen3" || stored == "qwen7") {
-            prefs.edit().putString(PREF_MODEL, "coder05").apply()
-            return "coder05"
+        val stored = prefs.getString(PREF_MODEL, "chat05") ?: "chat05"
+        val migrated = when (stored) {
+            "coder05", "qwen05", "qwen15", "qwen3", "qwen7" -> "chat05"
+            "coder15" -> "chat15"
+            "coder3" -> "chat3"
+            else -> stored
         }
-        return if (models.any { it.id == stored }) stored else "coder05"
+        if (migrated != stored) prefs.edit().putString(PREF_MODEL, migrated).apply()
+        return if (models.any { it.id == migrated }) migrated else "chat05"
     }
 
     fun selectModel(context: Context, id: String) {
@@ -93,18 +96,18 @@ object VoxLocalAi {
         if (loadedModel?.isLoaded != true || loadedPath != modelFile.absolutePath) {
             onStatus("Загружаю " + model.name + " в память телефона…")
             loadedModel = Llama.loadModel(modelFile.absolutePath,
-                LlamaConfig(contextSize = model.contextSize, threads = model.threads, temperature = 0.82f, topP = 0.92f, topK = 50))
+                LlamaConfig(contextSize = model.contextSize, threads = model.threads, temperature = 0.68f, topP = 0.88f, topK = 40))
             loadedPath = modelFile.absolutePath
         }
         onStatus("VOX думает локально · " + model.name + "…")
         // Keep native inference within a realistic mobile memory budget.
         // Long chat histories and multi-thousand-token generations can terminate
         // the process inside the native runtime on phones with limited RAM.
-        val safePrompt = prompt.takeLast(5000)
+        val safePrompt = prompt.trim().takeLast(2600)
         val safeMaxTokens = when (model.id) {
-            "coder05" -> 512
-            "coder15" -> 512
-            else -> 512
+            "chat05" -> 384
+            "chat15" -> 512
+            else -> 640
         }
         val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
         val mode = prefs.getString("ai_mode", "chat") ?: "chat"
@@ -135,11 +138,42 @@ object VoxLocalAi {
         else
             "РЕЖИМ ОБЩЕНИЯ: в первую очередь веди нормальный диалог на любые повседневные темы. Не превращай простой разговор в инструкцию или презентацию. " +
                 "Если пользователь попросит написать код, сделать сайт, решить задачу или выполнить действие, помоги с этим напрямую, не отказывайся из-за режима общения."
-        val systemInstruction = basePrompt + " " + modePrompt + " Ты работаешь локально на телефоне."
+        val systemInstruction = basePrompt + " " + modePrompt +
+            " Ты работаешь локально на телефоне. " +
+            "ФОРМАТ ОТВЕТА: выдай только готовый ответ пользователю. " +
+            "Запрещено выводить историю диалога, слова «Пользователь:» или «VOX:», " +
+            "служебные токены, теги think, im_start, im_end, analysis, комментарии о генерации. " +
+            "Не продолжай входной текст как стенограмму. Не повторяй запрос. " +
+            "Если вопрос простой, ответь прямо и кратко."
         val result = Llama.complete(loadedModel!!, prompt = safePrompt,
             systemPrompt = systemInstruction,
             maxTokens = safeMaxTokens)
-        result.text.trim().ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
+        sanitizeModelAnswer(result.text).ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
+    }
+
+    private fun sanitizeModelAnswer(raw: String): String {
+        var text = raw
+            .replace(Regex("(?is)<think>.*?</think>"), " ")
+            .replace(Regex("(?is)<\\|(?:im_start|im_end|im_sep|fim_prefix|fim_middle|fim_suffix|endoftext)\\|>"), " ")
+            .replace(Regex("(?is)<\\|[^>]{1,40}\\|>"), " ")
+        text = text.lineSequence()
+            .filterNot { line ->
+                val value = line.trim()
+                value.startsWith("Пользователь:", true) ||
+                    value.startsWith("VOX:", true) ||
+                    value.startsWith("assistant:", true) ||
+                    value.startsWith("user:", true) ||
+                    value == "<think>" || value == "</think>"
+            }
+            .joinToString("\n")
+            .replace(Regex("[ \\t]{2,}"), " ")
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+        listOf("\nПользователь:", "\nVOX:", "\nuser:", "\nassistant:").forEach { marker ->
+            val index = text.indexOf(marker, ignoreCase = true)
+            if (index >= 0) text = text.substring(0, index).trim()
+        }
+        return text
     }
 
     private suspend fun downloadModel(model: VoxModelInfo, target: File, onStatus: (String, Int) -> Unit) =
