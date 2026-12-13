@@ -1148,9 +1148,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun defaultControlSpec(id: String): FloatArray {
         return when (id) {
             "input" -> floatArrayOf(0.02f, 0.055f, 0.62f, 0.25f)
-            "model" -> floatArrayOf(0.65f, 0.075f, 0.09f, 0.23f)
-            "mic" -> floatArrayOf(0.76f, 0.015f, 0.13f, 0.36f)
-            "send" -> floatArrayOf(0.91f, 0.075f, 0.07f, 0.23f)
+            "model" -> floatArrayOf(0.65f, 0.075f, 0.09f, 0.18f)
+            "mic" -> floatArrayOf(0.76f, 0.055f, 0.13f, 0.22f)
+            "send" -> floatArrayOf(0.91f, 0.075f, 0.07f, 0.18f)
             else -> {
                 val nav = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
                 val index = nav.indexOf(id).coerceAtLeast(0)
