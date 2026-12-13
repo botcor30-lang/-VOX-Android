@@ -625,7 +625,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(17), dp(15), dp(17), dp(17))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(tuneColor(chainPalette().center), tuneColor(chainPalette().edge))).apply {
+                intArrayOf(tuneChainColor(chainPalette().center), tuneChainColor(chainPalette().edge))).apply {
                 cornerRadius = dp(prefs.getInt("chain_window_radius", 24).coerceIn(0, 42)).toFloat()
                 setStroke(dp(1), chainAccent())
             }
@@ -703,8 +703,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     private fun chainPalette(): GiftPalette {
-        val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        val name = prefs.getString("chain_window_palette", "Onyx Black") ?: "Onyx Black"
         return giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
+    }
+
+    private fun tuneChainColor(color: Int): Int {
+        val brightness = prefs.getInt("chain_window_brightness", 0).coerceIn(-70, 70)
+        val r = (Color.red(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val g = (Color.green(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val b = (Color.blue(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val saturation = prefs.getInt("chain_window_saturation", 100).coerceIn(0,180) / 100f
+        val gray = r * .299f + g * .587f + b * .114f
+        return Color.rgb((gray+(r-gray)*saturation).toInt().coerceIn(0,255), (gray+(g-gray)*saturation).toInt().coerceIn(0,255), (gray+(b-gray)*saturation).toInt().coerceIn(0,255))
     }
 
     private fun chainAccent(): Int = tuneColor(chainPalette().symbol)
@@ -712,7 +722,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): GradientDrawable {
         val p = chainPalette()
         return GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(tuneColor(p.center), tuneColor(p.edge))).apply {
+            intArrayOf(tuneChainColor(p.center), tuneChainColor(p.edge))).apply {
             cornerRadius = dp(radius.coerceIn(0, 42)).toFloat()
             setStroke(dp(1), Color.argb(105, Color.red(chainAccent()), Color.green(chainAccent()), Color.blue(chainAccent())))
         }
@@ -801,7 +811,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         body.addView(label("ЦВЕТОВЫЕ ТЕМЫ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         giftPalettes().forEach { palette ->
-            val selected = palette.name == (prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black")
+            val selected = palette.name == (prefs.getString("chain_window_palette", "Onyx Black") ?: "Onyx Black")
             body.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -810,8 +820,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(label(palette.name, 13f, palette.text, true), LinearLayout.LayoutParams(0, -2, 1f))
                 if (selected) addView(label("✓", 17f, palette.text, true))
                 setOnClickListener {
-                    prefs.edit().putString("interface_backdrop", palette.name).apply()
-                    applyBackdrop()
+                    prefs.edit().putString("chain_window_palette", palette.name).apply()
                     showChainWindowCustomization()
                 }
             }, fullLp(bottom = 6))
@@ -841,20 +850,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 })
             }, fullLp(bottom = 4))
         }
-        tuning("Яркость", "backdrop_brightness", -70, 70, 0)
-        tuning("Насыщенность", "backdrop_saturation", 0, 180, 100)
-        tuning("Сила свечения", "backdrop_glow", 0, 100, 45)
-        tuning("Прозрачность узора", "backdrop_pattern_opacity", 0, 100, 24)
+        tuning("Яркость", "chain_window_brightness", -70, 70, 0)
+        tuning("Насыщенность", "chain_window_saturation", 0, 180, 100)
+        tuning("Сила свечения", "chain_window_glow", 0, 100, 45)
+        tuning("Прозрачность узора", "chain_window_pattern_opacity", 0, 100, 24)
 
         body.addView(label("ТИП УЗОРА", 10f, accent, true).apply { setPadding(0, dp(10), 0, dp(5)) })
         val patterns = listOf("Круги", "Диагонали", "Сетка", "Звёзды", "Точки")
         body.addView(Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, patterns)
-            setSelection(prefs.getInt("backdrop_pattern", 0).coerceIn(0, patterns.lastIndex))
+            setSelection(prefs.getInt("chain_window_pattern", 0).coerceIn(0, patterns.lastIndex))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (prefs.getInt("backdrop_pattern", 0) != position) prefs.edit().putInt("backdrop_pattern", position).apply()
+                    if (prefs.getInt("backdrop_pattern", 0) != position) prefs.edit().putInt("chain_window_pattern", position).apply()
                 }
             }
         }, fullLp(bottom = 8))
@@ -862,11 +871,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val gradients = listOf("Сверху вниз", "Слева направо", "Диагональ ↘", "Диагональ ↗")
         body.addView(Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, gradients)
-            setSelection(prefs.getInt("backdrop_gradient", 0).coerceIn(0, 3))
+            setSelection(prefs.getInt("chain_window_gradient", 0).coerceIn(0, 3))
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (prefs.getInt("backdrop_gradient", 0) != position) prefs.edit().putInt("backdrop_gradient", position).apply()
+                    if (prefs.getInt("backdrop_gradient", 0) != position) prefs.edit().putInt("chain_window_gradient", position).apply()
                 }
             }
         }, fullLp(bottom = 10))
@@ -911,10 +920,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, fullLp(bottom = 7))
         body.addView(actionChip("СБРОСИТЬ СТИЛЬ ОКОН") {
             prefs.edit().putInt("chain_window_radius", 24).putInt("chain_window_dim", 78)
-                .putString("interface_backdrop", "Onyx Black")
-                .remove("backdrop_brightness").remove("backdrop_saturation").remove("backdrop_glow")
-                .remove("backdrop_pattern_opacity").remove("backdrop_pattern").remove("backdrop_gradient").apply()
-            applyBackdrop()
+                .putString("chain_window_palette", "Onyx Black")
+                .remove("chain_window_brightness").remove("chain_window_saturation").remove("chain_window_glow")
+                .remove("chain_window_pattern_opacity").remove("chain_window_pattern").remove("chain_window_gradient").apply()
             showChainWindowCustomization()
         }, fullLp(bottom = 7))
         body.addView(actionChip("НАЗАД К ЦЕПЯМ") { showActionChains() }, fullLp(bottom = 7))
