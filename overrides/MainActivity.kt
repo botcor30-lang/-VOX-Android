@@ -54,6 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
+    private val navItems = mutableListOf<LinearLayout>()
     private var chainWorkspaceTab = "workflows"
     private var pendingUpdateUri: Uri? = null
     private var statusText = "Готов к работе"
@@ -253,10 +254,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "create" to { createCommandDialog() },
             "settings" to { showSettings() }
         )
+        navItems.clear()
         buttonOrder().forEach { id ->
             if (buttonVisible(id)) {
                 val item = navButtonInfo(id)
-                if (item != null) dock.addView(navItem(item.first, item.second) { navActions[id]?.invoke() }, weightLp())
+                if (item != null) dock.addView(navItem(id, item.first, item.second) { navActions[id]?.invoke() }, weightLp())
             }
         }
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
@@ -264,6 +266,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.isFocusableInTouchMode = true
         root.requestFocus()
         showConversation()
+        updateNavSelection(false)
     }
 
     private fun promptOptions(): List<String> = listOf(
@@ -1346,18 +1349,77 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
-    private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
+    private fun navItem(id: String, icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
         val scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = selectableGlass()
         elevation = 0f
-        setPadding(dp((2 * scale).toInt()), dp((5 * scale).toInt()), dp((2 * scale).toInt()), dp((5 * scale).toInt()))
-        addView(label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER })
-        addView(label(title, 10f * scale, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp((4 * scale).toInt()), 0, 0) })
-        setOnClickListener { action() }
+        setPadding(dp((3 * scale).toInt()), dp((4 * scale).toInt()), dp((3 * scale).toInt()), dp((4 * scale).toInt()))
+        val iconView = label(icon, 23f * scale, white, true).apply {
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        val titleView = label(title, 10f * scale, muted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp((3 * scale).toInt()), 0, 0)
+        }
+        addView(iconView)
+        addView(titleView)
+        tag = id
+        navItems.add(this)
+        applyNavItemState(this, id == currentTab, false)
+        setOnClickListener {
+            action()
+            updateNavSelection(true)
+        }
+    }
+
+    private fun updateNavSelection(animate: Boolean) {
+        navItems.forEach { item ->
+            val id = item.tag as? String ?: return@forEach
+            applyNavItemState(item, id == currentTab, animate)
+        }
+    }
+
+    private fun applyNavItemState(item: LinearLayout, selected: Boolean, animate: Boolean) {
+        val scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
+        val iconView = item.getChildAt(0) as? TextView ?: return
+        val titleView = item.getChildAt(1) as? TextView ?: return
+        val tint = if (selected) accent else muted
+        iconView.setTextColor(if (selected) white else muted)
+        titleView.setTextColor(tint)
+        iconView.background = if (selected) GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.argb(82, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                Color.argb(34, 255, 255, 255),
+                Color.argb(16, Color.red(accent), Color.green(accent), Color.blue(accent))
+            )
+        ).apply {
+            shape = GradientDrawable.OVAL
+            setStroke(dp(1), Color.argb(150, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        } else android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        item.background = if (selected) GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.argb(48, 255, 255, 255), Color.argb(24, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        ).apply {
+            cornerRadius = dp(18).toFloat()
+            setStroke(dp(1), Color.argb(82, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        } else selectableGlass()
+        item.elevation = if (selected) dp(3).toFloat() else 0f
+        val target = if (selected) 1.035f else 1f
+        if (animate) {
+            item.animate().scaleX(target).scaleY(target).alpha(if (selected) 1f else 0.82f)
+                .setDuration(if (selected) 260L else 180L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(0.8f)).start()
+        } else {
+            item.scaleX = target
+            item.scaleY = target
+            item.alpha = if (selected) 1f else 0.82f
+        }
     }
 
     private fun quickCard(title: String, desc: String, action: () -> Unit) = LinearLayout(this).apply {
