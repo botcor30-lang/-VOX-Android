@@ -2172,6 +2172,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
         }, fullLp(bottom = 10))
 
+        val blurLabel = label("", 12f, muted)
+        fun updateBlur(v: Int) { blurLabel.text = "Размытие обоев: $v" }
+        updateBlur(prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20))
+        body.addView(blurLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 20
+            progress = prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    updateBlur(value)
+                    if (fromUser) { prefs.edit().putInt("style_wallpaper_blur", value).apply(); applyBackdrop() }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 10))
+
         body.addView(dividerLine(), fullLp(top = 8, bottom = 8))
         body.addView(label("ЦВЕТ АКЦЕНТА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         val accentNames = listOf("Ледяной", "Мятный", "Лавандовый", "Тёплый", "Янтарный", "Белый")
@@ -2251,7 +2270,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, fullLp(bottom = 8))
 
         body.addView(actionChip("СБРОСИТЬ СТИЛИ") {
-            prefs.edit().remove("style_wallpaper_uri").remove("style_wallpaper_dim")
+            prefs.edit().remove("style_wallpaper_uri").remove("style_wallpaper_dim").remove("style_wallpaper_blur")
                 .remove("style_accent").remove("style_user_bubble").remove("style_vox_bubble")
                 .remove("style_bubble_alpha").remove("style_chat_text_scale").apply()
             applyBackdrop()
@@ -2542,6 +2561,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
+    private class SoftBitmapDrawable(
+        private val bitmap: android.graphics.Bitmap,
+        private val blurRadius: Float
+    ) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        override fun draw(canvas: android.graphics.Canvas) {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                paint.setRenderEffect(
+                    if (blurRadius > 0f) android.graphics.RenderEffect.createBlurEffect(
+                        blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
+                    ) else null
+                )
+            }
+            canvas.drawBitmap(bitmap, null, bounds, paint)
+        }
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
+        @Suppress("DEPRECATION")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
     private fun selectedBackdrop(): android.graphics.drawable.Drawable {
         val uriText = prefs.getString("style_wallpaper_uri", null)
         if (!uriText.isNullOrBlank()) {
@@ -2552,9 +2592,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     android.graphics.BitmapFactory.decodeStream(it, null, options)
                 }
                 if (bitmap != null) {
-                    val photo = android.graphics.drawable.BitmapDrawable(resources, bitmap).apply {
-                        gravity = Gravity.FILL
-                    }
+                    val blur = prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20)
+                    val photo = SoftBitmapDrawable(bitmap, dp(blur).toFloat())
                     val dim = prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80)
                     return android.graphics.drawable.LayerDrawable(arrayOf(
                         photo,
