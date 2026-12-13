@@ -26,6 +26,16 @@ object VoxLocalAi {
     private var loadedPath: String? = null
 
     private val models = listOf(
+        VoxModelInfo("chat05", "Qwen Instruct · Mini", "0.5B параметров", "≈ 398 МБ", "◉", 0xFF62D995.toInt(),
+            "Разговорная модель для обычного общения, вопросов и коротких задач.", "Для Android с 3–4 ГБ RAM · контекст 2K",
+            "Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-0.5B-Instruct-Q4_K_M.gguf",
+            380_000_000L, 2048, 2),
+        VoxModelInfo("chat15", "Qwen Instruct · Plus", "1.5B параметров", "≈ 986 МБ", "◈", 0xFF62D995.toInt(),
+            "Более сильная модель для связного диалога, объяснений и контекста.", "Рекомендуется при 6 ГБ RAM и свободной памяти",
+            "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            900_000_000L, 2048, 3),
         VoxModelInfo("coder05", "Qwen Coder · Mini", "0.5B параметров", "≈ 491 МБ", "✦", 0xFF397D78.toInt(),
             "Самая лёгкая модель для короткого HTML, CSS, JavaScript и простых исправлений.", "Для телефонов с 4 ГБ RAM · облегчённый контекст 1K · начни с неё",
             "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf",
@@ -46,7 +56,7 @@ object VoxLocalAi {
     fun catalog(): List<VoxModelInfo> = models
     fun selectedModelId(context: Context): String {
         val prefs = context.getSharedPreferences("vox_local", Context.MODE_PRIVATE)
-        val stored = prefs.getString(PREF_MODEL, "coder05") ?: "coder05"
+        val stored = prefs.getString(PREF_MODEL, if (prefs.contains(PREF_MODEL)) "coder05" else "chat05") ?: "chat05"
         if (stored == "qwen05" || stored == "qwen15" || stored == "qwen3" || stored == "qwen7") {
             prefs.edit().putString(PREF_MODEL, "coder05").apply()
             return "coder05"
@@ -82,6 +92,25 @@ object VoxLocalAi {
         onStatus(model.name + " установлена и выбрана", 100)
     }
 
+    private fun cleanAssistantText(raw: String): String {
+        var text = raw
+            .replace(Regex("(?is)<think>.*?</think>"), " ")
+            .replace(Regex("(?is)<analysis>.*?</analysis>"), " ")
+            .replace(Regex("<\\|im_start\\|>\\s*(?:assistant|user|system)?"), " ")
+            .replace(Regex("<\\|im_end\\|>|<\\|endoftext\\|>|<\\|im_sep\\|>|<\\|fim_suffix\\|>"), " ")
+            .replace(Regex("(?i)^\\s*(?:ответ\\s*(?:vox)?|assistant|vox)\\s*:\\s*"), "")
+            .trim()
+        text = text.substringBefore(Regex("<\\|im_start\\|>|<\\|im_end\\|>"))
+        val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
+        val compact = mutableListOf<String>()
+        for (line in lines) {
+            if (compact.lastOrNull()?.equals(line, ignoreCase = true) != true) compact.add(line)
+        }
+        text = compact.joinToString("\n").trim()
+        if (text.length > 6500) text = text.take(6500).substringBeforeLast(' ')
+        return text
+    }
+
     suspend fun answer(context: Context, prompt: String, onStatus: (String) -> Unit = {}): String = lock.withLock {
         val model = models.firstOrNull { it.id == selectedModelId(context) } ?: models.first()
         val directory = File(context.filesDir, "vox_models").apply { mkdirs() }
@@ -93,15 +122,19 @@ object VoxLocalAi {
         if (loadedModel?.isLoaded != true || loadedPath != modelFile.absolutePath) {
             onStatus("Загружаю " + model.name + " в память телефона…")
             loadedModel = Llama.loadModel(modelFile.absolutePath,
-                LlamaConfig(contextSize = model.contextSize, threads = model.threads, temperature = 0.82f, topP = 0.92f, topK = 50))
+                LlamaConfig(contextSize = model.contextSize, threads = model.threads,
+                    temperature = if (model.id.startsWith("chat")) 0.62f else 0.72f,
+                    topP = if (model.id.startsWith("chat")) 0.86f else 0.90f, topK = 40))
             loadedPath = modelFile.absolutePath
         }
         onStatus("VOX думает локально · " + model.name + "…")
         // Keep native inference within a realistic mobile memory budget.
         // Long chat histories and multi-thousand-token generations can terminate
         // the process inside the native runtime on phones with limited RAM.
-        val safePrompt = prompt.takeLast(5000)
+        val safePrompt = prompt.takeLast(2600)
         val safeMaxTokens = when (model.id) {
+            "chat05" -> 256
+            "chat15" -> 384
             "coder05" -> 512
             "coder15" -> 512
             else -> 512
@@ -135,11 +168,15 @@ object VoxLocalAi {
         else
             "РЕЖИМ ОБЩЕНИЯ: в первую очередь веди нормальный диалог на любые повседневные темы. Не превращай простой разговор в инструкцию или презентацию. " +
                 "Если пользователь попросит написать код, сделать сайт, решить задачу или выполнить действие, помоги с этим напрямую, не отказывайся из-за режима общения."
-        val systemInstruction = basePrompt + " " + modePrompt + " Ты работаешь локально на телефоне."
+        val systemInstruction = basePrompt + " " + modePrompt +
+            " Ты работаешь локально на телефоне. Отвечай только на последнее сообщение. " +
+            "Не воспроизводи историю диалога, не пиши метки ролей и не выводи внутренние рассуждения. " +
+            "Не используй токены формата <|...|>, XML-разметку ролей или теги think. " +
+            "Если не знаешь ответ, честно скажи об этом. Не повторяй один и тот же текст несколько раз."
         val result = Llama.complete(loadedModel!!, prompt = safePrompt,
             systemPrompt = systemInstruction,
             maxTokens = safeMaxTokens)
-        result.text.trim().ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
+        cleanAssistantText(result.text).ifBlank { "Не получилось сформировать ответ. Попробуй переформулировать." }
     }
 
     private suspend fun downloadModel(model: VoxModelInfo, target: File, onStatus: (String, Int) -> Unit) =
