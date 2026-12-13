@@ -614,6 +614,73 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { chainWorkspaceTab = key; showActionChains() }
     }
 
+    private fun showChainWorkspacePopup() {
+        lateinit var popup: PopupWindow
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(17), dp(15), dp(17), dp(17))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(27, 33, 33), Color.rgb(13, 17, 18))).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.rgb(76, 101, 94))
+            }
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(label("VOX WORKSPACE", 10f, accent, true))
+                    addView(label("Быстрый доступ к цепям", 17f, white, true).apply { setPadding(0, dp(3), 0, 0) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label("×", 25f, muted, true).apply {
+                    setPadding(dp(10), dp(2), dp(4), dp(2))
+                    setOnClickListener { popup.dismiss() }
+                })
+            })
+            addView(View(this@MainActivity).apply { setBackgroundColor(Color.rgb(59, 77, 72)) },
+                LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(13); bottomMargin = dp(13) })
+            addView(label("РАЗДЕЛЫ", 9f, muted, true).apply { setPadding(0, 0, 0, dp(8)) })
+            listOf(Triple("Сценарии", "workflows", "Список цепочек и запуск автоматизаций"),
+                Triple("Интеграции", "integrations", "Приложения и системные действия"),
+                Triple("AI-центр", "assistant", "Локальный помощник и запросы")).forEach { item ->
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(14).toFloat()
+                        setColor(Color.rgb(31, 39, 38))
+                        setStroke(dp(1), Color.rgb(55, 72, 67))
+                    }
+                    addView(label(item.first, 13f, white, true))
+                    addView(label(item.third, 10f, muted).apply { setPadding(0, dp(3), 0, 0) })
+                    setOnClickListener {
+                        chainWorkspaceTab = item.second
+                        popup.dismiss()
+                        showActionChains()
+                    }
+                    isClickable = true
+                    isFocusable = true
+                }, fullLp(bottom = 7))
+            }
+            addView(actionChip("+ СОЗДАТЬ ЦЕПОЧКУ") {
+                popup.dismiss()
+                chainWorkspaceTab = "workflows"
+                showActionChains()
+                createActionChainDialog()
+            }, fullLp(top = 5))
+        }
+        popup = PopupWindow(panel, resources.displayMetrics.widthPixels - dp(28), -2, true).apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            isOutsideTouchable = true
+            elevation = dp(18).toFloat()
+        }
+        popup.showAtLocation(rootView, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, dp(105))
+        panel.alpha = 0f
+        panel.scaleX = 0.96f
+        panel.scaleY = 0.92f
+        panel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(230).start()
+    }
+
     private fun chainIntegrationCard(icon: String, title: String, detail: String, action: (() -> Unit)): LinearLayout =
         card().apply {
             orientation = LinearLayout.VERTICAL
@@ -648,7 +715,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("● LOCAL", 9f, green, true))
         }, fullLp(top = 8, bottom = 12))
         body.addView(label("Автоматизация", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
-        body.addView(label("Связывай приложения, команды и задачи в единые рабочие процессы.", 11f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(label("Связывай приложения, команды и задачи в единые рабочие процессы.", 11f, muted).apply { setPadding(0, 0, 0, dp(9)) })
+        body.addView(label("⌄  ОТКРЫТЬ WORKSPACE", 9f, accent, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(15), dp(8), dp(15), dp(8))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.rgb(20, 25, 25))
+                setStroke(dp(1), Color.rgb(66, 91, 86))
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { showChainWorkspacePopup() }
+        }, fullLp(bottom = 13))
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -821,7 +900,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 addView(label(if (failed) progress.optString("error", "Ошибка") else if (done) "Выполнено" else if (active) progress.optString("activity", "Выполняется") else "Ожидает", 8f, tint))
                             }
                             flow.addView(node, LinearLayout.LayoutParams(dp(142), dp(104)))
-                            if (j < steps.length() - 1) flow.addView(label("⟶", 19f, green, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(28), dp(30)))
+                            if (j < steps.length() - 1) {
+                                val connector = LinearLayout(this@MainActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    addView(View(this@MainActivity).apply {
+                                        setBackgroundColor(Color.rgb(91, 119, 108))
+                                    }, LinearLayout.LayoutParams(dp(19), dp(1)))
+                                    addView(View(this@MainActivity).apply {
+                                        background = GradientDrawable().apply {
+                                            shape = GradientDrawable.OVAL
+                                            setColor(if (done || active) green else Color.rgb(126, 157, 145))
+                                        }
+                                    }, LinearLayout.LayoutParams(dp(5), dp(5)))
+                                }
+                                flow.addView(connector, LinearLayout.LayoutParams(dp(27), dp(30)))
+                            }
                         }
                         flowScroll.addView(flow)
                         addView(flowScroll, fullLp())
@@ -873,8 +967,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(helper, fullLp())
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "Новая цепочка" else "Изменить цепочку")
-            .setView(box).setNegativeButton("Отмена", null)
+            .setCustomTitle(label(if (existing == null) "Новая цепочка" else "Изменить цепочку", 21f, white, true).apply {
+                setPadding(dp(20), dp(17), dp(20), dp(8))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(20).toFloat()
+                    setColor(Color.rgb(25, 28, 29))
+                }
+            })
+            .setView(box).setNegativeButton("ОТМЕНА", null)
             .setPositiveButton(if (existing == null) "СОХРАНИТЬ" else "СОХРАНИТЬ ИЗМЕНЕНИЯ", null)
             .create()
         dialog.setOnShowListener {
@@ -912,6 +1012,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         dialog.show()
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(Color.rgb(25, 28, 29))
+                setStroke(dp(1), Color.rgb(67, 83, 80))
+            })
+            window.setDimAmount(0.72f)
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(muted)
     }
 
     private fun createActionChainDialog() = buildChainEditor(null)
@@ -2311,7 +2421,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     override fun onStopTrackingTouch(bar: SeekBar?) {}
                 })
             }, fullLp(bottom = 12))
-            body.addView(actionChip("ПОДТВЕРДИТЬ") {
+            body.addView(actionChip("СОХРАНИТЬ ИЗМЕНЕНИЯ") {
                 val edit = prefs.edit().putString("style_button_order", JSONArray(order).toString())
                     .putInt("style_button_scale", scale)
                 visibility.forEach { (id, shown) -> edit.putBoolean("style_button_visible_$id", if (id == "settings") true else shown) }
