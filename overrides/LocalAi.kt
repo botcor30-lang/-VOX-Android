@@ -96,11 +96,11 @@ object VoxLocalAi {
         var text = raw
             .replace(Regex("(?is)<think>.*?</think>"), " ")
             .replace(Regex("(?is)<analysis>.*?</analysis>"), " ")
+            .replace(Regex("(?is)<think>.*$"), " ")
             .replace(Regex("<\\|im_start\\|>\\s*(?:assistant|user|system)?"), " ")
             .replace(Regex("<\\|im_end\\|>|<\\|endoftext\\|>|<\\|im_sep\\|>|<\\|fim_suffix\\|>"), " ")
             .replace(Regex("(?i)^\\s*(?:ответ\\s*(?:vox)?|assistant|vox)\\s*:\\s*"), "")
             .trim()
-        text = text.substringBefore(Regex("<\\|im_start\\|>|<\\|im_end\\|>"))
         val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
         val compact = mutableListOf<String>()
         for (line in lines) {
