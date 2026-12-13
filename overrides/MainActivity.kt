@@ -1767,6 +1767,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
+                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
                     continueChainAfterAi()
                     promptHandler.postDelayed({
@@ -1790,6 +1791,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, message)
                     appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
+                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     continueChainAfterAi()
                 }
             }
