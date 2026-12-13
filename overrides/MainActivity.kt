@@ -625,9 +625,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(17), dp(15), dp(17), dp(17))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(27, 33, 33), Color.rgb(13, 17, 18))).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.rgb(76, 101, 94))
+                intArrayOf(tuneColor(chainPalette().center), tuneColor(chainPalette().edge))).apply {
+                cornerRadius = dp(prefs.getInt("chain_window_radius", 24).coerceIn(0, 42)).toFloat()
+                setStroke(dp(1), chainAccent())
             }
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -674,6 +674,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isOutsideTouchable = true
             elevation = dp(18).toFloat()
         }
+        popup.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         popup.showAtLocation(rootView, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, dp(105))
         panel.alpha = 0f
         panel.scaleX = 0.96f
@@ -701,13 +702,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
 
+    private fun chainPalette(): GiftPalette {
+        val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        return giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
+    }
+
+    private fun chainAccent(): Int = tuneColor(chainPalette().symbol)
+
+    private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): GradientDrawable {
+        val p = chainPalette()
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(tuneColor(p.center), tuneColor(p.edge))).apply {
+            cornerRadius = dp(radius.coerceIn(0, 42)).toFloat()
+            setStroke(dp(1), Color.argb(105, Color.red(chainAccent()), Color.green(chainAccent()), Color.blue(chainAccent())))
+        }
+    }
+
     private inner class ChainDropConnector(
         context: Context,
         private val running: Boolean,
         private val tint: Int
     ) : View(context) {
+        private val palette = chainPalette()
         private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(76, 103, 94)
+            color = Color.argb(185, Color.red(tint), Color.green(tint), Color.blue(tint))
             strokeWidth = dp(1).toFloat()
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
@@ -718,20 +736,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), tint)
         }
         private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(170, 235, 255, 244)
+            color = Color.argb(185, Color.red(palette.symbol), Color.green(palette.symbol), Color.blue(palette.symbol))
             style = Paint.Style.STROKE
             strokeWidth = dp(1).toFloat()
             strokeCap = Paint.Cap.ROUND
         }
         private var phase = 0.78f
-        private val motion = ValueAnimator.ofFloat(0.12f, 0.88f).apply {
-            duration = 900L
+        private val motion = ValueAnimator.ofFloat(0.08f, 0.92f).apply {
+            duration = 1050L
             repeatCount = ValueAnimator.INFINITE
             interpolator = LinearInterpolator()
-            addUpdateListener {
-                phase = it.animatedValue as Float
-                invalidate()
-            }
+            addUpdateListener { phase = it.animatedValue as Float; invalidate() }
         }
         init {
             setLayerType(LAYER_TYPE_SOFTWARE, null)
@@ -744,17 +759,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val right = width - dp(3).toFloat()
             canvas.drawLine(left, cy, right, cy, linePaint)
             val x = left + (right - left) * phase
-            val w = dp(5).toFloat()
-            val h = dp(8).toFloat()
+            val w = dp(6).toFloat()
+            val h = dp(5).toFloat()
+            // Sideways droplet: pointed nose faces left, rounded bulb faces right.
             val path = Path().apply {
-                moveTo(x, cy - h * 0.48f)
-                cubicTo(x - w * 0.12f, cy - h * 0.05f, x - w, cy + h * 0.12f, x - w, cy + h * 0.38f)
-                cubicTo(x - w, cy + h * 1.02f, x + w, cy + h * 1.02f, x + w, cy + h * 0.38f)
-                cubicTo(x + w, cy + h * 0.12f, x + w * 0.12f, cy - h * 0.05f, x, cy - h * 0.48f)
+                moveTo(x - w, cy)
+                cubicTo(x - w * 0.48f, cy - h * 0.82f, x + w * 0.15f, cy - h, x + w * 0.58f, cy - h * 0.66f)
+                cubicTo(x + w * 1.34f, cy - h * 0.08f, x + w * 1.34f, cy + h * 0.08f, x + w * 0.58f, cy + h * 0.66f)
+                cubicTo(x + w * 0.15f, cy + h, x - w * 0.48f, cy + h * 0.82f, x - w, cy)
                 close()
             }
             canvas.drawPath(path, dropPaint)
-            canvas.drawLine(x - w * 0.35f, cy + h * 0.35f, x - w * 0.12f, cy + h * 0.65f, shinePaint)
+            canvas.drawLine(x + w * 0.38f, cy - h * 0.38f, x + w * 0.72f, cy - h * 0.13f, shinePaint)
         }
         override fun onDetachedFromWindow() {
             motion.cancel()
@@ -766,64 +782,140 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         currentTab = "chain_window_styles"
         updateSnowControls()
         body.removeAllViews()
-        val radius = prefs.getInt("chain_window_radius", 24).coerceIn(16, 32)
-        var corner = radius
-        var dim = prefs.getInt("chain_window_dim", 78).coerceIn(55, 90)
-        body.addView(label("ПЕРСОНАЛИЗАЦИЯ ЦЕПЕЙ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
-        body.addView(label("Стиль окон", 26f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
-        body.addView(label("Настрой внешний вид редактора сценариев и всплывающих панелей.", 11f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        var corner = prefs.getInt("chain_window_radius", 24).coerceIn(0, 42)
+        var dim = prefs.getInt("chain_window_dim", 78).coerceIn(40, 95)
+        body.addView(label("КАСТОМИЗАЦИЯ ЦЕПЕЙ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Окна и соединения", 26f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Единые цвета, формы и эффекты для редактора, меню разделов, окон создания и карточек цепочек.", 11f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+
         val preview = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(15), dp(14), dp(15), dp(14))
-            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.rgb(31, 37, 38), Color.rgb(16, 20, 21))).apply {
-                cornerRadius = dp(corner).toFloat()
-                setStroke(dp(1), Color.rgb(75, 105, 94))
-            }
-            addView(label("ПРЕДПРОСМОТР ОКНА", 9f, accent, true))
+            background = chainSurfaceDrawable(corner)
+            addView(label("ПРЕДПРОСМОТР", 9f, chainAccent(), true))
             addView(label("Новый сценарий", 18f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
             addView(label("Название · шаги · сохранение", 10f, muted))
+            addView(ChainDropConnector(this@MainActivity, true, chainAccent()), LinearLayout.LayoutParams(dp(76), dp(24)).apply { topMargin = dp(12) })
         }
-        body.addView(preview, fullLp(bottom = 16))
-        val radiusLabel = label("Скругление углов: $corner", 12f, muted)
-        body.addView(radiusLabel, fullLp(bottom = 3))
+        body.addView(preview, fullLp(bottom = 14))
+
+        body.addView(label("ЦВЕТОВЫЕ ТЕМЫ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        giftPalettes().forEach { palette ->
+            val selected = palette.name == (prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black")
+            body.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GiftBackdropDrawable(palette, dp(14), if (selected) Color.WHITE else Color.argb(60,255,255,255), false, false)
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+                addView(label(palette.name, 13f, palette.text, true), LinearLayout.LayoutParams(0, -2, 1f))
+                if (selected) addView(label("✓", 17f, palette.text, true))
+                setOnClickListener {
+                    prefs.edit().putString("interface_backdrop", palette.name).apply()
+                    applyBackdrop()
+                    showChainWindowCustomization()
+                }
+            }, fullLp(bottom = 6))
+        }
+
+        body.addView(dividerLine(), fullLp(top = 12, bottom = 10))
+        body.addView(label("КОРРЕКЦИЯ ЦВЕТА И ФОНА", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(7)) })
+        fun tuning(title: String, key: String, min: Int, max: Int, initial: Int) {
+            val value = label("$title: ${prefs.getInt(key, initial)}", 12f, muted)
+            body.addView(value, fullLp(top = 6, bottom = 2))
+            body.addView(SeekBar(this).apply {
+                this.max = max - min
+                progress = (prefs.getInt(key, initial).coerceIn(min, max) - min)
+                progressTintList = android.content.res.ColorStateList.valueOf(chainAccent())
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, v: Int, fromUser: Boolean) {
+                        value.text = "$title: ${v + min}"
+                        if (fromUser) {
+                            prefs.edit().putInt(key, v + min).apply()
+                            preview.background = chainSurfaceDrawable(corner)
+                            preview.invalidate()
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }, fullLp(bottom = 4))
+        }
+        tuning("Яркость", "backdrop_brightness", -70, 70, 0)
+        tuning("Насыщенность", "backdrop_saturation", 0, 180, 100)
+        tuning("Сила свечения", "backdrop_glow", 0, 100, 45)
+        tuning("Прозрачность узора", "backdrop_pattern_opacity", 0, 100, 24)
+
+        body.addView(label("ТИП УЗОРА", 10f, accent, true).apply { setPadding(0, dp(10), 0, dp(5)) })
+        val patterns = listOf("Круги", "Диагонали", "Сетка", "Звёзды", "Точки")
+        body.addView(Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, patterns)
+            setSelection(prefs.getInt("backdrop_pattern", 0).coerceIn(0, patterns.lastIndex))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("backdrop_pattern", 0) != position) prefs.edit().putInt("backdrop_pattern", position).apply()
+                }
+            }
+        }, fullLp(bottom = 8))
+        body.addView(label("НАПРАВЛЕНИЕ ГРАДИЕНТА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(5)) })
+        val gradients = listOf("Сверху вниз", "Слева направо", "Диагональ ↘", "Диагональ ↗")
+        body.addView(Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, gradients)
+            setSelection(prefs.getInt("backdrop_gradient", 0).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("backdrop_gradient", 0) != position) prefs.edit().putInt("backdrop_gradient", position).apply()
+                }
+            }
+        }, fullLp(bottom = 10))
+
+        body.addView(dividerLine(), fullLp(top = 10, bottom = 10))
+        val radiusText = label("Скругление всех окон: $corner dp", 12f, muted)
+        body.addView(radiusText, fullLp(bottom = 3))
         body.addView(SeekBar(this).apply {
-            max = 16; progress = corner - 16
-            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            max = 42; progress = corner
+            progressTintList = android.content.res.ColorStateList.valueOf(chainAccent())
             thumbTintList = android.content.res.ColorStateList.valueOf(white)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    corner = value + 16
-                    radiusLabel.text = "Скругление углов: $corner"
-                    preview.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        intArrayOf(Color.rgb(31, 37, 38), Color.rgb(16, 20, 21))).apply {
-                        cornerRadius = dp(corner).toFloat()
-                        setStroke(dp(1), Color.rgb(75, 105, 94))
-                    }
+                override fun onProgressChanged(bar: SeekBar?, v: Int, fromUser: Boolean) {
+                    corner = v
+                    radiusText.text = "Скругление всех окон: $corner dp"
+                    preview.background = chainSurfaceDrawable(corner)
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
         }, fullLp(bottom = 12))
-        val dimLabel = label("Затемнение фона: $dim%", 12f, muted)
-        body.addView(dimLabel, fullLp(bottom = 3))
+        val dimText = label("Затемнение под окнами: $dim%", 12f, muted)
+        body.addView(dimText, fullLp(bottom = 3))
         body.addView(SeekBar(this).apply {
-            max = 35; progress = dim - 55
-            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            max = 55; progress = dim - 40
+            progressTintList = android.content.res.ColorStateList.valueOf(chainAccent())
             thumbTintList = android.content.res.ColorStateList.valueOf(white)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                    dim = value + 55
-                    dimLabel.text = "Затемнение фона: $dim%"
+                override fun onProgressChanged(bar: SeekBar?, v: Int, fromUser: Boolean) {
+                    dim = v + 40
+                    dimText.text = "Затемнение под окнами: $dim%"
                 }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
                 override fun onStopTrackingTouch(bar: SeekBar?) {}
             })
-        }, fullLp(bottom = 16))
-        body.addView(actionChip("СОХРАНИТЬ СТИЛЬ ОКОН") {
+        }, fullLp(bottom = 15))
+
+        body.addView(actionChip("СОХРАНИТЬ ВСЕ ИЗМЕНЕНИЯ") {
             prefs.edit().putInt("chain_window_radius", corner).putInt("chain_window_dim", dim).apply()
             showActionChains()
-            setStatus("Стиль окон цепей сохранён")
+            setStatus("Оформление окон и соединений сохранено")
+        }, fullLp(bottom = 7))
+        body.addView(actionChip("СБРОСИТЬ СТИЛЬ ОКОН") {
+            prefs.edit().putInt("chain_window_radius", 24).putInt("chain_window_dim", 78)
+                .putString("interface_backdrop", "Onyx Black")
+                .remove("backdrop_brightness").remove("backdrop_saturation").remove("backdrop_glow")
+                .remove("backdrop_pattern_opacity").remove("backdrop_pattern").remove("backdrop_gradient").apply()
+            applyBackdrop()
+            showChainWindowCustomization()
         }, fullLp(bottom = 7))
         body.addView(actionChip("НАЗАД К ЦЕПЯМ") { showActionChains() }, fullLp(bottom = 7))
         animateScreen()
@@ -1016,7 +1108,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             flow.addView(node, LinearLayout.LayoutParams(dp(142), dp(104)))
                             if (j < steps.length() - 1) {
                                 val running = sameRun && progress.optString("state") == "running"
-                                flow.addView(ChainDropConnector(this@MainActivity, running, if (done || active) green else Color.rgb(126, 157, 145)),
+                                flow.addView(ChainDropConnector(this@MainActivity, running, if (done || active) chainAccent() else tuneColor(chainPalette().symbol)),
                                     LinearLayout.LayoutParams(dp(34), dp(30)))
                             }
                         }
@@ -1039,7 +1131,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val titleField = EditText(this).apply {
             hint = "Например: Утренний запуск"
             setTextColor(white); setHintTextColor(muted); textSize = 14f
-            setSingleLine(true); background = glass(12)
+            setSingleLine(true); background = glass(prefs.getInt("chain_window_radius", 24).coerceIn(0, 42))
             setPadding(dp(13), dp(11), dp(13), dp(11))
             setText(existing?.optString("title", "") ?: "")
         }
@@ -1049,7 +1141,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             minLines = 5; maxLines = 9; gravity = Gravity.TOP
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = glass(12); setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = glass(prefs.getInt("chain_window_radius", 24).coerceIn(0, 42)); setPadding(dp(13), dp(12), dp(13), dp(12))
             val oldSteps = existing?.optJSONArray("steps")
             if (oldSteps != null) {
                 setText((0 until oldSteps.length()).joinToString("\n") { oldSteps.optString(it) })
@@ -1064,8 +1156,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.rgb(29, 34, 35), Color.rgb(16, 20, 21))).apply {
-                cornerRadius = dp(prefs.getInt("chain_window_radius", 24)).toFloat()
-                setStroke(dp(1), Color.rgb(68, 91, 84))
+                cornerRadius = dp(prefs.getInt("chain_window_radius", 24).coerceIn(0, 42)).toFloat()
+                colors = intArrayOf(tuneColor(chainPalette().center), tuneColor(chainPalette().edge))
+                orientation = GradientDrawable.Orientation.TL_BR
+                setStroke(dp(1), chainAccent())
             }
             elevation = dp(8).toFloat()
             setPadding(dp(18), dp(14), dp(18), dp(14))
@@ -1123,7 +1217,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dialog.show()
         dialog.window?.let { window ->
             window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            window.setDimAmount((prefs.getInt("chain_window_dim", 78).coerceIn(55, 90) / 100f))
+            window.setDimAmount((prefs.getInt("chain_window_dim", 78).coerceIn(40, 95) / 100f))
             window.setLayout((resources.displayMetrics.widthPixels - dp(34)).coerceAtLeast(dp(280)), -2)
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
