@@ -1332,10 +1332,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!editor) {
             ids.forEach { id ->
                 val view = views[id] ?: return@forEach
-                if (id == "model" && !buttonVisible("model")) return@forEach
-                if (id == "mic" && !buttonVisible("mic")) return@forEach
-                if (id == "send" && !buttonVisible("send")) return@forEach
-                if (id in listOf("conversation","commands","plans","smart","chains","open","create","settings") && !buttonVisible(id)) return@forEach
                 stage.addView(view, stageBounds(stage, id, specs))
             }
             stage.post {
@@ -2567,7 +2563,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .remove("style_button_visible_plans").remove("style_button_visible_smart")
                 .remove("style_button_visible_chains").remove("style_button_visible_open")
                 .remove("style_button_visible_create").remove("style_button_visible_model")
-                .remove("style_button_visible_mic").remove("style_button_visible_send").apply()
+                .remove("style_button_visible_mic").remove("style_button_visible_send")
+                .remove("style_free_layout").apply()
             applyBackdrop()
             showStyles()
         }, fullLp(top = 12, bottom = 8))
