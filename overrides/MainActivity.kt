@@ -816,9 +816,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 body.addView(card().apply {
                     background = GradientDrawable().apply {
                         cornerRadius = dp(20).toFloat()
-                        colors = intArrayOf(Color.rgb(18, 55, 35), Color.rgb(14, 30, 24))
+                        colors = intArrayOf(Color.rgb(30, 34, 35), Color.rgb(18, 22, 23))
                         orientation = GradientDrawable.Orientation.TL_BR
-                        setStroke(dp(1), Color.rgb(52, 111, 71))
+                        setStroke(dp(1), Color.rgb(58, 75, 73))
                     }
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(15), dp(15), dp(15), dp(15))
@@ -858,8 +858,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     body.addView(card().apply {
                         background = GradientDrawable().apply {
                             cornerRadius = dp(19).toFloat()
-                            setColor(Color.rgb(16, 25, 21))
-                            setStroke(dp(1), Color.rgb(42, 72, 54))
+                            setColor(Color.rgb(22, 27, 28))
+                            setStroke(dp(1), Color.rgb(58, 75, 73))
                         }
                         setPadding(dp(13), dp(13), dp(13), dp(13))
                         addView(LinearLayout(this@MainActivity).apply {
@@ -891,7 +891,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 orientation = LinearLayout.VERTICAL
                                 background = GradientDrawable().apply {
                                     cornerRadius = dp(14).toFloat()
-                                    setColor(if (done) Color.rgb(20, 63, 39) else if (active) Color.rgb(27, 69, 44) else Color.rgb(25, 36, 30))
+                                    setColor(if (done) Color.rgb(20, 63, 39) else if (active) Color.rgb(27, 69, 44) else Color.rgb(28, 33, 33))
                                     setStroke(dp(1), tint)
                                 }
                                 setPadding(dp(10), dp(10), dp(10), dp(10))
