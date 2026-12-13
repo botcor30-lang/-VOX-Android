@@ -54,6 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
+    private var chainWorkspaceTab = "workflows"
     private var pendingUpdateUri: Uri? = null
     private var statusText = "Готов к работе"
     private var isListening = false
@@ -600,6 +601,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun chainWorkspaceTabButton(title: String, key: String): TextView = label(
+        title, 11f, if (chainWorkspaceTab == key) Color.rgb(7, 18, 14) else muted, true
+    ).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(13), dp(10), dp(13), dp(10))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(if (chainWorkspaceTab == key) Color.rgb(112, 235, 157) else Color.rgb(25, 35, 31))
+            if (chainWorkspaceTab != key) setStroke(dp(1), Color.rgb(52, 78, 65))
+        }
+        setOnClickListener { chainWorkspaceTab = key; showActionChains() }
+    }
+
+    private fun chainIntegrationCard(icon: String, title: String, detail: String, action: (() -> Unit)): LinearLayout =
+        card().apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(17).toFloat()
+                setColor(Color.rgb(18, 29, 24))
+                setStroke(dp(1), Color.rgb(43, 74, 57))
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(label(icon, 23f, Color.rgb(112, 235, 157), true), LinearLayout.LayoutParams(dp(34), dp(34)))
+                addView(label(title, 14f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            addView(label(detail, 10f, muted).apply { setPadding(0, dp(8), 0, dp(10)) })
+            addView(actionChip("ОТКРЫТЬ") { action.invoke() }, fullLp())
+        }
+
     private fun showActionChains() {
         currentTab = "action_chains"
         chainActivityAnimator?.cancel()
@@ -607,166 +640,200 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chainActivityView = null
         updateSnowControls()
         body.removeAllViews()
-        body.addView(label("АВТОМАТИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
-        body.addView(label("Цепочки действий", 28f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
-        body.addView(label("Объедини команды в один сценарий. VOX выполнит каждый шаг по порядку.", 12f, muted).apply {
-            setPadding(0, 0, 0, dp(16))
-        })
-        val chains = loadActionChains()
-        val count = chains.length()
-        body.addView(card().apply {
+        val green = Color.rgb(112, 235, 157)
+        body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label(count.toString(), 25f, white, true))
-                addView(label(if (count == 1) "СОХРАНЁННЫЙ СЦЕНАРИЙ" else "СОХРАНЁННЫХ СЦЕНАРИЕВ", 9f, muted, true))
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(actionChip("+ СОЗДАТЬ") { createActionChainDialog() })
-        }, fullLp(bottom = 12))
+            addView(label("✳ VOX WORKSPACE", 12f, green, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("● LOCAL", 9f, green, true))
+        }, fullLp(top = 8, bottom = 12))
+        body.addView(label("Автоматизация", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Связывай приложения, команды и задачи в единые рабочие процессы.", 11f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(chainWorkspaceTabButton("Сценарии", "workflows"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+            addView(chainWorkspaceTabButton("Интеграции", "integrations"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+            addView(chainWorkspaceTabButton("AI-центр", "assistant"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+        }, fullLp(bottom = 15))
 
-        if (count == 0) {
-            body.addView(card().apply {
-                gravity = Gravity.CENTER
-                addView(label("Пока здесь пусто", 17f, white, true).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(0, dp(12), 0, dp(5))
-                })
-                addView(label("Создай первый сценарий: сохранить план → произнести фразу → открыть приложение.", 12f, muted).apply {
-                    gravity = Gravity.CENTER
-                    textAlignment = View.TEXT_ALIGNMENT_CENTER
-                    setPadding(dp(8), 0, dp(8), dp(12))
-                })
-                addView(actionChip("СОЗДАТЬ ПЕРВУЮ ЦЕПОЧКУ") { createActionChainDialog() })
-            }, fullLp(bottom = 10))
-        }
-
-        for (i in 0 until chains.length()) {
-            val chain = chains.optJSONObject(i) ?: continue
-            val id = chain.optString("id")
-            val steps = chain.optJSONArray("steps") ?: JSONArray()
-            body.addView(card().apply {
-                addView(LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(label(("0" + (i + 1)).takeLast(2), 12f, accent, true).apply {
-                        gravity = Gravity.CENTER
-                        background = GradientDrawable().apply {
-                            shape = GradientDrawable.OVAL
-                            setColor(Color.rgb(34, 48, 49))
-                            setStroke(dp(1), Color.argb(100, Color.red(accent), Color.green(accent), Color.blue(accent)))
+        when (chainWorkspaceTab) {
+            "integrations" -> {
+                body.addView(label("ВСТРОЕННЫЕ ИНСТРУМЕНТЫ", 9f, green, true).apply { setPadding(0, 0, 0, dp(9)) })
+                val rows = listOf(
+                    listOf(Triple("✈", "Telegram", "Открытие приложения и подготовка сообщений"), Triple("◷", "Календарь", "Переход к календарю устройства")),
+                    listOf(Triple("▤", "Планы и задачи", "Локальные планы VOX и напоминания"), Triple("⌕", "Поиск", "Поиск информации через браузер")),
+                    listOf(Triple("▣", "Файлы", "Выбор и открытие файлов на телефоне"), Triple("◉", "Локальный AI", "Обработка запросов на устройстве")),
+                    listOf(Triple("⌁", "Wi-Fi", "Переход к системным настройкам"), Triple("♫", "Музыка", "Открытие мультимедиа"))
+                )
+                rows.forEach { pair ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    pair.forEachIndexed { index, item ->
+                        val action: () -> Unit = when (item.second) {
+                            "Telegram" -> ({ execute("открой Telegram") })
+                            "Календарь" -> ({ execute("открой календарь") })
+                            "Планы и задачи" -> ({ showPlans() })
+                            "Поиск" -> ({ execute("найди информацию в интернете") })
+                            "Файлы" -> ({ execute("открой файлы") })
+                            "Локальный AI" -> ({ chainWorkspaceTab = "assistant"; showActionChains() })
+                            "Wi-Fi" -> ({ openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi") })
+                            else -> ({ execute("открой музыку") })
                         }
-                    }, LinearLayout.LayoutParams(dp(38), dp(38)))
-                    addView(LinearLayout(this@MainActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(10), 0, 0, 0)
-                        addView(label(chain.optString("title", "Моя цепочка"), 16f, white, true))
-                        addView(label(steps.length().toString() + " шаг(а) · локальный сценарий", 10f, muted).apply {
-                            setPadding(0, dp(3), 0, 0)
-                        })
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(label("⋯", 24f, muted).apply {
-                        setPadding(dp(8), dp(2), dp(4), dp(2))
-                        setOnClickListener { editActionChainDialog(chain) }
-                    })
-                })
-                addView(View(this@MainActivity).apply { setBackgroundColor(line) },
-                    fullLp(top = 12, bottom = 10).apply { height = dp(1) })
-                addView(label("СХЕМА ВЫПОЛНЕНИЯ", 9f, muted, true).apply {
-                    setPadding(0, dp(2), 0, dp(9))
-                })
-                val progressData = currentChainProgress()
-                val sameRun = progressData.optString("id") == id
-                val completedCount = if (sameRun) progressData.optInt("completed", 0) else 0
-                val activeIndex = if (sameRun && progressData.optString("state") == "running")
-                    progressData.optInt("activeIndex", -1) else -1
-                for (j in 0 until steps.length()) {
-                    val command = steps.optString(j)
-                    val isDone = j < completedCount
-                    val isFailed = sameRun && progressData.optString("state") == "failed" &&
-                        j == progressData.optInt("failedIndex", -1)
-                    val isActive = j == activeIndex
-                    val stateColor = when {
-                        isDone -> Color.rgb(91, 220, 139)
-                        isFailed -> Color.rgb(255, 120, 110)
-                        isActive -> Color.rgb(111, 178, 255)
-                        else -> Color.rgb(151, 158, 162)
+                        row.addView(chainIntegrationCard(item.first, item.second, item.third, action),
+                            LinearLayout.LayoutParams(0, -2, 1f).apply { if (index == 0) rightMargin = dp(5) else leftMargin = dp(5) })
                     }
-                    val node = card().apply {
-                        orientation = LinearLayout.VERTICAL
+                    body.addView(row, fullLp(bottom = 9))
+                }
+                body.addView(label("Это встроенные возможности Android и VOX. Внешние аккаунты не подключаются автоматически.", 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            }
+            "assistant" -> {
+                body.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(20).toFloat()
+                        setColor(Color.rgb(14, 24, 20))
+                        setStroke(dp(1), Color.rgb(47, 91, 64))
+                    }
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(label("◉", 22f, green, true), LinearLayout.LayoutParams(dp(34), dp(34)))
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(label("AI COMMAND CENTER", 11f, white, true))
+                            addView(label("Локальный помощник VOX", 9f, muted).apply { setPadding(0, dp(3), 0, 0) })
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(label("● READY", 9f, green, true))
+                    })
+                    addView(label("Задавай вопросы и запускай команды через общий движок VOX.", 11f, muted).apply { setPadding(0, dp(13), 0, dp(10)) })
+                    val messages = currentChat().optJSONArray("messages") ?: JSONArray()
+                    val from = (messages.length() - 6).coerceAtLeast(0)
+                    for (i in from until messages.length()) {
+                        val msg = messages.optJSONObject(i) ?: continue
+                        val isUser = msg.optString("role") == "user"
+                        addView(TextView(this@MainActivity).apply {
+                            text = msg.optString("text")
+                            textSize = 11f
+                            setTextColor(white)
+                            setPadding(dp(11), dp(9), dp(11), dp(9))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(14).toFloat()
+                                setColor(if (isUser) Color.rgb(27, 65, 45) else Color.rgb(34, 43, 39))
+                            }
+                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7); leftMargin = if (isUser) dp(32) else 0; rightMargin = if (isUser) 0 else dp(32) })
+                    }
+                    addView(label("БЫСТРЫЕ ЗАПРОСЫ", 9f, green, true).apply { setPadding(0, dp(9), 0, dp(7)) })
+                    listOf("Суммируй мои планы", "Помоги разобрать задачи", "Придумай сценарий автоматизации").forEach { prompt ->
+                        addView(actionChip(prompt) { execute(prompt) }, fullLp(bottom = 6))
+                    }
+                    addView(label("Ввод команды находится внизу приложения.", 9f, muted).apply { setPadding(0, dp(5), 0, 0) })
+                }, fullLp())
+            }
+            else -> {
+                val chains = loadActionChains()
+                val count = chains.length()
+                val progress = currentChainProgress()
+                body.addView(card().apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(20).toFloat()
+                        colors = intArrayOf(Color.rgb(18, 55, 35), Color.rgb(14, 30, 24))
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        setStroke(dp(1), Color.rgb(52, 111, 71))
+                    }
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(15), dp(15), dp(15), dp(15))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(label("WORKFLOW AGENT", 9f, green, true))
+                            addView(label("Твои автоматизации", 21f, white, true).apply { setPadding(0, dp(5), 0, dp(4)) })
+                            addView(label("$count сценариев · локальное выполнение", 10f, muted))
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(label("✳", 34f, green, true))
+                    })
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        addView(actionChip("+ СОЗДАТЬ СЦЕНАРИЙ") { createActionChainDialog() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                        addView(actionChip("ИНТЕГРАЦИИ") { chainWorkspaceTab = "integrations"; showActionChains() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                    }, fullLp(top = 13))
+                }, fullLp(bottom = 13))
+                if (count == 0) {
+                    body.addView(card().apply {
+                        gravity = Gravity.CENTER
+                        addView(label("Создай первый workflow", 16f, white, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(5)) })
+                        addView(label("Например: проверить планы → подготовить сообщение → открыть Telegram.", 11f, muted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(8), 0, dp(8), dp(12)) })
+                        addView(actionChip("СОЗДАТЬ ПЕРВЫЙ WORKFLOW") { createActionChainDialog() })
+                    }, fullLp(bottom = 10))
+                }
+                for (i in 0 until chains.length()) {
+                    val chain = chains.optJSONObject(i) ?: continue
+                    val id = chain.optString("id")
+                    val steps = chain.optJSONArray("steps") ?: JSONArray()
+                    val sameRun = progress.optString("id") == id
+                    val completed = if (sameRun) progress.optInt("completed", 0) else 0
+                    val activeIndex = if (sameRun && progress.optString("state") == "running") progress.optInt("activeIndex", -1) else -1
+                    val failedIndex = if (sameRun && progress.optString("state") == "failed") progress.optInt("failedIndex", -1) else -1
+                    body.addView(card().apply {
                         background = GradientDrawable().apply {
-                            cornerRadius = dp(15).toFloat()
-                            setColor(when {
-                                isDone -> Color.argb(42, 42, 170, 104)
-                                isFailed -> Color.argb(42, 210, 75, 68)
-                                isActive -> Color.argb(48, 65, 135, 225)
-                                else -> Color.argb(24, 210, 220, 230)
-                            })
-                            setStroke(dp(1), Color.argb(150, Color.red(stateColor), Color.green(stateColor), Color.blue(stateColor)))
+                            cornerRadius = dp(19).toFloat()
+                            setColor(Color.rgb(16, 25, 21))
+                            setStroke(dp(1), Color.rgb(42, 72, 54))
                         }
-                        setPadding(dp(13), dp(11), dp(13), dp(11))
+                        setPadding(dp(13), dp(13), dp(13), dp(13))
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            addView(label(if (isDone) "✓" else if (isFailed) "!" else if (isActive) "●" else (j + 1).toString(),
-                                12f, stateColor, true).apply { gravity = Gravity.CENTER },
-                                LinearLayout.LayoutParams(dp(25), dp(25)))
+                            addView(label("✳", 21f, green, true), LinearLayout.LayoutParams(dp(35), dp(35)))
                             addView(LinearLayout(this@MainActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                setPadding(dp(9), 0, 0, 0)
-                                addView(label(chainNodeTitle(command, j), 13f, white, true))
-                                val stateText = when {
-                                    isDone -> "Выполнено"
-                                    isFailed -> "Ошибка · " + progressData.optString("error", "шаг не выполнен")
-                                    isActive -> progressData.optString("activity").ifBlank { chainActivityHint(command) }
-                                    else -> "Ожидает запуска"
+                                addView(label(chain.optString("title", "Workflow"), 15f, white, true))
+                                val state = when {
+                                    sameRun && progress.optString("state") == "completed" -> "Завершено"
+                                    sameRun && progress.optString("state") == "running" -> "Выполняется"
+                                    sameRun && progress.optString("state") == "failed" -> "Ошибка выполнения"
+                                    else -> "Готов к запуску"
                                 }
-                                val status = label(stateText, 10f, stateColor).apply { setPadding(0, dp(4), 0, 0) }
-                                if (isActive) chainActivityView = status
-                                addView(status)
+                                addView(label("${steps.length()} узлов · $state", 9f, green).apply { setPadding(0, dp(3), 0, 0) })
                             }, LinearLayout.LayoutParams(0, -2, 1f))
-                            if (isActive) addView(ProgressBar(this@MainActivity).apply {
-                                isIndeterminate = true
-                                indeterminateTintList = android.content.res.ColorStateList.valueOf(stateColor)
-                            }, LinearLayout.LayoutParams(dp(22), dp(22)))
+                            addView(label("⋯", 23f, muted).apply { setPadding(dp(8), dp(4), dp(4), dp(4)); setOnClickListener { editActionChainDialog(chain) } })
                         })
-                    }
-                    addView(node, fullLp(bottom = 0))
-                    if (isActive) {
-                        chainActivityAnimator = android.animation.ObjectAnimator.ofFloat(chainActivityView, "alpha", 0.48f, 1f).apply {
-                            duration = 720L
-                            repeatMode = android.animation.ValueAnimator.REVERSE
-                            repeatCount = android.animation.ValueAnimator.INFINITE
-                            start()
+                        val flowScroll = HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(12), 0, dp(8)) }
+                        val flow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        for (j in 0 until steps.length()) {
+                            val command = steps.optString(j)
+                            val done = j < completed
+                            val failed = j == failedIndex
+                            val active = j == activeIndex
+                            val tint = if (failed) Color.rgb(255, 119, 105) else if (done || active) green else Color.rgb(117, 139, 126)
+                            val node = LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = GradientDrawable().apply {
+                                    cornerRadius = dp(14).toFloat()
+                                    setColor(if (done) Color.rgb(20, 63, 39) else if (active) Color.rgb(27, 69, 44) else Color.rgb(25, 36, 30))
+                                    setStroke(dp(1), tint)
+                                }
+                                setPadding(dp(10), dp(10), dp(10), dp(10))
+                                addView(label(if (done) "✓" else if (failed) "!" else if (active) "●" else "0${j + 1}", 10f, tint, true))
+                                addView(label(chainNodeTitle(command, j), 11f, white, true).apply { setPadding(0, dp(7), 0, dp(4)) })
+                                addView(label(if (failed) progress.optString("error", "Ошибка") else if (done) "Выполнено" else if (active) progress.optString("activity", "Выполняется") else "Ожидает", 8f, tint))
+                            }
+                            flow.addView(node, LinearLayout.LayoutParams(dp(142), dp(104)))
+                            if (j < steps.length() - 1) flow.addView(label("⟶", 19f, green, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(28), dp(30)))
                         }
-                    }
-                    if (j < steps.length() - 1) {
-                        addView(View(this@MainActivity).apply {
-                            setBackgroundColor(if (isDone) Color.rgb(55, 155, 94) else line)
-                        }, LinearLayout.LayoutParams(dp(2), dp(13)).apply { leftMargin = dp(24) })
-                    }
+                        flowScroll.addView(flow)
+                        addView(flowScroll, fullLp())
+                        val actions = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            addView(actionChip("▶ ЗАПУСТИТЬ") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                            addView(actionChip("ИЗМЕНИТЬ") { editActionChainDialog(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                        }
+                        addView(actions, fullLp(top = 5))
+                    }, fullLp(bottom = 10))
                 }
-                val actions = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    addView(actionChip("▶  ЗАПУСТИТЬ") { runActionChain(chain) },
-                        LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
-                    addView(actionChip("ИЗМЕНИТЬ") { editActionChainDialog(chain) },
-                        LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
-                }
-                addView(actions, fullLp(top = 8))
-                addView(actionChip("УДАЛИТЬ СЦЕНАРИЙ") {
-                    val updated = loadActionChains()
-                    val filtered = JSONArray()
-                    for (j in 0 until updated.length()) {
-                        val item = updated.optJSONObject(j) ?: continue
-                        if (item.optString("id") != id) filtered.put(item)
-                    }
-                    saveActionChains(filtered)
-                    showActionChains()
-                    setStatus("Сценарий удалён")
-                }, fullLp(top = 6))
-            }, fullLp(bottom = 10))
+            }
         }
         animateScreen()
     }
@@ -1644,24 +1711,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val messages = currentChat().optJSONArray("messages") ?: JSONArray()
         val lastUserIndex = (messages.length() - 1 downTo 0).firstOrNull { index ->
             messages.optJSONObject(index)?.optString("role") == "user"
-        } ?: return "Пользователь начал новый разговор."
+        } ?: return "Начни новый разговор и кратко поприветствуй пользователя."
         val latest = messages.optJSONObject(lastUserIndex)?.optString("text", "")?.trim().orEmpty()
         val previous = buildList {
-            for (i in (lastUserIndex - 1 downTo 0).take(6).reversed()) {
+            for (i in (lastUserIndex - 1 downTo 0).take(4).reversed()) {
                 val item = messages.optJSONObject(i) ?: continue
-                val role = if (item.optString("role") == "user") "Пользователь" else "VOX"
-                val text = item.optString("text", "").trim()
-                if (text.isNotBlank()) add("$role: ${text.take(420)}")
+                val role = if (item.optString("role") == "user") "Пользователь" else "Ассистент"
+                val value = item.optString("text", "").trim()
+                if (value.isNotBlank()) add("$role: " + value.take(240))
             }
         }
         return buildString {
-            if (previous.isNotEmpty()) {
-                append("КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА (это уже сказано, не повторяй):\n")
-                previous.forEach { append(it).append("\n") }
-            }
-            append("\nНОВОЕ СООБЩЕНИЕ ПОЛЬЗОВАТЕЛЯ:\n")
+            append("Краткий контекст беседы (используй только если относится к вопросу):\n")
+            if (previous.isEmpty()) append("Это начало диалога.\n")
+            else previous.forEach { append(it).append("\n") }
+            append("\nПоследнее сообщение пользователя:\n")
             append(latest)
-            append("\n\nОТВЕТ VOX:")
+            append("\n\nОтветь естественно и по существу. Не повторяй сообщение пользователя.")
         }
     }
 
@@ -1701,6 +1767,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
+                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
                     continueChainAfterAi()
                     promptHandler.postDelayed({
@@ -1724,6 +1791,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, message)
                     appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
+                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     continueChainAfterAi()
                 }
             }
