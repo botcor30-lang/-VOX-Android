@@ -209,8 +209,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         // Compact model selector lives inside the message composer, directly beside the microphone.
         // No separate model dock is added above the chat history or input.
-        composer.addView(modelButton, LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(5); leftMargin = dp(2) })
-        composer.addView(micButton, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
+        if (buttonVisible("model")) composer.addView(modelButton, LinearLayout.LayoutParams(dp((30 * buttonScale).toInt()), dp((30 * buttonScale).toInt())).apply { rightMargin = dp(5); leftMargin = dp(2) })
+        if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
         val sendButton = TextView(this).apply {
             text = "↑"
             textSize = 22f
@@ -231,7 +232,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(44)))
+        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
 
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = LinearLayout(this).apply {
@@ -241,14 +242,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(5), dp(6), dp(5), dp(6))
             elevation = dp(4).toFloat()
         }
-        dock.addView(navItem("◉", "Разговор") { showConversation() }, weightLp())
-        dock.addView(navItem("⌘", "Команды") { showCommands() }, weightLp())
-        dock.addView(navItem("▤", "Планы") { showPlans() }, weightLp())
-        dock.addView(navItem("◷", "Умно") { showSmartPlanner() }, weightLp())
-        dock.addView(navItem("⇢", "Цепи") { showActionChains() }, weightLp())
-        dock.addView(navItem("↗", "Открыть") { openAppsDialog() }, weightLp())
-        dock.addView(navItem("+", "Создать") { createCommandDialog() }, weightLp())
-        dock.addView(navItem("⚙", "Настройки") { showSettings() }, weightLp())
+        val navActions = mapOf<String, () -> Unit>(
+            "conversation" to { showConversation() },
+            "commands" to { showCommands() },
+            "plans" to { showPlans() },
+            "smart" to { showSmartPlanner() },
+            "chains" to { showActionChains() },
+            "open" to { openAppsDialog() },
+            "create" to { createCommandDialog() },
+            "settings" to { showSettings() }
+        )
+        buttonOrder().forEach { id ->
+            if (buttonVisible(id)) {
+                val item = navButtonInfo(id)
+                if (item != null) dock.addView(navItem(item.first, item.second) { navActions[id]?.invoke() }, weightLp())
+            }
+        }
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root)
         root.isFocusableInTouchMode = true
@@ -1271,15 +1280,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
+        val scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
         background = selectableGlass()
         elevation = 0f
-        setPadding(dp(2), dp(5), dp(2), dp(5))
-        addView(label(icon, 23f, white, true).apply { gravity = Gravity.CENTER })
-        addView(label(title, 10f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+        setPadding(dp((2 * scale).toInt()), dp((5 * scale).toInt()), dp((2 * scale).toInt()), dp((5 * scale).toInt()))
+        addView(label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER })
+        addView(label(title, 10f * scale, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp((4 * scale).toInt()), 0, 0) })
         setOnClickListener { action() }
     }
 
@@ -2131,13 +2141,130 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private fun buttonVisible(id: String): Boolean = prefs.getBoolean("style_button_visible_$id", true)
+
+    private fun buttonOrder(): List<String> {
+        val defaults = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
+        return try {
+            val saved = JSONArray(prefs.getString("style_button_order", "[]") ?: "[]")
+            val parsed = (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { id -> id in defaults } }
+            (parsed + defaults.filter { it !in parsed }).distinct()
+        } catch (_: Exception) { defaults }
+    }
+
+    private fun navButtonInfo(id: String): Pair<String, String>? = when (id) {
+        "conversation" -> "◉" to "Разговор"
+        "commands" -> "⌘" to "Команды"
+        "plans" -> "▤" to "Планы"
+        "smart" -> "◷" to "Умно"
+        "chains" -> "⇢" to "Цепи"
+        "open" -> "↗" to "Открыть"
+        "create" -> "+" to "Создать"
+        "settings" -> "⚙" to "Настройки"
+        else -> null
+    }
+
+    private fun showButtonCustomization() {
+        currentTab = "button_styles"
+        updateSnowControls()
+        val navIds = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
+        val extraIds = listOf("model", "mic", "send")
+        val names = mapOf(
+            "conversation" to "Разговор", "commands" to "Команды", "plans" to "Планы",
+            "smart" to "Умно", "chains" to "Цепи", "open" to "Открыть",
+            "create" to "Создать", "settings" to "Настройки",
+            "model" to "Выбор модели AI", "mic" to "Микрофон", "send" to "Отправка сообщения"
+        )
+        val visibility = (navIds + extraIds).associateWith { buttonVisible(it) }.toMutableMap()
+        visibility["settings"] = true
+        var order = buttonOrder().toMutableList()
+        var scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140)
+        lateinit var render: () -> Unit
+        render = {
+            body.removeAllViews()
+            body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+            body.addView(label("Кнопки на экране", 27f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+            body.addView(label("Меняй порядок, размер и видимость. Изменения вступят в силу только после подтверждения.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+            body.addView(label("НИЖНЯЯ ПАНЕЛЬ · ПОРЯДОК", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(7)) })
+            order.forEachIndexed { index, id ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = glass(14)
+                    setPadding(dp(10), dp(7), dp(7), dp(7))
+                }
+                val check = CheckBox(this).apply {
+                    text = names[id] ?: id
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    isChecked = visibility[id] ?: true
+                    isEnabled = id != "settings"
+                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
+                }
+                row.addView(check, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(label("↑", 20f, if (index > 0) accent else muted, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    isEnabled = index > 0
+                    setOnClickListener { if (index > 0) { val v = order.removeAt(index); order.add(index - 1, v); render() } }
+                })
+                row.addView(label("↓", 20f, if (index < order.lastIndex) accent else muted, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    isEnabled = index < order.lastIndex
+                    setOnClickListener { if (index < order.lastIndex) { val v = order.removeAt(index); order.add(index + 1, v); render() } }
+                })
+                body.addView(row, fullLp(bottom = 5))
+            }
+            body.addView(label("ПАНЕЛЬ ВВОДА", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(7)) })
+            extraIds.forEach { id ->
+                val check = CheckBox(this).apply {
+                    text = names[id] ?: id
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    isChecked = visibility[id] ?: true
+                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
+                }
+                body.addView(check, fullLp(bottom = 3))
+            }
+            val sizeLabel = label("Размер кнопок: $scale%", 12f, muted)
+            body.addView(sizeLabel, fullLp(top = 12, bottom = 3))
+            body.addView(SeekBar(this).apply {
+                max = 70
+                progress = scale - 70
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        scale = value + 70
+                        sizeLabel.text = "Размер кнопок: $scale%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }, fullLp(bottom = 12))
+            body.addView(actionChip("ПОДТВЕРДИТЬ") {
+                val edit = prefs.edit().putString("style_button_order", JSONArray(order).toString())
+                    .putInt("style_button_scale", scale)
+                visibility.forEach { (id, shown) -> edit.putBoolean("style_button_visible_$id", if (id == "settings") true else shown) }
+                edit.apply()
+                buildUi()
+                setStatus("Расположение кнопок сохранено")
+            }, fullLp(bottom = 7))
+            body.addView(actionChip("ОТМЕНИТЬ") { showStyles() }, fullLp(bottom = 7))
+            animateScreen()
+        }
+        render()
+    }
+
     private fun showStyles() {
         currentTab = "styles"
         updateSnowControls()
         body.removeAllViews()
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
-        body.addView(label("Меняй оформление, не затрагивая расположение кнопок и работу VOX.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { showButtonCustomization() }, fullLp(bottom = 10))
 
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
@@ -2272,7 +2399,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(actionChip("СБРОСИТЬ СТИЛИ") {
             prefs.edit().remove("style_wallpaper_uri").remove("style_wallpaper_dim").remove("style_wallpaper_blur")
                 .remove("style_accent").remove("style_user_bubble").remove("style_vox_bubble")
-                .remove("style_bubble_alpha").remove("style_chat_text_scale").apply()
+                .remove("style_bubble_alpha").remove("style_chat_text_scale")
+                .remove("style_button_order").remove("style_button_scale")
+                .remove("style_button_visible_conversation").remove("style_button_visible_commands")
+                .remove("style_button_visible_plans").remove("style_button_visible_smart")
+                .remove("style_button_visible_chains").remove("style_button_visible_open")
+                .remove("style_button_visible_create").remove("style_button_visible_model")
+                .remove("style_button_visible_mic").remove("style_button_visible_send").apply()
             applyBackdrop()
             showStyles()
         }, fullLp(top = 12, bottom = 8))
