@@ -611,11 +611,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     ).apply {
         gravity = Gravity.CENTER
         setPadding(dp(13), dp(10), dp(13), dp(10))
-        background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(if (chainWorkspaceTab == key) Color.rgb(112, 235, 157) else Color.rgb(25, 35, 31))
-            if (chainWorkspaceTab != key) setStroke(dp(1), Color.rgb(52, 78, 65))
-        }
+        background = chainSurfaceDrawable(18)
+        if (chainWorkspaceTab == key) setTextColor(chainAccent()) else setTextColor(muted)
         setOnClickListener { chainWorkspaceTab = key; showActionChains() }
     }
 
@@ -685,11 +682,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun chainIntegrationCard(icon: String, title: String, detail: String, action: (() -> Unit)): LinearLayout =
         card().apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(17).toFloat()
-                setColor(Color.rgb(18, 29, 24))
-                setStroke(dp(1), Color.rgb(43, 74, 57))
-            }
+            background = chainSurfaceDrawable(17)
             setPadding(dp(12), dp(12), dp(12), dp(12))
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -719,13 +712,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun chainAccent(): Int = tuneChainColor(chainPalette().symbol)
 
-    private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): GradientDrawable {
+    private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): android.graphics.drawable.Drawable {
         val p = chainPalette()
-        return GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(tuneChainColor(p.center), tuneChainColor(p.edge))).apply {
-            cornerRadius = dp(radius.coerceIn(0, 42)).toFloat()
-            setStroke(dp(1), Color.argb(105, Color.red(chainAccent()), Color.green(chainAccent()), Color.blue(chainAccent())))
-        }
+        val accentColor = chainAccent()
+        return GiftBackdropDrawable(
+            p,
+            dp(radius.coerceIn(0, 42)),
+            Color.argb(105, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)),
+            applyGlow = true,
+            applyTuning = true,
+            chainScope = true
+        )
+    }
+
+    private fun chainActionChip(text: String, action: () -> Unit) = label(text, 12f, white, true).apply {
+        gravity = Gravity.CENTER
+        background = chainSurfaceDrawable(16)
+        elevation = 0f
+        setPadding(dp(11), dp(10), dp(11), dp(10))
+        setTextColor(chainAccent())
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { action() }
     }
 
     private inner class ChainDropConnector(
@@ -815,7 +823,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             body.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GiftBackdropDrawable(palette, dp(14), if (selected) Color.WHITE else Color.argb(60,255,255,255), false, false)
+                background = GiftBackdropDrawable(palette, dp(14), if (selected) Color.WHITE else Color.argb(60,255,255,255), false, false, true)
                 setPadding(dp(13), dp(12), dp(13), dp(12))
                 addView(label(palette.name, 13f, palette.text, true), LinearLayout.LayoutParams(0, -2, 1f))
                 if (selected) addView(label("✓", 17f, palette.text, true))
@@ -942,8 +950,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(actionChip("⌄  РАЗДЕЛЫ") { showChainWorkspacePopup() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
-            addView(actionChip("НАСТРОИТЬ ОКНА") { showChainWindowCustomization() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+            addView(chainActionChip("⌄  РАЗДЕЛЫ") { showChainWorkspacePopup() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+            addView(chainActionChip("НАСТРОИТЬ ОКНА") { showChainWindowCustomization() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
         }, fullLp(bottom = 13))
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -985,11 +993,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "assistant" -> {
                 body.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(20).toFloat()
-                        setColor(Color.rgb(14, 24, 20))
-                        setStroke(dp(1), Color.rgb(47, 91, 64))
-                    }
+                    background = chainSurfaceDrawable(20)
                     setPadding(dp(14), dp(14), dp(14), dp(14))
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -1020,7 +1024,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     addView(label("БЫСТРЫЕ ЗАПРОСЫ", 9f, green, true).apply { setPadding(0, dp(9), 0, dp(7)) })
                     listOf("Суммируй мои планы", "Помоги разобрать задачи", "Придумай сценарий автоматизации").forEach { prompt ->
-                        addView(actionChip(prompt) { execute(prompt) }, fullLp(bottom = 6))
+                        addView(chainActionChip(prompt) { execute(prompt) }, fullLp(bottom = 6))
                     }
                     addView(label("Ввод команды находится внизу приложения.", 9f, muted).apply { setPadding(0, dp(5), 0, 0) })
                 }, fullLp())
@@ -1030,12 +1034,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val count = chains.length()
                 val progress = currentChainProgress()
                 body.addView(card().apply {
-                    background = GradientDrawable().apply {
-                        cornerRadius = dp(20).toFloat()
-                        colors = intArrayOf(Color.rgb(30, 34, 35), Color.rgb(18, 22, 23))
-                        orientation = GradientDrawable.Orientation.TL_BR
-                        setStroke(dp(1), Color.rgb(58, 75, 73))
-                    }
+                    background = chainSurfaceDrawable(20)
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(15), dp(15), dp(15), dp(15))
                     addView(LinearLayout(this@MainActivity).apply {
@@ -1050,8 +1049,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         })
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
-                        addView(actionChip("+ СОЗДАТЬ СЦЕНАРИЙ") { createActionChainDialog() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
-                        addView(actionChip("ИНТЕГРАЦИИ") { chainWorkspaceTab = "integrations"; showActionChains() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                        addView(chainActionChip("+ СОЗДАТЬ СЦЕНАРИЙ") { createActionChainDialog() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                        addView(chainActionChip("ИНТЕГРАЦИИ") { chainWorkspaceTab = "integrations"; showActionChains() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
                     }, fullLp(top = 13))
                 }, fullLp(bottom = 13))
                 if (count == 0) {
@@ -1059,7 +1058,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         gravity = Gravity.CENTER
                         addView(label("Создай первый workflow", 16f, white, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(5)) })
                         addView(label("Например: проверить планы → подготовить сообщение → открыть Telegram.", 11f, muted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(8), 0, dp(8), dp(12)) })
-                        addView(actionChip("СОЗДАТЬ ПЕРВЫЙ WORKFLOW") { createActionChainDialog() })
+                        addView(chainActionChip("СОЗДАТЬ ПЕРВЫЙ WORKFLOW") { createActionChainDialog() })
                     }, fullLp(bottom = 10))
                 }
                 for (i in 0 until chains.length()) {
@@ -1071,11 +1070,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val activeIndex = if (sameRun && progress.optString("state") == "running") progress.optInt("activeIndex", -1) else -1
                     val failedIndex = if (sameRun && progress.optString("state") == "failed") progress.optInt("failedIndex", -1) else -1
                     body.addView(card().apply {
-                        background = GradientDrawable().apply {
-                            cornerRadius = dp(19).toFloat()
-                            setColor(Color.rgb(22, 27, 28))
-                            setStroke(dp(1), Color.rgb(58, 75, 73))
-                        }
+                        background = chainSurfaceDrawable(19)
                         setPadding(dp(13), dp(13), dp(13), dp(13))
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
@@ -2998,7 +2993,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val radius: Int = 0,
         private val borderColor: Int = Color.TRANSPARENT,
         private val applyGlow: Boolean = true,
-        private val applyTuning: Boolean = true
+        private val applyTuning: Boolean = true,
+        private val chainScope: Boolean = false
     ) : android.graphics.drawable.Drawable() {
         private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         override fun draw(canvas: android.graphics.Canvas) {
@@ -3010,10 +3006,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             canvas.clipPath(path)
             // Palette previews stay at their original colors, independent of backdrop tuning.
-            val c1 = if (applyTuning) tuneColor(palette.center) else palette.center
-            val c2 = if (applyTuning) tuneColor(palette.edge) else palette.edge
-            val c3 = if (applyTuning) tuneColor(Color.rgb(7,9,12)) else Color.rgb(7,9,12)
-            val angle = prefs.getInt("backdrop_gradient", 0)
+            val colorTuner: (Int) -> Int = if (chainScope) ::tuneChainColor else ::tuneColor
+            val c1 = if (applyTuning) colorTuner(palette.center) else palette.center
+            val c2 = if (applyTuning) colorTuner(palette.edge) else palette.edge
+            val c3 = if (applyTuning) colorTuner(Color.rgb(7,9,12)) else Color.rgb(7,9,12)
+            val angle = prefs.getInt(if (chainScope) "chain_window_gradient" else "backdrop_gradient", 0)
             val cx = b.exactCenterX()
             val cy = b.exactCenterY()
             val coords = when(angle) {
@@ -3026,19 +3023,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             canvas.drawRect(b,p)
             p.shader = null
 
-            val glow = if (applyGlow) prefs.getInt("backdrop_glow", 45).coerceIn(0,100) else 0
+            val glow = if (applyGlow) prefs.getInt(if (chainScope) "chain_window_glow" else "backdrop_glow", 45).coerceIn(0,100) else 0
             if (glow > 0) {
-                val glowColor = if (applyTuning) tuneColor(palette.symbol) else palette.symbol
+                val glowColor = if (applyTuning) colorTuner(palette.symbol) else palette.symbol
                 p.shader = android.graphics.RadialGradient(b.left + b.width()*.76f,b.top + b.height()*.18f,
                     b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(glowColor),Color.green(glowColor),Color.blue(glowColor)),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
                 canvas.drawRect(b,p)
                 p.shader = null
             }
 
-            val opacity = prefs.getInt("backdrop_pattern_opacity", 24).coerceIn(0,100)
-            val style = prefs.getInt("backdrop_pattern", 0)
+            val opacity = prefs.getInt(if (chainScope) "chain_window_pattern_opacity" else "backdrop_pattern_opacity", 24).coerceIn(0,100)
+            val style = prefs.getInt(if (chainScope) "chain_window_pattern" else "backdrop_pattern", 0)
             if (opacity > 0) {
-                p.color = if (applyTuning) tuneColor(palette.symbol) else palette.symbol
+                p.color = if (applyTuning) colorTuner(palette.symbol) else palette.symbol
                 p.alpha = opacity * 2
                 p.style = android.graphics.Paint.Style.STROKE
                 p.strokeWidth = (1.0f + opacity / 70f) * resources.displayMetrics.density
