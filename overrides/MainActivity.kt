@@ -13,6 +13,11 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.animation.ValueAnimator
+import android.view.animation.LinearInterpolator
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -627,11 +632,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(label("VOX WORKSPACE", 10f, accent, true))
-                    addView(label("Быстрый доступ к цепям", 17f, white, true).apply { setPadding(0, dp(3), 0, 0) })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label("РАЗДЕЛЫ", 10f, accent, true), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(label("×", 25f, muted, true).apply {
                     setPadding(dp(10), dp(2), dp(4), dp(2))
                     setOnClickListener { popup.dismiss() }
@@ -639,7 +640,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
             addView(View(this@MainActivity).apply { setBackgroundColor(Color.rgb(59, 77, 72)) },
                 LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(13); bottomMargin = dp(13) })
-            addView(label("РАЗДЕЛЫ", 9f, muted, true).apply { setPadding(0, 0, 0, dp(8)) })
             listOf(Triple("Сценарии", "workflows", "Список цепочек и запуск автоматизаций"),
                 Triple("Интеграции", "integrations", "Приложения и системные действия"),
                 Triple("AI-центр", "assistant", "Локальный помощник и запросы")).forEach { item ->
@@ -700,6 +700,135 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(actionChip("ОТКРЫТЬ") { action.invoke() }, fullLp())
         }
 
+
+    private inner class ChainDropConnector(
+        context: Context,
+        private val running: Boolean,
+        private val tint: Int
+    ) : View(context) {
+        private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(76, 103, 94)
+            strokeWidth = dp(1).toFloat()
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = tint
+            style = Paint.Style.FILL
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), tint)
+        }
+        private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(170, 235, 255, 244)
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+            strokeCap = Paint.Cap.ROUND
+        }
+        private var phase = 0.78f
+        private val motion = ValueAnimator.ofFloat(0.12f, 0.88f).apply {
+            duration = 900L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener {
+                phase = it.animatedValue as Float
+                invalidate()
+            }
+        }
+        init {
+            setLayerType(LAYER_TYPE_SOFTWARE, null)
+            if (running) motion.start()
+        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cy = height / 2f
+            val left = dp(3).toFloat()
+            val right = width - dp(3).toFloat()
+            canvas.drawLine(left, cy, right, cy, linePaint)
+            val x = left + (right - left) * phase
+            val w = dp(5).toFloat()
+            val h = dp(8).toFloat()
+            val path = Path().apply {
+                moveTo(x, cy - h * 0.48f)
+                cubicTo(x - w * 0.12f, cy - h * 0.05f, x - w, cy + h * 0.12f, x - w, cy + h * 0.38f)
+                cubicTo(x - w, cy + h * 1.02f, x + w, cy + h * 1.02f, x + w, cy + h * 0.38f)
+                cubicTo(x + w, cy + h * 0.12f, x + w * 0.12f, cy - h * 0.05f, x, cy - h * 0.48f)
+                close()
+            }
+            canvas.drawPath(path, dropPaint)
+            canvas.drawLine(x - w * 0.35f, cy + h * 0.35f, x - w * 0.12f, cy + h * 0.65f, shinePaint)
+        }
+        override fun onDetachedFromWindow() {
+            motion.cancel()
+            super.onDetachedFromWindow()
+        }
+    }
+
+    private fun showChainWindowCustomization() {
+        currentTab = "chain_window_styles"
+        updateSnowControls()
+        body.removeAllViews()
+        val radius = prefs.getInt("chain_window_radius", 24).coerceIn(16, 32)
+        var corner = radius
+        var dim = prefs.getInt("chain_window_dim", 78).coerceIn(55, 90)
+        body.addView(label("ПЕРСОНАЛИЗАЦИЯ ЦЕПЕЙ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Стиль окон", 26f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Настрой внешний вид редактора сценариев и всплывающих панелей.", 11f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        val preview = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(15), dp(14), dp(15), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(31, 37, 38), Color.rgb(16, 20, 21))).apply {
+                cornerRadius = dp(corner).toFloat()
+                setStroke(dp(1), Color.rgb(75, 105, 94))
+            }
+            addView(label("ПРЕДПРОСМОТР ОКНА", 9f, accent, true))
+            addView(label("Новый сценарий", 18f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+            addView(label("Название · шаги · сохранение", 10f, muted))
+        }
+        body.addView(preview, fullLp(bottom = 16))
+        val radiusLabel = label("Скругление углов: $corner", 12f, muted)
+        body.addView(radiusLabel, fullLp(bottom = 3))
+        body.addView(SeekBar(this).apply {
+            max = 16; progress = corner - 16
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    corner = value + 16
+                    radiusLabel.text = "Скругление углов: $corner"
+                    preview.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.rgb(31, 37, 38), Color.rgb(16, 20, 21))).apply {
+                        cornerRadius = dp(corner).toFloat()
+                        setStroke(dp(1), Color.rgb(75, 105, 94))
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 12))
+        val dimLabel = label("Затемнение фона: $dim%", 12f, muted)
+        body.addView(dimLabel, fullLp(bottom = 3))
+        body.addView(SeekBar(this).apply {
+            max = 35; progress = dim - 55
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    dim = value + 55
+                    dimLabel.text = "Затемнение фона: $dim%"
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 16))
+        body.addView(actionChip("СОХРАНИТЬ СТИЛЬ ОКОН") {
+            prefs.edit().putInt("chain_window_radius", corner).putInt("chain_window_dim", dim).apply()
+            showActionChains()
+            setStatus("Стиль окон цепей сохранён")
+        }, fullLp(bottom = 7))
+        body.addView(actionChip("НАЗАД К ЦЕПЯМ") { showActionChains() }, fullLp(bottom = 7))
+        animateScreen()
+    }
+
     private fun showActionChains() {
         currentTab = "action_chains"
         chainActivityAnimator?.cancel()
@@ -708,25 +837,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         updateSnowControls()
         body.removeAllViews()
         val green = Color.rgb(112, 235, 157)
+        body.addView(label("Автоматизация", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Связывай приложения, команды и задачи в единые рабочие процессы.", 11f, muted).apply { setPadding(0, 0, 0, dp(9)) })
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(label("✳ VOX WORKSPACE", 12f, green, true), LinearLayout.LayoutParams(0, -2, 1f))
-            addView(label("● LOCAL", 9f, green, true))
-        }, fullLp(top = 8, bottom = 12))
-        body.addView(label("Автоматизация", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
-        body.addView(label("Связывай приложения, команды и задачи в единые рабочие процессы.", 11f, muted).apply { setPadding(0, 0, 0, dp(9)) })
-        body.addView(label("⌄  ОТКРЫТЬ WORKSPACE", 9f, accent, true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(15), dp(8), dp(15), dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.rgb(20, 25, 25))
-                setStroke(dp(1), Color.rgb(66, 91, 86))
-            }
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { showChainWorkspacePopup() }
+            addView(actionChip("⌄  РАЗДЕЛЫ") { showChainWorkspacePopup() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+            addView(actionChip("НАСТРОИТЬ ОКНА") { showChainWindowCustomization() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
         }, fullLp(bottom = 13))
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -777,7 +894,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        addView(label("◉", 22f, green, true), LinearLayout.LayoutParams(dp(34), dp(34)))
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             addView(label("AI COMMAND CENTER", 11f, white, true))
@@ -831,8 +947,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             addView(label("Твои автоматизации", 21f, white, true).apply { setPadding(0, dp(5), 0, dp(4)) })
                             addView(label("$count сценариев · локальное выполнение", 10f, muted))
                         }, LinearLayout.LayoutParams(0, -2, 1f))
-                        addView(label("✳", 34f, green, true))
-                    })
+                        })
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         addView(actionChip("+ СОЗДАТЬ СЦЕНАРИЙ") { createActionChainDialog() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
@@ -865,7 +980,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         addView(LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            addView(label("✳", 21f, green, true), LinearLayout.LayoutParams(dp(35), dp(35)))
                             addView(LinearLayout(this@MainActivity).apply {
                                 orientation = LinearLayout.VERTICAL
                                 addView(label(chain.optString("title", "Workflow"), 15f, white, true))
@@ -901,20 +1015,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             }
                             flow.addView(node, LinearLayout.LayoutParams(dp(142), dp(104)))
                             if (j < steps.length() - 1) {
-                                val connector = LinearLayout(this@MainActivity).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    gravity = Gravity.CENTER_VERTICAL
-                                    addView(View(this@MainActivity).apply {
-                                        setBackgroundColor(Color.rgb(91, 119, 108))
-                                    }, LinearLayout.LayoutParams(dp(19), dp(1)))
-                                    addView(View(this@MainActivity).apply {
-                                        background = GradientDrawable().apply {
-                                            shape = GradientDrawable.OVAL
-                                            setColor(if (done || active) green else Color.rgb(126, 157, 145))
-                                        }
-                                    }, LinearLayout.LayoutParams(dp(5), dp(5)))
-                                }
-                                flow.addView(connector, LinearLayout.LayoutParams(dp(27), dp(30)))
+                                val running = sameRun && progress.optString("state") == "running"
+                                flow.addView(ChainDropConnector(this@MainActivity, running, if (done || active) green else Color.rgb(126, 157, 145)),
+                                    LinearLayout.LayoutParams(dp(34), dp(30)))
                             }
                         }
                         flowScroll.addView(flow)
@@ -959,7 +1062,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(6), dp(18), 0)
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(29, 34, 35), Color.rgb(16, 20, 21))).apply {
+                cornerRadius = dp(prefs.getInt("chain_window_radius", 24)).toFloat()
+                setStroke(dp(1), Color.rgb(68, 91, 84))
+            }
+            elevation = dp(8).toFloat()
+            setPadding(dp(18), dp(14), dp(18), dp(14))
             addView(label("НАЗВАНИЕ", 9f, accent, true).apply { setPadding(0, 0, 0, dp(5)) })
             addView(titleField, fullLp(bottom = 12))
             addView(label("ШАГИ СЦЕНАРИЯ", 9f, accent, true).apply { setPadding(0, 0, 0, dp(5)) })
@@ -1013,12 +1122,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         dialog.show()
         dialog.window?.let { window ->
-            window.setBackgroundDrawable(GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setColor(Color.rgb(25, 28, 29))
-                setStroke(dp(1), Color.rgb(67, 83, 80))
-            })
-            window.setDimAmount(0.72f)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            window.setDimAmount((prefs.getInt("chain_window_dim", 78).coerceIn(55, 90) / 100f))
+            window.setLayout((resources.displayMetrics.widthPixels - dp(34)).coerceAtLeast(dp(280)), -2)
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(accent)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(muted)
