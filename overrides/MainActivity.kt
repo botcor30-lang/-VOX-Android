@@ -1642,27 +1642,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun localAiPrompt(): String {
         val messages = currentChat().optJSONArray("messages") ?: JSONArray()
-        val lastUserIndex = (messages.length() - 1 downTo 0).firstOrNull { index ->
-            messages.optJSONObject(index)?.optString("role") == "user"
-        } ?: return "Пользователь начал новый разговор."
-        val latest = messages.optJSONObject(lastUserIndex)?.optString("text", "")?.trim().orEmpty()
-        val previous = buildList {
-            for (i in (lastUserIndex - 1 downTo 0).take(6).reversed()) {
-                val item = messages.optJSONObject(i) ?: continue
-                val role = if (item.optString("role") == "user") "Пользователь" else "VOX"
-                val text = item.optString("text", "").trim()
-                if (text.isNotBlank()) add("$role: ${text.take(420)}")
-            }
-        }
-        return buildString {
-            if (previous.isNotEmpty()) {
-                append("КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА (это уже сказано, не повторяй):\n")
-                previous.forEach { append(it).append("\n") }
-            }
-            append("\nНОВОЕ СООБЩЕНИЕ ПОЛЬЗОВАТЕЛЯ:\n")
-            append(latest)
-            append("\n\nОТВЕТ VOX:")
-        }
+        val latest = (messages.length() - 1 downTo 0)
+            .asSequence()
+            .mapNotNull { messages.optJSONObject(it) }
+            .firstOrNull { it.optString("role") == "user" }
+            ?.optString("text", "")
+            ?.trim()
+            .orEmpty()
+        if (latest.isBlank()) return "Ответь на последнее сообщение пользователя."
+        // Не передаём модели стенограмму с метками ролей: маленькие instruct-модели
+        // часто продолжают её как текст и печатают Пользователь/VOX и служебные токены.
+        return "Ответь непосредственно на сообщение пользователя. Не повторяй его и не продолжай стенограмму.\n\nСообщение: \${latest.take(1800)}"
     }
 
     private fun runLocalAi(raw: String) {
