@@ -717,7 +717,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Color.rgb((gray+(r-gray)*saturation).toInt().coerceIn(0,255), (gray+(g-gray)*saturation).toInt().coerceIn(0,255), (gray+(b-gray)*saturation).toInt().coerceIn(0,255))
     }
 
-    private fun chainAccent(): Int = tuneColor(chainPalette().symbol)
+    private fun chainAccent(): Int = tuneChainColor(chainPalette().symbol)
 
     private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): GradientDrawable {
         val p = chainPalette()
@@ -863,7 +863,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (prefs.getInt("backdrop_pattern", 0) != position) prefs.edit().putInt("chain_window_pattern", position).apply()
+                    if (prefs.getInt("chain_window_pattern", 0) != position) prefs.edit().putInt("chain_window_pattern", position).apply()
                 }
             }
         }, fullLp(bottom = 8))
@@ -875,7 +875,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (prefs.getInt("backdrop_gradient", 0) != position) prefs.edit().putInt("chain_window_gradient", position).apply()
+                    if (prefs.getInt("chain_window_gradient", 0) != position) prefs.edit().putInt("chain_window_gradient", position).apply()
                 }
             }
         }, fullLp(bottom = 10))
