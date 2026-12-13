@@ -2561,25 +2561,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
-    private class SoftBitmapDrawable(
-        private val bitmap: android.graphics.Bitmap,
-        private val blurRadius: Float
-    ) : android.graphics.drawable.Drawable() {
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-        override fun draw(canvas: android.graphics.Canvas) {
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                paint.setRenderEffect(
-                    if (blurRadius > 0f) android.graphics.RenderEffect.createBlurEffect(
-                        blurRadius, blurRadius, android.graphics.Shader.TileMode.CLAMP
-                    ) else null
-                )
-            }
-            canvas.drawBitmap(bitmap, null, bounds, paint)
-        }
-        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
-        @Suppress("DEPRECATION")
-        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    private fun softenWallpaper(source: android.graphics.Bitmap, amount: Int): android.graphics.Bitmap {
+        if (amount <= 0) return source
+        val factor = 1f + amount.coerceIn(0, 20) / 5f
+        val smallWidth = (source.width / factor).toInt().coerceAtLeast(1)
+        val smallHeight = (source.height / factor).toInt().coerceAtLeast(1)
+        val reduced = android.graphics.Bitmap.createScaledBitmap(source, smallWidth, smallHeight, true)
+        val softened = android.graphics.Bitmap.createScaledBitmap(reduced, source.width, source.height, true)
+        if (reduced !== source && reduced !== softened) reduced.recycle()
+        if (source !== softened) source.recycle()
+        return softened
     }
 
     private fun selectedBackdrop(): android.graphics.drawable.Drawable {
@@ -2593,7 +2584,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 if (bitmap != null) {
                     val blur = prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20)
-                    val photo = SoftBitmapDrawable(bitmap, dp(blur).toFloat())
+                    val softened = softenWallpaper(bitmap, blur)
+                    val photo = android.graphics.drawable.BitmapDrawable(resources, softened).apply {
+                        gravity = Gravity.FILL
+                    }
                     val dim = prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80)
                     return android.graphics.drawable.LayerDrawable(arrayOf(
                         photo,
