@@ -123,7 +123,142 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             })
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(buildControlStage(false), LinearLayout.LayoutParams(-1, dp(212)))
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(24)
+            setPadding(dp(9), dp(7), dp(8), dp(7))
+            elevation = dp(3).toFloat()
+        }
+        val commandField = EditText(this).apply {
+            hint = "Напиши команду VOX..."
+            textSize = 14f
+            setTextColor(white)
+            setHintTextColor(muted)
+            maxLines = 3
+            minLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setPadding(dp(9), dp(8), dp(6), dp(8))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                    val value = text.toString().trim()
+                    if (value.isNotBlank()) { text.clear(); execute(value) }
+                    true
+                } else false
+            }
+        }
+        commandFieldView = commandField
+        composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
+        val micButton = TextView(this).apply {
+            text = "●"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42)); setStroke(dp(1), Color.argb(65,220,235,235)) }
+            setOnClickListener { if (isListening) stopListening() else startListening() }
+        }
+        micButtonView = micButton
+        val modelButton = TextView(this).apply {
+            text = "AI"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(34, 43, 44))
+                setStroke(dp(1), Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
+            contentDescription = "Выбор локальной модели"
+            setOnClickListener {
+                val models = VoxLocalAi.catalog()
+                val current = VoxLocalAi.selectedModelId(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Локальная модель")
+                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this@MainActivity, it.id)) " · установлена" else " · скачать" }.toTypedArray(),
+                        models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
+                        val model = models[which]
+                        VoxLocalAi.selectModel(this@MainActivity, model.id)
+                        dialog.dismiss()
+                        if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
+                            Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                        } else {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Установить " + model.name + "?")
+                                .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
+                                .setNegativeButton("Позже", null)
+                                .setPositiveButton("Установить") { _, _ ->
+                                    Thread {
+                                        try {
+                                            runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
+                                                runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
+                                            } }
+                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, "Модель установлена", Toast.LENGTH_LONG).show() }
+                                        } catch (e: Throwable) {
+                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }.start()
+                                }.show()
+                        }
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }
+        }
+        // Compact model selector lives inside the message composer, directly beside the microphone.
+        // No separate model dock is added above the chat history or input.
+        val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
+        if (buttonVisible("model")) composer.addView(modelButton, LinearLayout.LayoutParams(dp((30 * buttonScale).toInt()), dp((30 * buttonScale).toInt())).apply { rightMargin = dp(5); leftMargin = dp(2) })
+        if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+        val sendButton = TextView(this).apply {
+            text = "↑"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            setPadding(dp(8), 0, dp(4), 0)
+            setOnClickListener {
+                val value = commandField.text.toString().trim()
+                if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
+            }
+        }
+        sendButtonView = sendButton
+        sendButton.visibility = View.VISIBLE
+        commandField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshSendButton()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = glass(22)
+            setPadding(dp(5), dp(6), dp(5), dp(6))
+            elevation = dp(4).toFloat()
+        }
+        val navActions = mapOf<String, () -> Unit>(
+            "conversation" to { showConversation() },
+            "commands" to { showCommands() },
+            "plans" to { showPlans() },
+            "smart" to { showSmartPlanner() },
+            "chains" to { showActionChains() },
+            "open" to { openAppsDialog() },
+            "create" to { createCommandDialog() },
+            "settings" to { showSettings() }
+        )
+        buttonOrder().forEach { id ->
+            if (buttonVisible(id)) {
+                val item = navButtonInfo(id)
+                if (item != null) dock.addView(navItem(item.first, item.second) { navActions[id]?.invoke() }, weightLp())
+            }
+        }
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
@@ -1144,309 +1279,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
-
-    private fun defaultControlSpec(id: String): FloatArray {
-        return when (id) {
-            "input" -> floatArrayOf(0.02f, 0.055f, 0.62f, 0.25f)
-            "model" -> floatArrayOf(0.65f, 0.075f, 0.09f, 0.18f)
-            "mic" -> floatArrayOf(0.76f, 0.055f, 0.13f, 0.22f)
-            "send" -> floatArrayOf(0.91f, 0.075f, 0.07f, 0.18f)
-            else -> {
-                val nav = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
-                val index = nav.indexOf(id).coerceAtLeast(0)
-                floatArrayOf(0.01f + index * 0.124f, 0.57f, 0.115f, 0.36f)
-            }
-        }
-    }
-
-    private fun readControlSpecs(): JSONObject = try {
-        JSONObject(prefs.getString("style_free_layout", "{}") ?: "{}")
-    } catch (_: Exception) { JSONObject() }
-
-    private fun controlSpec(source: JSONObject, id: String): FloatArray {
-        val fallback = defaultControlSpec(id)
-        val saved = source.optJSONObject(id) ?: return fallback
-        return floatArrayOf(
-            saved.optDouble("x", fallback[0].toDouble()).toFloat().coerceIn(0f, 0.96f),
-            saved.optDouble("y", fallback[1].toDouble()).toFloat().coerceIn(0f, 0.90f),
-            saved.optDouble("w", fallback[2].toDouble()).toFloat().coerceIn(0.055f, 1f),
-            saved.optDouble("h", fallback[3].toDouble()).toFloat().coerceIn(0.10f, 1f)
-        )
-    }
-
-    private fun saveControlSpec(target: JSONObject, id: String, x: Float, y: Float, w: Float, h: Float, stage: FrameLayout) {
-        val sw = stage.width.coerceAtLeast(1).toFloat()
-        val sh = stage.height.coerceAtLeast(1).toFloat()
-        target.put(id, JSONObject()
-            .put("x", (x / sw).coerceIn(0f, 0.96f).toDouble())
-            .put("y", (y / sh).coerceIn(0f, 0.90f).toDouble())
-            .put("w", (w / sw).coerceIn(0.055f, 1f).toDouble())
-            .put("h", (h / sh).coerceIn(0.10f, 1f).toDouble()))
-    }
-
-    private fun stageBounds(stage: FrameLayout, id: String, specs: JSONObject): FrameLayout.LayoutParams {
-        val spec = controlSpec(specs, id)
-        val sw = stage.width.coerceAtLeast(dp(320))
-        val sh = stage.height.coerceAtLeast(dp(180))
-        val width = (sw * spec[2]).toInt().coerceIn(dp(24), sw)
-        val height = (sh * spec[3]).toInt().coerceIn(dp(24), sh)
-        return FrameLayout.LayoutParams(width, height).apply {
-            leftMargin = (sw * spec[0]).toInt().coerceIn(0, (sw - width).coerceAtLeast(0))
-            topMargin = (sh * spec[1]).toInt().coerceIn(0, (sh - height).coerceAtLeast(0))
-        }
-    }
-
-    private fun showModelPicker() {
-        val models = VoxLocalAi.catalog()
-        val current = VoxLocalAi.selectedModelId(this)
-        AlertDialog.Builder(this)
-            .setTitle("Локальная модель")
-            .setSingleChoiceItems(models.map {
-                it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this, it.id)) " · установлена" else " · скачать"
-            }.toTypedArray(), models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
-                val model = models[which]
-                VoxLocalAi.selectModel(this, model.id)
-                dialog.dismiss()
-                if (VoxLocalAi.isInstalled(this, model.id)) {
-                    Toast.makeText(this, model.name + " выбрана", Toast.LENGTH_SHORT).show()
-                } else {
-                    AlertDialog.Builder(this)
-                        .setTitle("Установить " + model.name + "?")
-                        .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
-                        .setNegativeButton("Позже", null)
-                        .setPositiveButton("Установить") { _, _ ->
-                            Thread {
-                                try {
-                                    runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
-                                        runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
-                                    } }
-                                    runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this, "Модель установлена", Toast.LENGTH_LONG).show() }
-                                } catch (e: Throwable) {
-                                    runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
-                                }
-                            }.start()
-                        }.show()
-                }
-            }
-            .setNegativeButton("Закрыть", null)
-            .show()
-    }
-
-    private fun buildControlStage(editor: Boolean, draft: JSONObject? = null): FrameLayout {
-        val stage = FrameLayout(this)
-        val specs = draft ?: readControlSpecs()
-        val composerBg = View(this).apply { background = glass(24) }
-        stage.addView(composerBg, FrameLayout.LayoutParams(-1, dp(62), Gravity.TOP))
-        val dockBg = View(this).apply { background = glass(22) }
-        stage.addView(dockBg, FrameLayout.LayoutParams(-1, dp(112), Gravity.BOTTOM))
-        val ids = listOf("input", "model", "mic", "send", "conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
-        val views = linkedMapOf<String, View>()
-
-        val input = EditText(this).apply {
-            hint = if (editor) "Текстовое окно VOX" else "Напиши команду VOX..."
-            textSize = 14f
-            setTextColor(white)
-            setHintTextColor(muted)
-            maxLines = 3
-            minLines = 1
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            setPadding(dp(9), dp(8), dp(6), dp(8))
-            if (editor) {
-                isFocusable = false
-                isFocusableInTouchMode = false
-                isClickable = false
-            } else {
-                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-                setOnEditorActionListener { _, actionId, _ ->
-                    if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                        val value = text.toString().trim()
-                        if (value.isNotBlank()) { text.clear(); execute(value) }
-                        true
-                    } else false
-                }
-                commandFieldView = this
-                addTextChangedListener(object : android.text.TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshSendButton() }
-                    override fun afterTextChanged(s: android.text.Editable?) {}
-                })
-            }
-        }
-        views["input"] = input
-
-        val model = TextView(this).apply {
-            text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER; setTextColor(accent)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(Color.rgb(34,43,44))
-                setStroke(dp(1), Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent)))
-            }
-            if (!editor) setOnClickListener { showModelPicker() }
-        }
-        views["model"] = model
-
-        val mic = TextView(this).apply {
-            text = "●"; textSize = 17f; gravity = Gravity.CENTER; setTextColor(white)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42))
-                setStroke(dp(1), Color.argb(65,220,235,235))
-            }
-            if (!editor) setOnClickListener { if (isListening) stopListening() else startListening() }
-        }
-        if (!editor) micButtonView = mic
-        views["mic"] = mic
-
-        val send = TextView(this).apply {
-            text = "↑"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(accent)
-            if (!editor) setOnClickListener {
-                val value = commandFieldView?.text?.toString()?.trim().orEmpty()
-                if (value.isNotBlank()) { commandFieldView?.text?.clear(); execute(value) }
-            }
-        }
-        if (!editor) sendButtonView = send
-        views["send"] = send
-
-        val actions = mapOf<String, () -> Unit>(
-            "conversation" to { showConversation() }, "commands" to { showCommands() },
-            "plans" to { showPlans() }, "smart" to { showSmartPlanner() },
-            "chains" to { showActionChains() }, "open" to { openAppsDialog() },
-            "create" to { createCommandDialog() }, "settings" to { showSettings() }
-        )
-        val info = mapOf(
-            "conversation" to ("◉" to "Разговор"), "commands" to ("⌘" to "Команды"),
-            "plans" to ("▤" to "Планы"), "smart" to ("◷" to "Умно"),
-            "chains" to ("⇢" to "Цепи"), "open" to ("↗" to "Открыть"),
-            "create" to ("+" to "Создать"), "settings" to ("⚙" to "Настройки")
-        )
-        info.forEach { (id, item) ->
-            val nav = navItem(item.first, item.second) { if (!editor) actions[id]?.invoke() }
-            if (editor) {
-                nav.isClickable = false
-                nav.isFocusable = false
-                nav.alpha = 0.95f
-            }
-            views[id] = nav
-        }
-
-        if (!editor) {
-            ids.forEach { id ->
-                val view = views[id] ?: return@forEach
-                stage.addView(view, stageBounds(stage, id, specs))
-            }
-            stage.post {
-                ids.forEach { id ->
-                    val view = views[id] ?: return@forEach
-                    if (view.parent == null) return@forEach
-                    view.layoutParams = stageBounds(stage, id, specs)
-                }
-            }
-        } else {
-            stage.post {
-                ids.forEach { id ->
-                    val content = views[id] ?: return@forEach
-                    val spec = controlSpec(specs, id)
-                    val sw = stage.width.coerceAtLeast(dp(320)).toFloat()
-                    val sh = stage.height.coerceAtLeast(dp(180)).toFloat()
-                    val wrapper = FrameLayout(this)
-                    wrapper.background = GradientDrawable().apply {
-                        shape = GradientDrawable.RECTANGLE
-                        cornerRadius = dp(10).toFloat()
-                        setColor(Color.argb(65, 120, 145, 150))
-                        setStroke(dp(1), accent)
-                    }
-                    if (content is EditText) {
-                        content.setPadding(dp(7), dp(4), dp(4), dp(4))
-                    }
-                    (content.parent as? ViewGroup)?.removeView(content)
-                    content.isClickable = false
-                    content.isFocusable = false
-                    wrapper.addView(content, FrameLayout.LayoutParams(-1, -1))
-                    val handle = TextView(this).apply {
-                        text = "↘"; textSize = 12f; gravity = Gravity.CENTER
-                        setTextColor(Color.WHITE)
-                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
-                        visibility = View.VISIBLE
-                    }
-                    wrapper.addView(handle, FrameLayout.LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.END))
-                    val width = (sw * spec[2]).toInt().coerceIn(dp(32), sw.toInt())
-                    val height = (sh * spec[3]).toInt().coerceIn(dp(28), sh.toInt())
-                    val lp = FrameLayout.LayoutParams(width, height)
-                    wrapper.x = sw * spec[0]
-                    wrapper.y = sh * spec[1]
-                    stage.addView(wrapper, lp)
-                    var downX = 0f
-                    var downY = 0f
-                    var startX = 0f
-                    var startY = 0f
-                    var startW = width
-                    var startH = height
-                    var resizing = false
-                    wrapper.setOnTouchListener { _, event ->
-                        when (event.actionMasked) {
-                            android.view.MotionEvent.ACTION_DOWN -> {
-                                downX = event.rawX; downY = event.rawY
-                                startX = wrapper.x; startY = wrapper.y
-                                startW = wrapper.layoutParams.width; startH = wrapper.layoutParams.height
-                                resizing = event.x >= wrapper.width - dp(30) && event.y >= wrapper.height - dp(30)
-                                true
-                            }
-                            android.view.MotionEvent.ACTION_MOVE -> {
-                                val dx = event.rawX - downX
-                                val dy = event.rawY - downY
-                                if (resizing) {
-                                    val params = wrapper.layoutParams
-                                    params.width = (startW + dx.toInt()).coerceIn(dp(36), stage.width - wrapper.x.toInt())
-                                    params.height = (startH + dy.toInt()).coerceIn(dp(28), stage.height - wrapper.y.toInt())
-                                    wrapper.layoutParams = params
-                                } else {
-                                    wrapper.x = (startX + dx).coerceIn(0f, (stage.width - wrapper.width).coerceAtLeast(0).toFloat())
-                                    wrapper.y = (startY + dy).coerceIn(0f, (stage.height - wrapper.height).coerceAtLeast(0).toFloat())
-                                }
-                                true
-                            }
-                            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                                saveControlSpec(specs, id, wrapper.x, wrapper.y, wrapper.width.toFloat(), wrapper.height.toFloat(), stage)
-                                true
-                            }
-                            else -> true
-                        }
-                    }
-                }
-            }
-        }
-        return stage
-    }
-
-    private fun showButtonCustomization() {
-        currentTab = "button_styles"
-        updateSnowControls()
-        body.removeAllViews()
-        body.addView(label("РЕДАКТОР ИНТЕРФЕЙСА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
-        body.addView(label("Собери свой экран VOX", 25f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
-        body.addView(label("Перетаскивай элементы пальцем. Потяни за угол ↘, чтобы изменить ширину и высоту. Настраивается и поле ввода.", 12f, muted).apply { setPadding(0, 0, 0, dp(10)) })
-        val draft = readControlSpecs()
-        val canvas = buildControlStage(true, draft)
-        canvas.background = GradientDrawable().apply {
-            cornerRadius = dp(18).toFloat()
-            setColor(Color.rgb(12,15,17))
-            setStroke(dp(1), Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)))
-        }
-        body.addView(canvas, fullLp(bottom = 12).apply { height = dp(212) })
-        body.addView(label("На экране показаны реальные элементы: поле ввода, AI, микрофон, отправка и все разделы VOX.", 11f, muted).apply { setPadding(0, 0, 0, dp(12)) })
-        body.addView(actionChip("СБРОСИТЬ РАСКЛАДКУ") {
-            prefs.edit().remove("style_free_layout").apply()
-            showButtonCustomization()
-        }, fullLp(bottom = 7))
-        body.addView(actionChip("ПОДТВЕРДИТЬ") {
-            prefs.edit().putString("style_free_layout", draft.toString()).apply()
-            buildUi()
-            setStatus("Новый интерфейс VOX сохранён")
-        }, fullLp(bottom = 7))
-        body.addView(actionChip("ОТМЕНИТЬ") { showStyles() }, fullLp(bottom = 7))
-        animateScreen()
-    }
-
     private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
         val scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
         orientation = LinearLayout.VERTICAL
@@ -1810,17 +1642,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun localAiPrompt(): String {
         val messages = currentChat().optJSONArray("messages") ?: JSONArray()
-        val latest = (messages.length() - 1 downTo 0)
-            .asSequence()
-            .mapNotNull { messages.optJSONObject(it) }
-            .firstOrNull { it.optString("role") == "user" }
-            ?.optString("text", "")
-            ?.trim()
-            .orEmpty()
-        if (latest.isBlank()) return "Ответь на последнее сообщение пользователя."
-        // Не передаём модели стенограмму с метками ролей: маленькие instruct-модели
-        // часто продолжают её как текст и печатают Пользователь/VOX и служебные токены.
-        return "Ответь непосредственно на сообщение пользователя. Не повторяй его и не продолжай стенограмму.\n\nСообщение: ${latest.take(1800)}"
+        val lastUserIndex = (messages.length() - 1 downTo 0).firstOrNull { index ->
+            messages.optJSONObject(index)?.optString("role") == "user"
+        } ?: return "Пользователь начал новый разговор."
+        val latest = messages.optJSONObject(lastUserIndex)?.optString("text", "")?.trim().orEmpty()
+        val previous = buildList {
+            for (i in (lastUserIndex - 1 downTo 0).take(6).reversed()) {
+                val item = messages.optJSONObject(i) ?: continue
+                val role = if (item.optString("role") == "user") "Пользователь" else "VOX"
+                val text = item.optString("text", "").trim()
+                if (text.isNotBlank()) add("$role: ${text.take(420)}")
+            }
+        }
+        return buildString {
+            if (previous.isNotEmpty()) {
+                append("КОНТЕКСТ ПРЕДЫДУЩЕГО ДИАЛОГА (это уже сказано, не повторяй):\n")
+                previous.forEach { append(it).append("\n") }
+            }
+            append("\nНОВОЕ СООБЩЕНИЕ ПОЛЬЗОВАТЕЛЯ:\n")
+            append(latest)
+            append("\n\nОТВЕТ VOX:")
+        }
     }
 
     private fun runLocalAi(raw: String) {
@@ -2322,6 +2164,99 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else -> null
     }
 
+    private fun showButtonCustomization() {
+        currentTab = "button_styles"
+        updateSnowControls()
+        val navIds = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
+        val extraIds = listOf("model", "mic", "send")
+        val names = mapOf(
+            "conversation" to "Разговор", "commands" to "Команды", "plans" to "Планы",
+            "smart" to "Умно", "chains" to "Цепи", "open" to "Открыть",
+            "create" to "Создать", "settings" to "Настройки",
+            "model" to "Выбор модели AI", "mic" to "Микрофон", "send" to "Отправка сообщения"
+        )
+        val visibility = (navIds + extraIds).associateWith { buttonVisible(it) }.toMutableMap()
+        visibility["settings"] = true
+        var order = buttonOrder().toMutableList()
+        var scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140)
+        lateinit var render: () -> Unit
+        render = {
+            body.removeAllViews()
+            body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+            body.addView(label("Кнопки на экране", 27f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+            body.addView(label("Меняй порядок, размер и видимость. Изменения вступят в силу только после подтверждения.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+            body.addView(label("НИЖНЯЯ ПАНЕЛЬ · ПОРЯДОК", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(7)) })
+            order.forEachIndexed { index, id ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = glass(14)
+                    setPadding(dp(10), dp(7), dp(7), dp(7))
+                }
+                val check = CheckBox(this).apply {
+                    text = names[id] ?: id
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    isChecked = visibility[id] ?: true
+                    isEnabled = id != "settings"
+                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
+                }
+                row.addView(check, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(label("↑", 20f, if (index > 0) accent else muted, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    isEnabled = index > 0
+                    setOnClickListener { if (index > 0) { val v = order.removeAt(index); order.add(index - 1, v); render() } }
+                })
+                row.addView(label("↓", 20f, if (index < order.lastIndex) accent else muted, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    isEnabled = index < order.lastIndex
+                    setOnClickListener { if (index < order.lastIndex) { val v = order.removeAt(index); order.add(index + 1, v); render() } }
+                })
+                body.addView(row, fullLp(bottom = 5))
+            }
+            body.addView(label("ПАНЕЛЬ ВВОДА", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(7)) })
+            extraIds.forEach { id ->
+                val check = CheckBox(this).apply {
+                    text = names[id] ?: id
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    isChecked = visibility[id] ?: true
+                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
+                }
+                body.addView(check, fullLp(bottom = 3))
+            }
+            val sizeLabel = label("Размер кнопок: $scale%", 12f, muted)
+            body.addView(sizeLabel, fullLp(top = 12, bottom = 3))
+            body.addView(SeekBar(this).apply {
+                max = 70
+                progress = scale - 70
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        scale = value + 70
+                        sizeLabel.text = "Размер кнопок: $scale%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }, fullLp(bottom = 12))
+            body.addView(actionChip("ПОДТВЕРДИТЬ") {
+                val edit = prefs.edit().putString("style_button_order", JSONArray(order).toString())
+                    .putInt("style_button_scale", scale)
+                visibility.forEach { (id, shown) -> edit.putBoolean("style_button_visible_$id", if (id == "settings") true else shown) }
+                edit.apply()
+                buildUi()
+                setStatus("Расположение кнопок сохранено")
+            }, fullLp(bottom = 7))
+            body.addView(actionChip("ОТМЕНИТЬ") { showStyles() }, fullLp(bottom = 7))
+            animateScreen()
+        }
+        render()
+    }
+
     private fun showStyles() {
         currentTab = "styles"
         updateSnowControls()
@@ -2470,8 +2405,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .remove("style_button_visible_plans").remove("style_button_visible_smart")
                 .remove("style_button_visible_chains").remove("style_button_visible_open")
                 .remove("style_button_visible_create").remove("style_button_visible_model")
-                .remove("style_button_visible_mic").remove("style_button_visible_send")
-                .remove("style_free_layout").apply()
+                .remove("style_button_visible_mic").remove("style_button_visible_send").apply()
             applyBackdrop()
             showStyles()
         }, fullLp(top = 12, bottom = 8))
