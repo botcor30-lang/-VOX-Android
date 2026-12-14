@@ -1694,7 +1694,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = dp(1.4f).toInt().toFloat()
+            strokeWidth = dp(1).toFloat() * 1.4f
         }
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(52, 0, 0, 0)
@@ -1794,7 +1794,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             shinePaint.color = Color.argb(135, 255, 255, 255)
             canvas.drawArc(w * 0.20f, h * 0.16f, w * 0.73f, h * 0.70f, 198f, 62f, false, shinePaint)
             shinePaint.color = Color.argb(58, 235, 252, 255)
-            shinePaint.strokeWidth = dp(0.8f).toInt().coerceAtLeast(1).toFloat()
+            shinePaint.strokeWidth = (resources.displayMetrics.density * 0.8f).coerceAtLeast(1f)
             canvas.drawArc(w * 0.24f, h * 0.22f, w * 0.79f, h * 0.77f, 18f, 48f, false, shinePaint)
 
             if (splash > 0f && splash < 1f) {
