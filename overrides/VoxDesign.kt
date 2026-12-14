@@ -38,10 +38,11 @@ import android.widget.EditText
  *  - DEEP:   overlays (drawer, sheets). Nearly opaque so text always keeps contrast.
  *  - ACCENT: primary action. Filled with the user's accent colour.
  *  - DANGER: destructive action.
+ *  - PEARL:  no fill, only a pearl iridescent rim. For surfaces that keep their own colour (chat bubbles).
  *
  * All drawing objects are allocated once per size change, never per frame.
  */
-enum class VoxMaterial { MATTE, LIQUID, DEEP, ACCENT, DANGER }
+enum class VoxMaterial { MATTE, LIQUID, DEEP, ACCENT, DANGER, PEARL }
 
 object VoxColors {
     fun withAlpha(color: Int, alpha: Int): Int =
@@ -76,7 +77,7 @@ class VoxGlassDrawable(
     private val clip = Path()
     private var effectiveRadius = radius
     private var pressedState = false
-    private val hasIris = material == VoxMaterial.LIQUID
+    private val hasIris = material == VoxMaterial.LIQUID || material == VoxMaterial.PEARL
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
@@ -115,6 +116,11 @@ class VoxGlassDrawable(
                 fill = intArrayOf(VoxColors.withAlpha(VoxColors.lighten(tint, 0.10f), 128), VoxColors.withAlpha(tint, 62))
                 rimColors = intArrayOf(VoxColors.withAlpha(VoxColors.lighten(tint, 0.55f), 200), VoxColors.withAlpha(tint, 74))
                 sheenAlpha = 34
+            }
+            VoxMaterial.PEARL -> {
+                fill = intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(0, 255, 255, 255))
+                rimColors = intArrayOf(Color.argb(120, 255, 255, 255), Color.argb(38, 210, 220, 226))
+                sheenAlpha = 14
             }
             VoxMaterial.DANGER -> {
                 fill = intArrayOf(Color.argb(104, 222, 92, 92), Color.argb(50, 190, 70, 70))
