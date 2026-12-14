@@ -254,7 +254,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
         val liquidIndicator = LiquidNavIndicator(this)
-        dock.addView(liquidIndicator, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.START))
+        dock.addView(liquidIndicator, FrameLayout.LayoutParams(dp(42), dp(48), Gravity.TOP or Gravity.START))
         val navActions = mapOf<String, () -> Unit>(
             "conversation" to { showConversation() },
             "commands" to { showCommands() },
@@ -266,19 +266,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "settings" to { showSettings() }
         )
         val navIds = buttonOrder()
+        val navViews = mutableListOf<LinearLayout>()
         navIds.forEachIndexed { index, id ->
             val item = navButtonInfo(id)
             if (item != null) {
-                navRow.addView(navItem(item.first, item.second) {
+                val navView = navItem(item.first, item.second) {
+                    navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
                     liquidIndicator.moveTo(index, true)
                     navActions[id]?.invoke()
-                }, weightLp())
+                }
+                navViews.add(navView)
+                navRow.addView(navView, weightLp())
             }
         }
         dock.addView(navRow, FrameLayout.LayoutParams(-1, -1))
         navRow.post {
             val first = navRow.getChildAt(0)
-            if (first != null) liquidIndicator.moveTo(0, false)
+            if (first != null) {
+                setNavItemSelected(first, true)
+                liquidIndicator.moveTo(0, false)
+            }
         }
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root)
@@ -1680,67 +1687,98 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         elevation = 0f
         setPadding(dp((2 * scale).toInt()), dp((5 * scale).toInt()), dp((2 * scale).toInt()), dp((5 * scale).toInt()))
-        addView(label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER })
-        addView(label(title, 10f * scale, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp((4 * scale).toInt()), 0, 0) })
+        val iconView = label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER }
+        val titleView = label(title, 10f * scale, muted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp((4 * scale).toInt()), 0, 0)
+        }
+        tag = Pair(iconView, titleView)
+        addView(iconView)
+        addView(titleView)
         setOnClickListener { action() }
     }
 
+    private fun setNavItemSelected(item: View, selected: Boolean) {
+        val views = item.tag as? Pair<*, *> ?: return
+        (views.first as? TextView)?.setTextColor(if (selected) accent else white)
+        (views.second as? TextView)?.setTextColor(if (selected) accent else muted)
+    }
+
     private inner class LiquidNavIndicator(context: Context) : View(context) {
-        private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = dp(1).toFloat()
         }
-        private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val chromaticPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
-            strokeWidth = dp(1).toFloat() * 1.4f
+            strokeJoin = Paint.Join.ROUND
+            strokeWidth = dp(1.7f.toInt()).toFloat()
+        }
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = dp(1).toFloat()
         }
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(52, 0, 0, 0)
-            maskFilter = android.graphics.BlurMaskFilter(dp(3).toFloat(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+            color = Color.argb(45, 0, 0, 0)
+            maskFilter = android.graphics.BlurMaskFilter(dp(5).toFloat(), android.graphics.BlurMaskFilter.Blur.NORMAL)
         }
-        private var splash = 0f
+        private val lensRect = android.graphics.RectF()
+        private val lensPath = Path()
+        private val segmentPath = Path()
+        private var phase = 0.18f
         private var moveAnimator: ValueAnimator? = null
-        private var splashAnimator: ValueAnimator? = null
-        private val dropletPath = Path()
-        private val oval = android.graphics.RectF()
+        private var iridescenceAnimator: ValueAnimator? = null
 
         fun moveTo(index: Int, animated: Boolean) {
             val dock = parent as? FrameLayout ?: return
             val row = dock.getChildAt(dock.childCount - 1) as? LinearLayout ?: return
             val item = row.getChildAt(index) ?: return
-            val x = item.x + item.width / 2f - width / 2f
-            val y = item.y + item.height / 2f - height / 2f
+            val params = (layoutParams as? FrameLayout.LayoutParams)
+                ?: FrameLayout.LayoutParams(dp(42), dp(48), Gravity.TOP or Gravity.START)
+            params.width = (item.width - dp(2)).coerceAtLeast(dp(30))
+            params.height = (item.height - dp(2)).coerceAtLeast(dp(40))
+            layoutParams = params
+            val targetX = item.x + (item.width - params.width) / 2f
+            val targetY = item.y + (item.height - params.height) / 2f
             moveAnimator?.cancel()
+            iridescenceAnimator?.cancel()
             if (animated && isLaidOut) {
                 val fromX = translationX
                 val fromY = translationY
+                scaleX = 0.94f
+                scaleY = 0.96f
                 moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 620L
-                    interpolator = android.view.animation.PathInterpolator(0.22f, 0.78f, 0.18f, 1f)
+                    duration = 640L
+                    interpolator = android.view.animation.PathInterpolator(0.18f, 0.78f, 0.2f, 1f)
                     addUpdateListener { animation ->
                         val p = animation.animatedValue as Float
                         val eased = p * p * (3f - 2f * p)
-                        translationX = fromX + (x - fromX) * eased
-                        translationY = fromY + (y - fromY) * eased
-                        // A water bead elongates slightly while moving, then settles back.
-                        val pulse = kotlin.math.sin(p * Math.PI).toFloat()
-                        scaleX = 1f + 0.16f * pulse
-                        scaleY = 1f - 0.12f * pulse
+                        val stretch = kotlin.math.sin(p * Math.PI).toFloat()
+                        translationX = fromX + (targetX - fromX) * eased
+                        translationY = fromY + (targetY - fromY) * eased
+                        scaleX = 0.94f + 0.12f * stretch
+                        scaleY = 0.96f - 0.05f * stretch
                         invalidate()
                     }
                     start()
                 }
-                splashAnimator?.cancel()
-                splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 560L
-                    addUpdateListener { splash = it.animatedValue as Float; invalidate() }
+                iridescenceAnimator = ValueAnimator.ofFloat(0.05f, 1f).apply {
+                    duration = 920L
+                    interpolator = android.view.animation.DecelerateInterpolator()
+                    addUpdateListener {
+                        phase = it.animatedValue as Float
+                        invalidate()
+                    }
                     start()
                 }
             } else {
-                translationX = x
-                translationY = y
+                translationX = targetX
+                translationY = targetY
+                scaleX = 1f
+                scaleY = 1f
             }
         }
 
@@ -1748,72 +1786,103 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             super.onDraw(canvas)
             val w = width.toFloat()
             val h = height.toFloat()
-            val cx = w * 0.5f
-            val cy = h * 0.5f
+            if (w <= 0f || h <= 0f) return
+            val inset = dp(1).toFloat()
+            lensRect.set(inset, inset, w - inset, h - inset)
+            val radius = (lensRect.height() * 0.48f).coerceAtMost(dp(24).toFloat())
+            lensPath.reset()
+            lensPath.addRoundRect(lensRect, radius, radius, Path.Direction.CW)
 
-            // A single clear water bead: subtle refraction, a cool transparent body,
-            // a thin wet edge and two restrained specular highlights.
-            oval.set(w * 0.095f, h * 0.105f, w * 0.905f, h * 0.895f)
-            dropletPath.reset()
-            dropletPath.moveTo(cx, oval.top)
-            dropletPath.cubicTo(w * 0.79f, h * 0.18f, oval.right, h * 0.39f, oval.right, cy)
-            dropletPath.cubicTo(oval.right, h * 0.78f, w * 0.69f, oval.bottom, cx, oval.bottom)
-            dropletPath.cubicTo(w * 0.31f, oval.bottom, oval.left, h * 0.78f, oval.left, cy)
-            dropletPath.cubicTo(oval.left, h * 0.39f, w * 0.21f, h * 0.18f, cx, oval.top)
-            dropletPath.close()
+            canvas.drawRoundRect(lensRect, radius, radius, shadowPaint)
 
-            canvas.drawPath(dropletPath, shadowPaint)
-
-            bodyPaint.shader = android.graphics.RadialGradient(
-                w * 0.37f, h * 0.27f, w * 0.9f,
-                intArrayOf(Color.argb(88, 245, 255, 255), Color.argb(34, 166, 207, 211), Color.argb(13, 100, 140, 147), Color.argb(5, 255, 255, 255)),
-                floatArrayOf(0f, 0.42f, 0.78f, 1f),
+            fillPaint.shader = android.graphics.RadialGradient(
+                w * 0.32f, h * 0.22f, w * 1.12f,
+                intArrayOf(
+                    Color.argb(108, 255, 255, 255),
+                    Color.argb(48, 210, 232, 238),
+                    Color.argb(22, 135, 165, 176),
+                    Color.argb(9, 255, 255, 255)
+                ),
+                floatArrayOf(0f, 0.38f, 0.76f, 1f),
                 android.graphics.Shader.TileMode.CLAMP
             )
-            canvas.drawPath(dropletPath, bodyPaint)
-            bodyPaint.shader = null
+            canvas.drawPath(lensPath, fillPaint)
+            fillPaint.shader = null
 
             rimPaint.shader = android.graphics.LinearGradient(
-                0f, oval.top, w, oval.bottom,
-                intArrayOf(Color.argb(155, 255, 255, 255), Color.argb(32, 207, 240, 244), Color.argb(105, 255, 255, 255)),
-                null, android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawPath(dropletPath, rimPaint)
-            rimPaint.shader = null
-
-            // Soft internal caustic and curved specular glints make it read as water,
-            // not as an opaque pill or a flat colored button.
-            bodyPaint.shader = android.graphics.LinearGradient(
-                w * 0.2f, h * 0.2f, w * 0.82f, h * 0.82f,
-                Color.argb(28, 255, 255, 255), Color.argb(2, 255, 255, 255),
+                0f, lensRect.top, w, lensRect.bottom,
+                intArrayOf(
+                    Color.argb(160, 255, 255, 255),
+                    Color.argb(48, 198, 226, 234),
+                    Color.argb(112, 255, 255, 255)
+                ),
+                null,
                 android.graphics.Shader.TileMode.CLAMP
             )
-            canvas.drawOval(w * 0.22f, h * 0.22f, w * 0.78f, h * 0.78f, bodyPaint)
-            bodyPaint.shader = null
+            canvas.drawPath(lensPath, rimPaint)
+            rimPaint.shader = null
 
-            shinePaint.color = Color.argb(135, 255, 255, 255)
-            canvas.drawArc(w * 0.20f, h * 0.16f, w * 0.73f, h * 0.70f, 198f, 62f, false, shinePaint)
-            shinePaint.color = Color.argb(58, 235, 252, 255)
-            shinePaint.strokeWidth = (resources.displayMetrics.density * 0.8f).coerceAtLeast(1f)
-            canvas.drawArc(w * 0.24f, h * 0.22f, w * 0.79f, h * 0.77f, 18f, 48f, false, shinePaint)
-
-            if (splash > 0f && splash < 1f) {
-                val fade = (1f - splash)
-                for (i in 0 until 7) {
-                    val angle = Math.PI * 2.0 * i / 7.0 - Math.PI / 2.0
-                    val distance = dp(9).toFloat() * splash
-                    val px = cx + kotlin.math.cos(angle).toFloat() * distance
-                    val py = cy + kotlin.math.sin(angle).toFloat() * distance
-                    val radius = dp(if (i % 3 == 0) 2 else 1).toFloat() * (0.7f + splash * 0.3f)
-                    bodyPaint.shader = android.graphics.RadialGradient(
-                        px - radius * 0.25f, py - radius * 0.3f, radius * 2.2f,
-                        intArrayOf(Color.argb((145 * fade).toInt(), 255, 255, 255), Color.argb((48 * fade).toInt(), 176, 224, 230), Color.TRANSPARENT),
-                        null, android.graphics.Shader.TileMode.CLAMP
-                    )
-                    canvas.drawCircle(px, py, radius * 2f, bodyPaint)
-                    bodyPaint.shader = null
+            val measure = android.graphics.PathMeasure(lensPath, false)
+            val length = measure.length
+            if (length > 0f) {
+                segmentPath.reset()
+                val start = (phase * length * 1.35f) % length
+                val segmentLength = length * 0.31f
+                val finish = start + segmentLength
+                if (finish <= length) {
+                    measure.getSegment(start, finish, segmentPath, true)
+                } else {
+                    measure.getSegment(start, length, segmentPath, true)
+                    measure.getSegment(0f, finish - length, segmentPath, true)
                 }
+                chromaticPaint.shader = android.graphics.SweepGradient(
+                    w * 0.5f, h * 0.5f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb(205, 255, 75, 135),
+                        Color.argb(185, 90, 210, 255),
+                        Color.argb(190, 255, 205, 105),
+                        Color.argb(150, 115, 145, 255),
+                        Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.16f, 0.38f, 0.61f, 0.82f, 1f)
+                )
+                canvas.save()
+                canvas.rotate(phase * 360f, w * 0.5f, h * 0.5f)
+                canvas.drawPath(segmentPath, chromaticPaint)
+                canvas.restore()
+                chromaticPaint.shader = null
             }
+
+            highlightPaint.color = Color.argb(155, 255, 255, 255)
+            canvas.drawArc(
+                w * 0.12f, h * 0.08f, w * 0.72f, h * 0.82f,
+                202f, 48f, false, highlightPaint
+            )
+            highlightPaint.color = Color.argb(66, 220, 246, 255)
+            highlightPaint.strokeWidth = (resources.displayMetrics.density * 0.8f).coerceAtLeast(1f)
+            canvas.drawArc(
+                w * 0.28f, h * 0.18f, w * 0.91f, h * 0.92f,
+                18f, 42f, false, highlightPaint
+            )
+
+            fillPaint.shader = android.graphics.LinearGradient(
+                0f, 0f, w * 0.7f, h,
+                Color.argb(25, 255, 255, 255),
+                Color.argb(2, 255, 255, 255),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(
+                w * 0.12f, h * 0.12f, w * 0.88f, h * 0.88f,
+                radius * 0.9f, radius * 0.9f, fillPaint
+            )
+            fillPaint.shader = null
+        }
+
+        override fun onDetachedFromWindow() {
+            moveAnimator?.cancel()
+            iridescenceAnimator?.cancel()
+            super.onDetachedFromWindow()
         }
     }
 
@@ -4340,7 +4409,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer?.dismiss()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(18, 20, 21))
+            background = liquidGlassSurface(24)
+            clipToOutline = true
+            elevation = dp(18).toFloat()
             setPadding(dp(14), dp(18), dp(14), dp(12))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -4359,10 +4430,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 alpha = 0f
                 translationX = -dp(10).toFloat()
             }
-            item.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
+            val chatCard = quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
                 openChat(id)
                 chatDrawer?.dismiss()
-            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+            }.apply {
+                background = liquidGlassSurface(16)
+                setPadding(dp(13), dp(12), dp(12), dp(12))
+                elevation = dp(2).toFloat()
+            }
+            item.addView(chatCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
             item.addView(label("×", 22f, muted).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(8), dp(8), dp(8))
@@ -4386,7 +4462,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer = PopupWindow(scroll, dp(290), -1, true).apply {
             isOutsideTouchable = true
             elevation = dp(18).toFloat()
-            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.rgb(18,20,21)); cornerRadius = dp(18).toFloat() })
+            setBackgroundDrawable(liquidGlassSurface(24))
             setOnDismissListener { chatDrawer = null }
             showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
         }
@@ -4494,6 +4570,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
+    }
+
+    private fun liquidGlassSurface(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(
+            Color.argb(82, 238, 246, 250),
+            Color.argb(44, 128, 148, 160),
+            Color.argb(25, 44, 52, 58),
+            Color.argb(38, 178, 196, 205)
+        )
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(78, 238, 248, 252))
     }
 
     private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
