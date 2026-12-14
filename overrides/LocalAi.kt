@@ -69,6 +69,30 @@ object VoxLocalAi {
         context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).edit().putString(PREF_MODEL, id).apply()
     }
 
+    /**
+     * Frees the native model when the app is backgrounded or the system is short on memory.
+     * Never blocks: if an answer is being generated the lock is busy and nothing is released.
+     * The handle is only dropped after the native side was really closed, so memory is never leaked twice.
+     */
+    fun releaseIfIdle() {
+        if (!lock.tryLock()) return
+        try {
+            val model = loadedModel ?: return
+            val closed = runCatching {
+                val closer = model.javaClass.methods.firstOrNull {
+                    it.parameterCount == 0 && it.name in setOf("close", "unload", "release", "free")
+                }
+                if (closer != null) { closer.invoke(model); true } else false
+            }.getOrDefault(false)
+            if (closed) {
+                loadedModel = null
+                loadedPath = null
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
     fun isInstalled(context: Context, id: String): Boolean {
         val model = models.firstOrNull { it.id == id } ?: return false
         val file = File(File(context.filesDir, "vox_models"), model.fileName)

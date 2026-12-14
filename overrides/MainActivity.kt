@@ -43,6 +43,14 @@ import java.util.Locale
 import kotlinx.coroutines.runBlocking
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private companion object {
+        // Process-wide: a model download must not be started twice, even after the Activity is recreated.
+        @Volatile var modelInstallRunning = false
+    }
+    private var systemTopInset = 0
+    private var restoreTab: String? = null
+    private var lastChatRenderKey = ""
+    private var lastChatRenderCount = -1
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
@@ -76,7 +84,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
     private var snowMachineButton: TextView? = null
-    private var generationProgressBar: ProgressBar? = null
+    private var generationProgressBar: VoxGlowBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
     private var aiProgressStage: String = ""
@@ -84,7 +92,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ensureBundledRollbackBackup()
+        restoreTab = savedInstanceState?.getString("vox_tab")
+        Thread { ensureBundledRollbackBackup() }.start()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -281,18 +290,69 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         dock.addView(navRow, FrameLayout.LayoutParams(-1, -1))
+        val startIndex = navIds.filter { navButtonInfo(it) != null }.indexOf(navIdForTab(restoreTab)).coerceAtLeast(0)
         navRow.post {
-            val first = navRow.getChildAt(0)
+            val first = navRow.getChildAt(startIndex)
             if (first != null) {
                 setNavItemSelected(first, true)
-                liquidIndicator.moveTo(0, false)
+                liquidIndicator.moveTo(startIndex, false)
             }
         }
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(75)))
         setContentView(root)
+        installSystemInsets(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
-        showConversation()
+        showRestoredScreen()
+    }
+
+    // Android 15 enforces edge-to-edge for targetSdk 35. Without insets the top bar and the dock sit under system bars.
+    private fun installSystemInsets(root: View) {
+        if (Build.VERSION.SDK_INT < 30) return
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        val base = intArrayOf(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val types = android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.displayCutout()
+            val bars = insets.getInsets(types)
+            systemTopInset = bars.top
+            view.setPadding(base[0] + bars.left, base[1] + bars.top, base[2] + bars.right, base[3] + bars.bottom)
+            insets
+        }
+        root.requestApplyInsets()
+    }
+
+    private fun showRestoredScreen() {
+        val tab = restoreTab
+        restoreTab = null
+        when (tab) {
+            "commands" -> showCommands()
+            "plans" -> showPlans()
+            "smart_planner" -> showSmartPlanner()
+            "action_chains" -> showActionChains()
+            "settings" -> showSettings()
+            "history" -> showHistory()
+            "history_search" -> showHistorySearch()
+            "local_models" -> showLocalModels()
+            "ai_personality" -> showAiPersonalitySettings()
+            "button_styles" -> showButtonCustomization()
+            "styles" -> showStyles()
+            "customization" -> showInterfaceCustomization()
+            "voice" -> showVoiceSettings()
+            "chain_window_styles" -> showChainWindowCustomization()
+            else -> showConversation()
+        }
+    }
+
+    private fun navIdForTab(tab: String?): String = when (tab) {
+        "commands" -> "commands"
+        "plans" -> "plans"
+        "smart_planner" -> "smart"
+        "action_chains" -> "chains"
+        "settings", "history", "history_search", "local_models", "ai_personality", "button_styles",
+        "styles", "customization", "voice", "chain_window_styles" -> "settings"
+        else -> "conversation"
     }
 
     private fun promptOptions(): List<String> = listOf(
@@ -343,6 +403,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         refreshHomePrompt()
         scheduleHourlyPromptRefresh()
+        refreshConversationIfStale()
+    }
+
+    // A local-model answer may be saved while the screen was away or being recreated.
+    private fun refreshConversationIfStale() {
+        if (!::body.isInitialized || currentTab != "conversation") return
+        val count = currentChat().optJSONArray("messages")?.length() ?: 0
+        if (count != lastChatRenderCount) showConversation()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("vox_tab", currentTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        // Do not hold the microphone while the app is not on screen.
+        if (isListening) {
+            try { stopListening() } catch (_: Exception) {}
+            voiceDictationActive = false
+            refreshSendButton()
+        }
+        super.onStop()
+    }
+
+    // 4–6 GB phones: give the native model back to the system when the app goes to the background.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            VoxLocalAi.releaseIfIdle()
+        }
     }
 
     private fun showHome() {
@@ -388,12 +480,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             generationProgressLabel = label("QWEN · $aiProgressPercent%", 10f, accent, true)
             progressBlock.addView(generationProgressLabel)
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = aiProgressPercent
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 52, 54))
-            }
+            val bar = VoxGlowBar(this, accent).apply { progress = aiProgressPercent }
             generationProgressBar = bar
             progressBlock.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
             progressBlock.addView(label(aiProgressStage, 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
@@ -1611,7 +1698,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    // Scales with the screen instead of a fixed 300dp: more room on tall phones, still usable on small ones.
+    private fun historyHeight(): Int = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceIn(dp(240), dp(480))
+
     private fun chatHistoryScroll(messages: JSONArray): ScrollView {
+        lastChatRenderKey = prefs.getString("current_chat_id", "") ?: ""
+        lastChatRenderCount = messages.length()
         val historyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (i in 0 until messages.length()) {
             val message = messages.optJSONObject(i) ?: continue
@@ -1628,7 +1720,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isVerticalScrollBarEnabled = true
             visibility = if (historyContent.childCount == 0) View.GONE else View.VISIBLE
             addView(historyContent, ViewGroup.LayoutParams(-1, -2))
-            layoutParams = fullLp().apply { height = dp(300) }
+            layoutParams = fullLp().apply { height = historyHeight() }
             setOnTouchListener { view, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
                     event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
@@ -1733,10 +1825,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         init {
             isClickable = false
+        }
+
+        // The edge breathes once after the droplet lands, then the view goes completely still (no endless redraw).
+        private fun settle() {
+            idleAnimator?.cancel()
             idleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 3000L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
+                duration = 1600L
+                interpolator = LinearInterpolator()
                 addUpdateListener { phase = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -1775,6 +1871,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 stretchY = 1f
                 invalidate()
             }
+            if (animated) settle()
             invalidate()
         }
 
@@ -2226,12 +2323,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    // Single entry point for model downloads: one at a time, callbacks only touch the UI while it is alive.
+    private fun startModelInstall(model: VoxModelInfo, onStage: (String, Int) -> Unit, onDone: (Throwable?) -> Unit) {
+        if (modelInstallRunning) {
+            Toast.makeText(this, "Загрузка модели уже идёт", Toast.LENGTH_SHORT).show()
+            return
+        }
+        modelInstallRunning = true
+        val appContext = applicationContext
+        Thread {
+            var failure: Throwable? = null
+            try {
+                runBlocking {
+                    VoxLocalAi.installModel(appContext, model.id) { stage, percent ->
+                        runOnUiThread { if (!isFinishing && !isDestroyed) onStage(stage, percent) }
+                    }
+                }
+            } catch (error: Throwable) {
+                failure = error
+            } finally {
+                modelInstallRunning = false
+            }
+            runOnUiThread { if (!isFinishing && !isDestroyed) onDone(failure) }
+        }.start()
+    }
+
     private fun runLocalAi(raw: String) {
         if (activeChainRunToken != null) chainWaitingForAi = true
         stopAiProgress()
         updateAiProgress(3, "Подготовка локальной модели…")
         setStatus("Локальная модель готовится к ответу…")
         homePromptView?.text = "Локальная модель готовится к ответу…"
+        val targetChatId = prefs.getString("current_chat_id", "") ?: ""
         Thread {
             try {
                 val prompt = localAiPrompt()
@@ -2252,6 +2375,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 runOnUiThread {
+                    // Persist first: the answer is lost for good if the screen was recreated while the model was thinking.
+                    addHistory(raw, answer)
+                    appendChatMessage("assistant", answer, targetChatId)
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     stopAiProgress()
                     updateAiProgress(100, "Готово")
@@ -2259,8 +2385,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         answer.contains("<!doctype", ignoreCase = true)
                     setStatus(if (isCode) "HTML / код подготовлен локальной моделью" else answer)
                     if (isCode) speak("Код подготовлен. Посмотри результат в сообщении.") else speak(answer)
-                    addHistory(raw, answer)
-                    appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
                     else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
@@ -2274,17 +2398,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
+                    val fallback = conversationReply(raw)
+                    val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
+                    addHistory(raw, message)
+                    appendChatMessage("assistant", message, targetChatId)
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     stopAiProgress()
                     aiProgressPercent = -1
                     generationProgressBar = null
                     generationProgressLabel = null
-                    val fallback = conversationReply(raw)
-                    val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
                     setStatus(message)
                     speak(fallback)
-                    addHistory(raw, message)
-                    appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
                     else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     continueChainAfterAi()
@@ -2573,42 +2697,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }, fullLp(bottom = 7))
                 addView(actionChip(if (installed) "АКТИВИРОВАТЬ" else "УСТАНОВИТЬ ПОСЛЕ ВЫБОРА") {
                     VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    if (installed) {
+                        Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                        showLocalModels()
+                        return@actionChip
+                    }
                     val progressCard = card()
                     val progressText = label("Подготовка " + model.name + "…", 11f, accent, true)
-                    val progressBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
-                        max = 100
-                        progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                    }
+                    val progressBar = VoxGlowBar(this@MainActivity, accent)
                     progressCard.addView(progressText)
-                    progressCard.addView(progressBar, fullLp(top = 8))
+                    progressCard.addView(progressBar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
                     body.addView(progressCard, 0, fullLp(bottom = 10))
-                    Thread {
-                        try {
-                            runBlocking {
-                                VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
-                                    runOnUiThread {
-                                        if (!isFinishing && !isDestroyed) {
-                                            progressText.text = stage
-                                            progressBar.progress = percent
-                                        }
-                                    }
-                                }
+                    startModelInstall(model,
+                        onStage = { stage, percent -> progressText.text = stage; progressBar.progress = percent },
+                        onDone = { error ->
+                            if (error == null) {
+                                setStatus("Локальная модель готова: " + model.name)
+                                showLocalModels()
+                            } else {
+                                progressText.text = "Ошибка установки: " + (error.message ?: "неизвестная ошибка")
+                                setStatus("Не удалось установить модель")
                             }
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
-                                    setStatus("Локальная модель готова: " + model.name)
-                                    showLocalModels()
-                                }
-                            }
-                        } catch (error: Throwable) {
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
-                                    progressText.text = "Ошибка установки: " + (error.message ?: "неизвестная ошибка")
-                                    setStatus("Не удалось установить модель")
-                                }
-                            }
-                        }
-                    }.start()
+                        })
                 }, fullLp())
             }, fullLp(bottom = 10))
         }
@@ -4292,9 +4402,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("chats", next.toString()).apply()
     }
 
-    private fun appendChatMessage(role: String, text: String) {
+    private fun appendChatMessage(role: String, text: String, chatId: String? = null) {
         if (text.isBlank()) return
-        val chat = currentChat()
+        val chat = chatId?.takeIf { it.isNotBlank() }?.let { wanted ->
+            val all = loadChats()
+            (0 until all.length()).mapNotNull { all.optJSONObject(it) }.firstOrNull { it.optString("id") == wanted }
+        } ?: currentChat()
         val messages = chat.optJSONArray("messages") ?: JSONArray()
         messages.put(JSONObject().put("role", role).put("text", text).put("time", System.currentTimeMillis()))
         chat.put("messages", messages).put("updated", System.currentTimeMillis())
@@ -4309,6 +4422,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun createNewChat() {
+        // Reuse the current chat if it is still empty instead of piling up "Новый чат" entries.
+        val current = currentChat()
+        if ((current.optJSONArray("messages")?.length() ?: 0) == 0) {
+            showingChatId = current.optString("id")
+            showConversation()
+            chatDrawer?.dismiss()
+            return
+        }
         val id = System.currentTimeMillis().toString()
         val all = loadChats()
         all.put(JSONObject().put("id", id).put("title", "Новый чат").put("updated", System.currentTimeMillis()).put("messages", JSONArray()))
@@ -4318,7 +4439,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer?.dismiss()
     }
 
-    private fun deleteChat(id: String) {
+    private fun deleteChat(id: String, rebuildDrawer: Boolean = true) {
+        var createdFresh = false
         val all = loadChats()
         val remaining = JSONArray()
         for (i in 0 until all.length()) {
@@ -4342,6 +4464,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .put("updated", System.currentTimeMillis())
                     .put("messages", JSONArray()))
                 nextId = freshId
+                createdFresh = true
             }
         }
 
@@ -4354,8 +4477,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             showingChatId = nextId
             showConversation()
         }
-        chatDrawer?.dismiss()
-        showChatDrawer()
+        if (rebuildDrawer || createdFresh) {
+            chatDrawer?.dismiss()
+            showChatDrawer()
+        }
     }
 
     private fun openChat(id: String) {
@@ -4418,11 +4543,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         .setNegativeButton("Отмена", null)
                         .setPositiveButton("Удалить") { _, _ ->
                             item.animate().cancel()
-                            item.animate().alpha(0f).translationX(-dp(26).toFloat()).scaleY(0.82f)
-                                .setDuration(220L)
-                                .setInterpolator(android.view.animation.AccelerateInterpolator())
-                                .withEndAction { deleteChat(id) }
-                                .start()
+                            VoxMotion.collapse(item) {
+                                (item.parent as? ViewGroup)?.removeView(item)
+                                deleteChat(id, rebuildDrawer = false)
+                            }
                         }
                         .show()
                 }
@@ -4440,7 +4564,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             elevation = dp(18).toFloat()
             setBackgroundDrawable(chatDrawerGlass(24))
             setOnDismissListener { chatDrawer = null }
-            showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
+            showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), systemTopInset + dp(10))
         }
         scroll.animate().alpha(1f).translationX(0f).setDuration(280)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
@@ -4458,8 +4582,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val old = prefs.getString("history", "") ?: ""
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val line = "$time  ·  $command  ·  $result"
-        prefs.edit().putString("history", (line + "\n" + old).lines().take(5000).joinToString("\n")).apply()
-        prefs.edit().putString("last_transcript", "«$command»").apply()
+        prefs.edit()
+            .putString("history", (line + "\n" + old).lines().take(5000).joinToString("\n"))
+            .putString("last_transcript", "«$command»")
+            .apply()
     }
 
     private fun setStatus(value: String) {
@@ -4501,6 +4627,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        stopAiProgress()
+        chainActivityAnimator?.cancel()
+        chainActivityAnimator = null
+        try { chatDrawer?.dismiss() } catch (_: Exception) {}
+        chatDrawer = null
+        generationProgressBar = null
+        generationProgressLabel = null
         homePromptView = null
         speech?.cancel()
         speech?.destroy()
