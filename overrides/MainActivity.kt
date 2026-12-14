@@ -1714,7 +1714,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
-            strokeWidth = dp(1.7f.toInt()).toFloat()
+            strokeWidth = dp(2).toFloat()
         }
         private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
