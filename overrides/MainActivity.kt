@@ -242,19 +242,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = FrameLayout(this).apply {
-            background = glass(22)
-            elevation = dp(4).toFloat()
+            background = matteNavGlass(40)
+            elevation = dp(5).toFloat()
             clipToPadding = false
             clipChildren = false
         }
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), dp(6), dp(5), dp(6))
+            setPadding(dp(10), dp(5), dp(10), dp(5))
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
         val liquidIndicator = LiquidNavIndicator(this)
-        dock.addView(liquidIndicator, FrameLayout.LayoutParams(dp(42), dp(48), Gravity.TOP or Gravity.START))
+        dock.addView(liquidIndicator, FrameLayout.LayoutParams(-1, -1))
         val navActions = mapOf<String, () -> Unit>(
             "conversation" to { showConversation() },
             "commands" to { showCommands() },
@@ -273,6 +273,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val navView = navItem(item.first, item.second) {
                     navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
                     liquidIndicator.moveTo(index, true)
+                    liquidIndicator.splashAt(index)
                     navActions[id]?.invoke()
                 }
                 navViews.add(navView)
@@ -287,7 +288,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 liquidIndicator.moveTo(0, false)
             }
         }
-        root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(75)))
         setContentView(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
@@ -1679,23 +1680,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
-        val scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
         background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         elevation = 0f
-        setPadding(dp((2 * scale).toInt()), dp((5 * scale).toInt()), dp((2 * scale).toInt()), dp((5 * scale).toInt()))
-        val iconView = label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER }
-        val titleView = label(title, 10f * scale, muted, true).apply {
+        setPadding(dp(1), dp(4), dp(1), dp(4))
+        val iconView = label(icon, 20f, white, true).apply { gravity = Gravity.CENTER }
+        val titleView = label(title, 8.5f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp((4 * scale).toInt()), 0, 0)
+            setPadding(0, dp(2), 0, 0)
+            maxLines = 1
+            includeFontPadding = false
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
         addView(titleView)
-        setOnClickListener { action() }
+        setOnClickListener {
+            iconView.animate().cancel()
+            iconView.animate().translationY(-dp(3).toFloat()).scaleX(1.1f).scaleY(1.1f).setDuration(150L)
+                .withEndAction { iconView.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(190L).start() }.start()
+            action()
+        }
     }
 
     private fun setNavItemSelected(item: View, selected: Boolean) {
@@ -1705,183 +1712,145 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private inner class LiquidNavIndicator(context: Context) : View(context) {
-        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(1).toFloat()
-        }
-        private val chromaticPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            strokeWidth = dp(2).toFloat()
-        }
-        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeWidth = dp(1).toFloat()
-        }
-        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(45, 0, 0, 0)
-            maskFilter = android.graphics.BlurMaskFilter(dp(5).toFloat(), android.graphics.BlurMaskFilter.Blur.NORMAL)
-        }
-        private val lensRect = android.graphics.RectF()
-        private val lensPath = Path()
-        private val segmentPath = Path()
-        private var phase = 0.18f
+        private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
+        private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
+        private val splashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val blob = Path()
+        private var selectedIndex = 0
+        private var morph = 0f
+        private var phase = 0f
+        private var stretchX = 1f
+        private var stretchY = 1f
+        private var splashProgress = 1f
+        private var splashX = 0f
+        private var splashY = 0f
+        private var splashParticles = emptyList<FloatArray>()
         private var moveAnimator: ValueAnimator? = null
-        private var iridescenceAnimator: ValueAnimator? = null
+        private var morphAnimator: ValueAnimator? = null
+        private var splashAnimator: ValueAnimator? = null
+        private var idleAnimator: ValueAnimator? = null
+
+        init {
+            isClickable = false
+            idleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 3000L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                addUpdateListener { phase = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        }
+
+        private fun row(): LinearLayout? = (parent as? FrameLayout)?.let { it.getChildAt(it.childCount - 1) as? LinearLayout }
 
         fun moveTo(index: Int, animated: Boolean) {
-            val dock = parent as? FrameLayout ?: return
-            val row = dock.getChildAt(dock.childCount - 1) as? LinearLayout ?: return
-            val item = row.getChildAt(index) ?: return
-            val params = (layoutParams as? FrameLayout.LayoutParams)
-                ?: FrameLayout.LayoutParams(dp(42), dp(48), Gravity.TOP or Gravity.START)
-            params.width = (item.width - dp(2)).coerceAtLeast(dp(30))
-            params.height = (item.height - dp(2)).coerceAtLeast(dp(40))
-            layoutParams = params
-            val targetX = item.x + (item.width - params.width) / 2f
-            val targetY = item.y + (item.height - params.height) / 2f
+            val items = row() ?: return
+            if (items.childCount == 0 || index !in 0 until items.childCount) return
+            selectedIndex = index
             moveAnimator?.cancel()
-            iridescenceAnimator?.cancel()
+            morphAnimator?.cancel()
             if (animated && isLaidOut) {
-                val fromX = translationX
-                val fromY = translationY
-                scaleX = 0.94f
-                scaleY = 0.96f
-                moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 640L
-                    interpolator = android.view.animation.PathInterpolator(0.18f, 0.78f, 0.2f, 1f)
-                    addUpdateListener { animation ->
-                        val p = animation.animatedValue as Float
-                        val eased = p * p * (3f - 2f * p)
-                        val stretch = kotlin.math.sin(p * Math.PI).toFloat()
-                        translationX = fromX + (targetX - fromX) * eased
-                        translationY = fromY + (targetY - fromY) * eased
-                        scaleX = 0.94f + 0.12f * stretch
-                        scaleY = 0.96f - 0.05f * stretch
+                morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 620L
+                    interpolator = android.view.animation.OvershootInterpolator(1.05f)
+                    addUpdateListener {
+                        val p = it.animatedValue as Float
+                        val wave = kotlin.math.sin(p * Math.PI).toFloat()
+                        stretchX = 1f + 0.48f * wave
+                        stretchY = 1f - 0.27f * wave
+                        morph = p
                         invalidate()
                     }
                     start()
                 }
-                iridescenceAnimator = ValueAnimator.ofFloat(0.05f, 1f).apply {
-                    duration = 920L
-                    interpolator = android.view.animation.DecelerateInterpolator()
-                    addUpdateListener {
-                        phase = it.animatedValue as Float
-                        invalidate()
-                    }
+                moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 620L
+                    interpolator = android.view.animation.PathInterpolator(0.34f, 1.56f, 0.64f, 1f)
+                    addUpdateListener { invalidate() }
                     start()
                 }
             } else {
-                translationX = targetX
-                translationY = targetY
-                scaleX = 1f
-                scaleY = 1f
+                stretchX = 1f
+                stretchY = 1f
+                invalidate()
+            }
+            invalidate()
+        }
+
+        fun splashAt(index: Int) {
+            val item = row()?.getChildAt(index) ?: return
+            splashX = item.x + item.width / 2f
+            splashY = item.y + item.height / 2f
+            splashParticles = (0 until 6).map {
+                val angle = Math.random() * Math.PI * 2.0
+                val distance = dp((10 + Math.random() * 40).toInt()).toFloat()
+                floatArrayOf(kotlin.math.cos(angle).toFloat() * distance, kotlin.math.sin(angle).toFloat() * distance - dp(10), dp((4 + Math.random() * 8).toInt()).toFloat())
+            }
+            splashAnimator?.cancel()
+            splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 700L
+                interpolator = android.view.animation.DecelerateInterpolator()
+                addUpdateListener { splashProgress = it.animatedValue as Float; invalidate() }
+                start()
             }
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val w = width.toFloat()
-            val h = height.toFloat()
-            if (w <= 0f || h <= 0f) return
-            val inset = dp(1).toFloat()
-            lensRect.set(inset, inset, w - inset, h - inset)
-            val radius = (lensRect.height() * 0.48f).coerceAtMost(dp(24).toFloat())
-            lensPath.reset()
-            lensPath.addRoundRect(lensRect, radius, radius, Path.Direction.CW)
-
-            canvas.drawRoundRect(lensRect, radius, radius, shadowPaint)
-
-            fillPaint.shader = android.graphics.RadialGradient(
-                w * 0.32f, h * 0.22f, w * 1.12f,
-                intArrayOf(
-                    Color.argb(108, 255, 255, 255),
-                    Color.argb(48, 210, 232, 238),
-                    Color.argb(22, 135, 165, 176),
-                    Color.argb(9, 255, 255, 255)
-                ),
-                floatArrayOf(0f, 0.38f, 0.76f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
+            val items = row() ?: return
+            if (selectedIndex !in 0 until items.childCount) return
+            val item = items.getChildAt(selectedIndex)
+            val cx = item.x + item.width / 2f
+            val cy = item.y + item.height / 2f
+            val size = dp(50).toFloat()
+            val half = size / 2f
+            val wobble = kotlin.math.sin(phase * Math.PI).toFloat() * 0.035f
+            val left = cx - half
+            val top = cy - half
+            val right = cx + half
+            val bottom = cy + half
+            val radii = floatArrayOf(
+                size * (0.50f + wobble), size * (0.50f - wobble),
+                size * (0.50f - wobble), size * (0.50f + wobble),
+                size * (0.50f + wobble), size * (0.50f - wobble),
+                size * (0.50f - wobble), size * (0.50f + wobble)
             )
-            canvas.drawPath(lensPath, fillPaint)
-            fillPaint.shader = null
+            blob.reset()
+            blob.addRoundRect(left, top, right, bottom, radii, Path.Direction.CW)
+            canvas.save()
+            canvas.scale(stretchX, stretchY, cx, cy)
+            blobPaint.shader = android.graphics.LinearGradient(left, top, right, bottom,
+                intArrayOf(Color.argb(78,255,255,255), Color.argb(38,225,232,235), Color.argb(24,125,137,145)),
+                null, android.graphics.Shader.TileMode.CLAMP)
+            blobPaint.setShadowLayer(dp(4).toFloat(), 0f, dp(2).toFloat(), Color.argb(90,0,0,0))
+            canvas.drawPath(blob, blobPaint)
+            blobPaint.clearShadowLayer()
+            blobPaint.shader = null
+            edgePaint.color = Color.argb(145,255,255,255)
+            canvas.drawPath(blob, edgePaint)
+            shinePaint.color = Color.argb(125,255,255,255)
+            canvas.drawArc(left + dp(7), top + dp(5), right - dp(7), bottom - dp(6), 205f, 62f, false, shinePaint)
+            canvas.restore()
 
-            rimPaint.shader = android.graphics.LinearGradient(
-                0f, lensRect.top, w, lensRect.bottom,
-                intArrayOf(
-                    Color.argb(160, 255, 255, 255),
-                    Color.argb(48, 198, 226, 234),
-                    Color.argb(112, 255, 255, 255)
-                ),
-                null,
-                android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawPath(lensPath, rimPaint)
-            rimPaint.shader = null
-
-            val measure = android.graphics.PathMeasure(lensPath, false)
-            val length = measure.length
-            if (length > 0f) {
-                segmentPath.reset()
-                val start = (phase * length * 1.35f) % length
-                val segmentLength = length * 0.31f
-                val finish = start + segmentLength
-                if (finish <= length) {
-                    measure.getSegment(start, finish, segmentPath, true)
-                } else {
-                    measure.getSegment(start, length, segmentPath, true)
-                    measure.getSegment(0f, finish - length, segmentPath, true)
+            if (splashProgress < 1f) {
+                splashParticles.forEach { p ->
+                    splashPaint.color = Color.argb(((1f - splashProgress) * 145).toInt().coerceIn(0,145),255,255,255)
+                    splashPaint.setShadowLayer(dp(2).toFloat(),0f,0f,Color.WHITE)
+                    val x = splashX + p[0] * splashProgress
+                    val y = splashY + p[1] * splashProgress
+                    val radius = p[2] * (0.45f + splashProgress)
+                    canvas.drawCircle(x,y,radius,splashPaint)
                 }
-                chromaticPaint.shader = android.graphics.SweepGradient(
-                    w * 0.5f, h * 0.5f,
-                    intArrayOf(
-                        Color.TRANSPARENT,
-                        Color.argb(205, 255, 75, 135),
-                        Color.argb(185, 90, 210, 255),
-                        Color.argb(190, 255, 205, 105),
-                        Color.argb(150, 115, 145, 255),
-                        Color.TRANSPARENT
-                    ),
-                    floatArrayOf(0f, 0.16f, 0.38f, 0.61f, 0.82f, 1f)
-                )
-                canvas.save()
-                canvas.rotate(phase * 360f, w * 0.5f, h * 0.5f)
-                canvas.drawPath(segmentPath, chromaticPaint)
-                canvas.restore()
-                chromaticPaint.shader = null
+                splashPaint.clearShadowLayer()
             }
-
-            highlightPaint.color = Color.argb(155, 255, 255, 255)
-            canvas.drawArc(
-                w * 0.12f, h * 0.08f, w * 0.72f, h * 0.82f,
-                202f, 48f, false, highlightPaint
-            )
-            highlightPaint.color = Color.argb(66, 220, 246, 255)
-            highlightPaint.strokeWidth = (resources.displayMetrics.density * 0.8f).coerceAtLeast(1f)
-            canvas.drawArc(
-                w * 0.28f, h * 0.18f, w * 0.91f, h * 0.92f,
-                18f, 42f, false, highlightPaint
-            )
-
-            fillPaint.shader = android.graphics.LinearGradient(
-                0f, 0f, w * 0.7f, h,
-                Color.argb(25, 255, 255, 255),
-                Color.argb(2, 255, 255, 255),
-                android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawRoundRect(
-                w * 0.12f, h * 0.12f, w * 0.88f, h * 0.88f,
-                radius * 0.9f, radius * 0.9f, fillPaint
-            )
-            fillPaint.shader = null
         }
 
         override fun onDetachedFromWindow() {
             moveAnimator?.cancel()
-            iridescenceAnimator?.cancel()
+            morphAnimator?.cancel()
+            splashAnimator?.cancel()
+            idleAnimator?.cancel()
             super.onDetachedFromWindow()
         }
     }
@@ -2748,7 +2717,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun navButtonInfo(id: String): Pair<String, String>? = when (id) {
         "conversation" -> "◉" to "Разговор"
-        "commands" -> "⌘" to "Команды"
+        "commands" -> "Ⅱ" to "Команд"
         "plans" -> "▤" to "Планы"
         "smart" -> "◷" to "Умно"
         "chains" -> "⇢" to "Цепи"
@@ -4570,6 +4539,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
+    }
+
+    private fun matteNavGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(
+            Color.argb(42, 255, 255, 255),
+            Color.argb(24, 205, 213, 218),
+            Color.argb(34, 105, 114, 120)
+        )
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(58, 238, 244, 247))
     }
 
     private fun liquidGlassSurface(radius: Int): GradientDrawable = GradientDrawable().apply {
