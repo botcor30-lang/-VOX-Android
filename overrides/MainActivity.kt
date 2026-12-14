@@ -1757,8 +1757,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addUpdateListener {
                         val p = it.animatedValue as Float
                         val wave = kotlin.math.sin(p * Math.PI).toFloat()
-                        stretchX = 1f + 0.48f * wave
-                        stretchY = 1f - 0.27f * wave
+                        stretchX = 1f + 0.30f * wave
+                        stretchY = 1f - 0.16f * wave
                         morph = p
                         invalidate()
                     }
@@ -1823,13 +1823,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             blobPaint.shader = android.graphics.LinearGradient(left, top, right, bottom,
                 intArrayOf(Color.argb(48,255,255,255), Color.argb(22,225,232,235), Color.argb(14,125,137,145)),
                 null, android.graphics.Shader.TileMode.CLAMP)
-            blobPaint.setShadowLayer(dp(4).toFloat(), 0f, dp(2).toFloat(), Color.argb(90,0,0,0))
+            blobPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(55,0,0,0))
             canvas.drawPath(blob, blobPaint)
             blobPaint.clearShadowLayer()
             blobPaint.shader = null
-            edgePaint.color = Color.argb(145,255,255,255)
+            edgePaint.color = Color.argb(78,255,255,255)
             canvas.drawPath(blob, edgePaint)
-            shinePaint.color = Color.argb(125,255,255,255)
+            shinePaint.color = Color.argb(62,255,255,255)
             canvas.drawArc(left + dp(7), top + dp(5), right - dp(7), bottom - dp(6), 205f, 62f, false, shinePaint)
             canvas.restore()
 
