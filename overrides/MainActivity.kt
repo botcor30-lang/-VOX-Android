@@ -1784,12 +1784,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             splashY = item.y + item.height / 2f
             splashParticles = (0 until 6).map {
                 val angle = Math.random() * Math.PI * 2.0
-                val distance = dp((10 + Math.random() * 40).toInt()).toFloat()
-                floatArrayOf(kotlin.math.cos(angle).toFloat() * distance, kotlin.math.sin(angle).toFloat() * distance - dp(10), dp((4 + Math.random() * 8).toInt()).toFloat())
+                val distance = dp((5 + Math.random() * 18).toInt()).toFloat()
+                floatArrayOf(kotlin.math.cos(angle).toFloat() * distance, kotlin.math.sin(angle).toFloat() * distance - dp(4), dp((2 + Math.random() * 4).toInt()).toFloat())
             }
             splashAnimator?.cancel()
             splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 700L
+                duration = 460L
                 interpolator = android.view.animation.DecelerateInterpolator()
                 addUpdateListener { splashProgress = it.animatedValue as Float; invalidate() }
                 start()
@@ -1803,7 +1803,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val item = items.getChildAt(selectedIndex)
             val cx = item.x + item.width / 2f
             val cy = item.y + item.height / 2f
-            val size = dp(50).toFloat()
+            val size = dp(44).toFloat()
             val half = size / 2f
             val wobble = kotlin.math.sin(phase * Math.PI).toFloat() * 0.035f
             val left = cx - half
@@ -1821,7 +1821,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             canvas.save()
             canvas.scale(stretchX, stretchY, cx, cy)
             blobPaint.shader = android.graphics.LinearGradient(left, top, right, bottom,
-                intArrayOf(Color.argb(78,255,255,255), Color.argb(38,225,232,235), Color.argb(24,125,137,145)),
+                intArrayOf(Color.argb(48,255,255,255), Color.argb(22,225,232,235), Color.argb(14,125,137,145)),
                 null, android.graphics.Shader.TileMode.CLAMP)
             blobPaint.setShadowLayer(dp(4).toFloat(), 0f, dp(2).toFloat(), Color.argb(90,0,0,0))
             canvas.drawPath(blob, blobPaint)
@@ -1863,7 +1863,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         isClickable = true
         isFocusable = true
         addView(label(title, 14f, white, true))
-        addView(label(desc, 11f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        addView(label(desc, 11f, Color.rgb(190, 197, 204)).apply { setPadding(0, dp(5), 0, 0); maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
         setOnClickListener { action() }
     }
 
@@ -4378,14 +4378,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer?.dismiss()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = liquidGlassSurface(24)
+            background = chatDrawerGlass(24)
             clipToOutline = true
             elevation = dp(18).toFloat()
             setPadding(dp(14), dp(18), dp(14), dp(12))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(label("Чаты", 21f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("×", 25f, muted).apply { setOnClickListener { chatDrawer?.dismiss() } })
+        header.addView(label("×", 25f, muted).apply { setOnClickListener { closeChatDrawerAnimated() } })
         panel.addView(header)
         panel.addView(actionChip("+ Новый чат") { createNewChat() }, fullLp(top = 12, bottom = 10))
         val all = loadChats()
@@ -4403,9 +4403,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 openChat(id)
                 chatDrawer?.dismiss()
             }.apply {
-                background = liquidGlassSurface(16)
+                background = chatCardOutline(16)
                 setPadding(dp(13), dp(12), dp(12), dp(12))
-                elevation = dp(2).toFloat()
+                elevation = 0f
             }
             item.addView(chatCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
             item.addView(label("×", 22f, muted).apply {
@@ -4416,7 +4416,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         .setTitle("Удалить чат?")
                         .setMessage("Диалог «${chat.optString("title", "Новый чат")}» будет удалён без возможности восстановления.")
                         .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Удалить") { _, _ -> deleteChat(id) }
+                        .setPositiveButton("Удалить") { _, _ ->
+                            item.animate().cancel()
+                            item.animate().alpha(0f).translationX(-dp(26).toFloat()).scaleY(0.82f)
+                                .setDuration(220L)
+                                .setInterpolator(android.view.animation.AccelerateInterpolator())
+                                .withEndAction { deleteChat(id) }
+                                .start()
+                        }
                         .show()
                 }
             }, LinearLayout.LayoutParams(dp(38), dp(48)))
@@ -4431,7 +4438,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer = PopupWindow(scroll, dp(290), -1, true).apply {
             isOutsideTouchable = true
             elevation = dp(18).toFloat()
-            setBackgroundDrawable(liquidGlassSurface(24))
+            setBackgroundDrawable(chatDrawerGlass(24))
             setOnDismissListener { chatDrawer = null }
             showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
         }
@@ -4550,6 +4557,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
         cornerRadius = dp(radius).toFloat()
         setStroke(dp(1), Color.argb(58, 238, 244, 247))
+    }
+
+
+    private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(
+            Color.argb(226, 20, 22, 29),
+            Color.argb(218, 25, 28, 36),
+            Color.argb(232, 13, 15, 22)
+        )
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(48, 235, 242, 247))
+    }
+
+    private fun chatCardOutline(radius: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(9, 245, 248, 250))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(38, 230, 238, 244))
+    }
+
+    private fun closeChatDrawerAnimated() {
+        val popup = chatDrawer ?: return
+        val content = popup.contentView
+        content.animate().cancel()
+        content.animate().alpha(0f).translationX(-dp(22).toFloat())
+            .setDuration(190L)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction { if (popup.isShowing) popup.dismiss() }
+            .start()
     }
 
     private fun liquidGlassSurface(radius: Int): GradientDrawable = GradientDrawable().apply {
