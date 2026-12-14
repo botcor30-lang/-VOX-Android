@@ -29,10 +29,11 @@ jobs:
         run: |
           mkdir -p /tmp/vox
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
-          cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
-          cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
-          cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
-          cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
+          # Every Kotlin source in overrides/ is copied, so new files (for example VoxDesign.kt) need no workflow edit.
+          cp overrides/*.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/
+          # Resources (dialog theme, animations, ids) live in overrides/res and are merged into the app.
+          mkdir -p /tmp/vox/VOX_Android/app/src/main/res
+          cp -r overrides/res/. /tmp/vox/VOX_Android/app/src/main/res/
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
       - name: Bundle previous signed APK for first-run rollback

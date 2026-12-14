@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="12dp"
+    android:insetTop="10dp"
+    android:insetRight="12dp"
+    android:insetBottom="10dp">
+    <shape android:shape="rectangle">
+        <gradient
+            android:angle="270"
+            android:startColor="#F01C1F25"
+            android:endColor="#F00E1014" />
+        <corners android:radius="26dp" />
+        <stroke android:width="1dp" android:color="#3AEBF2F7" />
+    </shape>
+</inset>

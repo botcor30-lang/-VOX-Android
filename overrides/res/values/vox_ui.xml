@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="vx_press" type="id" />
+
+    <color name="vox_dialog_title">#F0F2F3</color>
+    <color name="vox_dialog_text">#B7BEC2</color>
+    <color name="vox_dialog_accent">#AACFCF</color>
+
+    <style name="VoxDialogAnim" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/vox_dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/vox_dialog_out</item>
+    </style>
+
+    <style name="VoxDialog" parent="@android:style/Theme.DeviceDefault.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/vox_dialog_bg</item>
+        <item name="android:windowAnimationStyle">@style/VoxDialogAnim</item>
+        <item name="android:textColorPrimary">@color/vox_dialog_title</item>
+        <item name="android:textColorSecondary">@color/vox_dialog_text</item>
+        <item name="android:textColorAlertDialogListItem">@color/vox_dialog_title</item>
+        <item name="android:colorAccent">@color/vox_dialog_accent</item>
+        <item name="android:backgroundDimAmount">0.62</item>
+    </style>
+</resources>
