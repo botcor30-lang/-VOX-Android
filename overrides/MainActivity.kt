@@ -1686,40 +1686,55 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private inner class LiquidNavIndicator(context: Context) : View(context) {
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(190, 218, 220); alpha = 220 }
-        private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 95 }
-        private val droplet = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(220, 244, 245) }
-        private var targetX = 0f
+        private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+        }
+        private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = dp(1.4f).toInt().toFloat()
+        }
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(52, 0, 0, 0)
+            maskFilter = android.graphics.BlurMaskFilter(dp(3).toFloat(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        }
         private var splash = 0f
         private var moveAnimator: ValueAnimator? = null
         private var splashAnimator: ValueAnimator? = null
+        private val dropletPath = Path()
+        private val oval = android.graphics.RectF()
 
         fun moveTo(index: Int, animated: Boolean) {
-            val row = parent as? FrameLayout ?: return
-            val items = (0 until row.childCount).mapNotNull { row.getChildAt(it) as? LinearLayout }
-            val nav = items.firstOrNull { it.childCount == 8 } // The navigation row is identified below by its weighted children.
-            val actualRow = row.getChildAt(row.childCount - 1) as? LinearLayout ?: return
-            val item = actualRow.getChildAt(index) ?: return
+            val dock = parent as? FrameLayout ?: return
+            val row = dock.getChildAt(dock.childCount - 1) as? LinearLayout ?: return
+            val item = row.getChildAt(index) ?: return
             val x = item.x + item.width / 2f - width / 2f
             val y = item.y + item.height / 2f - height / 2f
-            targetX = x
             moveAnimator?.cancel()
             if (animated && isLaidOut) {
-                moveAnimator = ValueAnimator.ofFloat(translationX, x).apply {
-                    duration = 520L
-                    interpolator = android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f)
+                val fromX = translationX
+                val fromY = translationY
+                moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 620L
+                    interpolator = android.view.animation.PathInterpolator(0.22f, 0.78f, 0.18f, 1f)
                     addUpdateListener { animation ->
-                        translationX = animation.animatedValue as Float
-                        val p = animation.animatedFraction
-                        scaleX = 0.82f + 0.24f * kotlin.math.sin(p * Math.PI).toFloat()
-                        scaleY = 1.08f - 0.22f * kotlin.math.sin(p * Math.PI).toFloat()
+                        val p = animation.animatedValue as Float
+                        val eased = p * p * (3f - 2f * p)
+                        translationX = fromX + (x - fromX) * eased
+                        translationY = fromY + (y - fromY) * eased
+                        // A water bead elongates slightly while moving, then settles back.
+                        val pulse = kotlin.math.sin(p * Math.PI).toFloat()
+                        scaleX = 1f + 0.16f * pulse
+                        scaleY = 1f - 0.12f * pulse
                         invalidate()
                     }
                     start()
                 }
                 splashAnimator?.cancel()
                 splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 460L
+                    duration = 560L
                     addUpdateListener { splash = it.animatedValue as Float; invalidate() }
                     start()
                 }
@@ -1731,24 +1746,72 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val cx = width / 2f
-            val cy = height / 2f
-            val radiusX = width * 0.43f
-            val radiusY = height * 0.43f
-            fill.alpha = 205
-            canvas.drawOval(cx - radiusX, cy - radiusY, cx + radiusX, cy + radiusY, fill)
-            highlight.alpha = 85
-            canvas.drawOval(cx - radiusX * 0.72f, cy - radiusY * 0.72f, cx + radiusX * 0.30f, cy - radiusY * 0.12f, highlight)
+            val w = width.toFloat()
+            val h = height.toFloat()
+            val cx = w * 0.5f
+            val cy = h * 0.5f
+
+            // A single clear water bead: subtle refraction, a cool transparent body,
+            // a thin wet edge and two restrained specular highlights.
+            oval.set(w * 0.095f, h * 0.105f, w * 0.905f, h * 0.895f)
+            dropletPath.reset()
+            dropletPath.moveTo(cx, oval.top)
+            dropletPath.cubicTo(w * 0.79f, h * 0.18f, oval.right, h * 0.39f, oval.right, cy)
+            dropletPath.cubicTo(oval.right, h * 0.78f, w * 0.69f, oval.bottom, cx, oval.bottom)
+            dropletPath.cubicTo(w * 0.31f, oval.bottom, oval.left, h * 0.78f, oval.left, cy)
+            dropletPath.cubicTo(oval.left, h * 0.39f, w * 0.21f, h * 0.18f, cx, oval.top)
+            dropletPath.close()
+
+            canvas.drawPath(dropletPath, shadowPaint)
+
+            bodyPaint.shader = android.graphics.RadialGradient(
+                w * 0.37f, h * 0.27f, w * 0.9f,
+                intArrayOf(Color.argb(88, 245, 255, 255), Color.argb(34, 166, 207, 211), Color.argb(13, 100, 140, 147), Color.argb(5, 255, 255, 255)),
+                floatArrayOf(0f, 0.42f, 0.78f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(dropletPath, bodyPaint)
+            bodyPaint.shader = null
+
+            rimPaint.shader = android.graphics.LinearGradient(
+                0f, oval.top, w, oval.bottom,
+                intArrayOf(Color.argb(155, 255, 255, 255), Color.argb(32, 207, 240, 244), Color.argb(105, 255, 255, 255)),
+                null, android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(dropletPath, rimPaint)
+            rimPaint.shader = null
+
+            // Soft internal caustic and curved specular glints make it read as water,
+            // not as an opaque pill or a flat colored button.
+            bodyPaint.shader = android.graphics.LinearGradient(
+                w * 0.2f, h * 0.2f, w * 0.82f, h * 0.82f,
+                Color.argb(28, 255, 255, 255), Color.argb(2, 255, 255, 255),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawOval(w * 0.22f, h * 0.22f, w * 0.78f, h * 0.78f, bodyPaint)
+            bodyPaint.shader = null
+
+            shinePaint.color = Color.argb(135, 255, 255, 255)
+            canvas.drawArc(w * 0.20f, h * 0.16f, w * 0.73f, h * 0.70f, 198f, 62f, false, shinePaint)
+            shinePaint.color = Color.argb(58, 235, 252, 255)
+            shinePaint.strokeWidth = dp(0.8f).toInt().coerceAtLeast(1).toFloat()
+            canvas.drawArc(w * 0.24f, h * 0.22f, w * 0.79f, h * 0.77f, 18f, 48f, false, shinePaint)
+
             if (splash > 0f && splash < 1f) {
                 val fade = (1f - splash)
-                for (i in 0 until 8) {
-                    val angle = (Math.PI * 2.0 * i / 8.0) - Math.PI / 2.0
-                    val distance = dp(12).toFloat() * splash
+                for (i in 0 until 7) {
+                    val angle = Math.PI * 2.0 * i / 7.0 - Math.PI / 2.0
+                    val distance = dp(9).toFloat() * splash
                     val px = cx + kotlin.math.cos(angle).toFloat() * distance
                     val py = cy + kotlin.math.sin(angle).toFloat() * distance
-                    droplet.alpha = (210 * fade).toInt().coerceIn(0, 210)
-                    val r = dp(1 + (i % 3)).toFloat() * (0.65f + splash * 0.35f)
-                    canvas.drawCircle(px, py, r, droplet)
+                    val radius = dp(if (i % 3 == 0) 2 else 1).toFloat() * (0.7f + splash * 0.3f)
+                    bodyPaint.shader = android.graphics.RadialGradient(
+                        px - radius * 0.25f, py - radius * 0.3f, radius * 2.2f,
+                        intArrayOf(Color.argb((145 * fade).toInt(), 255, 255, 255), Color.argb((48 * fade).toInt(), 176, 224, 230), Color.TRANSPARENT),
+                        null, android.graphics.Shader.TileMode.CLAMP
+                    )
+                    canvas.drawCircle(px, py, radius * 2f, bodyPaint)
+                    bodyPaint.shader = null
                 }
             }
         }
