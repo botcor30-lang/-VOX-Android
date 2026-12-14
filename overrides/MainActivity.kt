@@ -241,13 +241,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
 
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        val dock = LinearLayout(this).apply {
+        val dock = FrameLayout(this).apply {
+            background = glass(22)
+            elevation = dp(4).toFloat()
+            clipToPadding = false
+            clipChildren = false
+        }
+        val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            background = glass(22)
             setPadding(dp(5), dp(6), dp(5), dp(6))
-            elevation = dp(4).toFloat()
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
+        val liquidIndicator = LiquidNavIndicator(this)
+        dock.addView(liquidIndicator, FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.START))
         val navActions = mapOf<String, () -> Unit>(
             "conversation" to { showConversation() },
             "commands" to { showCommands() },
@@ -258,11 +265,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "create" to { createCommandDialog() },
             "settings" to { showSettings() }
         )
-        buttonOrder().forEach { id ->
-            if (buttonVisible(id)) {
-                val item = navButtonInfo(id)
-                if (item != null) dock.addView(navItem(item.first, item.second) { navActions[id]?.invoke() }, weightLp())
+        val navIds = buttonOrder()
+        navIds.forEachIndexed { index, id ->
+            val item = navButtonInfo(id)
+            if (item != null) {
+                navRow.addView(navItem(item.first, item.second) {
+                    liquidIndicator.moveTo(index, true)
+                    navActions[id]?.invoke()
+                }, weightLp())
             }
+        }
+        dock.addView(navRow, FrameLayout.LayoutParams(-1, -1))
+        navRow.post {
+            val first = navRow.getChildAt(0)
+            if (first != null) liquidIndicator.moveTo(0, false)
         }
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
         setContentView(root)
@@ -1661,12 +1677,81 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = selectableGlass()
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         elevation = 0f
         setPadding(dp((2 * scale).toInt()), dp((5 * scale).toInt()), dp((2 * scale).toInt()), dp((5 * scale).toInt()))
         addView(label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER })
         addView(label(title, 10f * scale, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp((4 * scale).toInt()), 0, 0) })
         setOnClickListener { action() }
+    }
+
+    private inner class LiquidNavIndicator(context: Context) : View(context) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(190, 218, 220); alpha = 220 }
+        private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; alpha = 95 }
+        private val droplet = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(220, 244, 245) }
+        private var targetX = 0f
+        private var splash = 0f
+        private var moveAnimator: ValueAnimator? = null
+        private var splashAnimator: ValueAnimator? = null
+
+        fun moveTo(index: Int, animated: Boolean) {
+            val row = parent as? FrameLayout ?: return
+            val items = (0 until row.childCount).mapNotNull { row.getChildAt(it) as? LinearLayout }
+            val nav = items.firstOrNull { it.childCount == 8 } // The navigation row is identified below by its weighted children.
+            val actualRow = row.getChildAt(row.childCount - 1) as? LinearLayout ?: return
+            val item = actualRow.getChildAt(index) ?: return
+            val x = item.x + item.width / 2f - width / 2f
+            val y = item.y + item.height / 2f - height / 2f
+            targetX = x
+            moveAnimator?.cancel()
+            if (animated && isLaidOut) {
+                moveAnimator = ValueAnimator.ofFloat(translationX, x).apply {
+                    duration = 520L
+                    interpolator = android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f)
+                    addUpdateListener { animation ->
+                        translationX = animation.animatedValue as Float
+                        val p = animation.animatedFraction
+                        scaleX = 0.82f + 0.24f * kotlin.math.sin(p * Math.PI).toFloat()
+                        scaleY = 1.08f - 0.22f * kotlin.math.sin(p * Math.PI).toFloat()
+                        invalidate()
+                    }
+                    start()
+                }
+                splashAnimator?.cancel()
+                splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 460L
+                    addUpdateListener { splash = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            } else {
+                translationX = x
+                translationY = y
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val radiusX = width * 0.43f
+            val radiusY = height * 0.43f
+            fill.alpha = 205
+            canvas.drawOval(cx - radiusX, cy - radiusY, cx + radiusX, cy + radiusY, fill)
+            highlight.alpha = 85
+            canvas.drawOval(cx - radiusX * 0.72f, cy - radiusY * 0.72f, cx + radiusX * 0.30f, cy - radiusY * 0.12f, highlight)
+            if (splash > 0f && splash < 1f) {
+                val fade = (1f - splash)
+                for (i in 0 until 8) {
+                    val angle = (Math.PI * 2.0 * i / 8.0) - Math.PI / 2.0
+                    val distance = dp(12).toFloat() * splash
+                    val px = cx + kotlin.math.cos(angle).toFloat() * distance
+                    val py = cy + kotlin.math.sin(angle).toFloat() * distance
+                    droplet.alpha = (210 * fade).toInt().coerceIn(0, 210)
+                    val r = dp(1 + (i % 3)).toFloat() * (0.65f + splash * 0.35f)
+                    canvas.drawCircle(px, py, r, droplet)
+                }
+            }
+        }
     }
 
     private fun quickCard(title: String, desc: String, action: () -> Unit) = LinearLayout(this).apply {
@@ -2537,7 +2622,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         "chains" -> "⇢" to "Цепи"
         "open" -> "↗" to "Открыть"
         "create" -> "+" to "Создать"
-        "settings" -> "⚙" to "Настройки"
+        "settings" -> "⚙" to "Настрой"
         else -> null
     }
 
