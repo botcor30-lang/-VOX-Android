@@ -3522,7 +3522,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             bottomMargin = dp(20)
         })
         body.addView(holder, fullLp())
-        holder.addView(stage, FrameLayout.LayoutParams(-1, dp(510), Gravity.TOP))
         animateScreen()
     }
 
