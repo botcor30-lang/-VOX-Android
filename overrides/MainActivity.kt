@@ -3262,7 +3262,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, dp(18))
         })
 
-        // Reference-inspired vertical glass wallet: the horizontal member card slides UP from its slot.
+        // ATM-inspired vertical glass wallet: the portrait member card ejects DOWN from its slot.
         val selectedPaletteName = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
         val palette = giftPalettes().firstOrNull { it.name == selectedPaletteName } ?: giftPalettes().first()
         fun tintGlass(base: Int, overlay: Int, amount: Float): Int {
@@ -3418,27 +3418,70 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             bottomMargin = dp(15)
         })
 
-        var cardStage = 0 // tucked -> halfway out -> fully out -> tucked
+        // ATM-like four-step cycle:
+        // 0 hidden in slot -> 1 slides DOWN fully in portrait -> 2 rotates to landscape
+        // -> 3 rotates back to portrait -> 0 retracts UP into the slot.
+        var cardStage = 0
         var slideAnimator: android.animation.ValueAnimator? = null
+        var rotationAnimator: android.animation.ValueAnimator? = null
+        var cardBusy = false
         wallet.setOnClickListener {
-            cardStage = (cardStage + 1) % 3
-            val targetY = when (cardStage) {
-                1 -> halfOffset.toFloat()
-                2 -> 0f
-                else -> hiddenOffset.toFloat()
-            }
+            if (cardBusy) return@setOnClickListener
+            cardStage = (cardStage + 1) % 4
+            cardBusy = true
             slideAnimator?.cancel()
-            slideAnimator = android.animation.ValueAnimator.ofFloat(bankCard.translationY, targetY).apply {
-                duration = 620L
-                interpolator = android.view.animation.PathInterpolator(0.16f, 1f, 0.3f, 1f)
-                addUpdateListener { bankCard.translationY = it.animatedValue as Float }
-                start()
+            rotationAnimator?.cancel()
+
+            when (cardStage) {
+                1 -> {
+                    // Eject downwards from the ATM slot, with a tiny overshoot and settle.
+                    slideAnimator = android.animation.ValueAnimator.ofFloat(bankCard.translationY, 0f).apply {
+                        duration = 820L
+                        interpolator = android.view.animation.PathInterpolator(0.22f, 0.82f, 0.24f, 1f)
+                        addUpdateListener { bankCard.translationY = it.animatedValue as Float }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
+                        })
+                        start()
+                    }
+                }
+                2 -> {
+                    // Turn the ejected portrait card sideways.
+                    rotationAnimator = android.animation.ValueAnimator.ofFloat(bankCard.rotation, 90f).apply {
+                        duration = 560L
+                        interpolator = android.view.animation.PathInterpolator(0.2f, 0.75f, 0.25f, 1f)
+                        addUpdateListener { bankCard.rotation = it.animatedValue as Float }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
+                        })
+                        start()
+                    }
+                }
+                3 -> {
+                    // Return to portrait orientation before the card is swallowed.
+                    rotationAnimator = android.animation.ValueAnimator.ofFloat(bankCard.rotation, 0f).apply {
+                        duration = 560L
+                        interpolator = android.view.animation.PathInterpolator(0.2f, 0.75f, 0.25f, 1f)
+                        addUpdateListener { bankCard.rotation = it.animatedValue as Float }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
+                        })
+                        start()
+                    }
+                }
+                0 -> {
+                    // Retract upwards into the slot with a mechanical ATM-like easing.
+                    slideAnimator = android.animation.ValueAnimator.ofFloat(bankCard.translationY, hiddenOffset.toFloat()).apply {
+                        duration = 760L
+                        interpolator = android.view.animation.PathInterpolator(0.62f, 0f, 0.82f, 0.25f)
+                        addUpdateListener { bankCard.translationY = it.animatedValue as Float }
+                        addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
+                        })
+                        start()
+                    }
+                }
             }
-            wallet.animate()
-                .scaleX(if (cardStage == 0) 0.995f else 1f)
-                .scaleY(if (cardStage == 0) 0.995f else 1f)
-                .setDuration(420L)
-                .start()
         }
         body.addView(wallet, fullLp(bottom = 12).apply { height = holderHeight })
 
