@@ -252,10 +252,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         activePetView = composerPet
-        composerFrame.addView(composerPet, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END).apply {
-            rightMargin = dp(86)
-            topMargin = -dp(9)
-        })
+        composerPet.setOnClickListener { composerPet.react(); Toast.makeText(this@MainActivity, listOf("Клод машет лапой","Клод рад тебя видеть","Клод подмигивает","Клод просит внимания").random(), Toast.LENGTH_SHORT).show() }
+        composerFrame.addView(composerPet, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply { rightMargin=dp(78); topMargin=-dp(20) })
+        composerPet.postDelayed(object:Runnable{override fun run(){if(!composerPet.isAttachedToWindow)return;if(currentTab=="conversation")composerPet.walkAcrossPanel();composerPet.postDelayed(this,5200L)}},2600L)
         bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
 
         val dock = FrameLayout(this).apply {
@@ -465,7 +464,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = solidGlass(16)
             setPadding(dp(18), dp(12), dp(18), dp(12))
             addView(PixelPetView(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+                layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
             })
             addView(label("Клод", 14f, white, true).apply {
                 gravity = Gravity.CENTER
@@ -1785,7 +1784,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(21), dp(21))
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
@@ -1805,73 +1804,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private inner class PixelPetView(context: Context, private val mini: Boolean = false) : View(context) {
-        private val pixelPaint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
-        private val petColor = Color.rgb(217, 119, 87)
-        private val shadowColor = Color.argb(75, 0, 0, 0)
-        private var mood = 0
-
-        fun react() {
-            mood = (mood + 1) % 3
-            invalidate()
-            animate().cancel()
-            animate().translationY(-dp(10).toFloat()).translationX(dp(22).toFloat())
-                .setDuration(170L).withEndAction {
-                    animate().translationY(0f).translationX(0f).setDuration(240L)
-                        .setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
-                }.start()
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val cells = arrayOf(
-                "....########....",
-                "..############..",
-                "################",
-                "################",
-                "################",
-                "..############..",
-                "..############..",
-                "....##....##....",
-                "....##....##....",
-                "...###....###...",
-                "................",
-                "................"
-            )
-            val cell = minOf(width / 16f, height / 12f)
-            val left = (width - cell * 16f) / 2f
-            val top = (height - cell * 12f) / 2f
-            pixelPaint.color = shadowColor
-            canvas.drawRect(left + cell * 2f, top + cell * 10.5f, left + cell * 14f, top + cell * 11.5f, pixelPaint)
-            pixelPaint.color = petColor
-            cells.forEachIndexed { y, row ->
-                row.forEachIndexed { x, ch ->
-                    if (ch == '#') canvas.drawRect(
-                        left + x * cell, top + y * cell,
-                        left + (x + 1) * cell, top + (y + 1) * cell,
-                        pixelPaint
-                    )
-                }
-            }
-            pixelPaint.color = Color.rgb(55, 42, 39)
-            val eyeY = top + cell * 4.8f
-            if (mood == 1) {
-                canvas.drawRect(left + cell * 5f, eyeY, left + cell * 6.2f, eyeY + cell, pixelPaint)
-                canvas.drawRect(left + cell * 10f, eyeY, left + cell * 11.2f, eyeY + cell, pixelPaint)
-            } else {
-                canvas.drawRect(left + cell * 5f, eyeY, left + cell * 6.2f, eyeY + cell * 1.4f, pixelPaint)
-                canvas.drawRect(left + cell * 10f, eyeY, left + cell * 11.2f, eyeY + cell * 1.4f, pixelPaint)
-            }
-            if (mood == 2) {
-                pixelPaint.color = Color.rgb(255, 218, 183)
-                canvas.drawRect(left + cell * 7.2f, top + cell * 7.2f, left + cell * 9f, top + cell * 7.8f, pixelPaint)
-            }
-        }
+        private val p=Paint().apply{isAntiAlias=false;style=Paint.Style.FILL}
+        private val orange=Color.rgb(224,112,67);private val dark=Color.rgb(43,35,33)
+        private var mood=0;private var frame=0f;private var walking=false;private var waving=false
+        private var animator:android.animation.ValueAnimator?=null
+        init{if(!mini)animator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{duration=1800L;repeatCount=android.animation.ValueAnimator.INFINITE;repeatMode=android.animation.ValueAnimator.REVERSE;addUpdateListener{frame=it.animatedValue as Float;if(!walking&&!waving)invalidate()};start()}}
+        fun react(){mood=(mood+1)%4;waving=true;animate().cancel();animate().rotation(-14f).translationY(-dp(14).toFloat()).scaleX(1.12f).scaleY(.92f).setDuration(150L).withEndAction{animate().rotation(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260L).setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).withEndAction{waving=false;invalidate()}.start()}.start();invalidate()}
+        fun walkAcrossPanel(){if(mini||width==0)return;walking=true;waving=false;val distance=(width-dp(52)).coerceAtLeast(0).toFloat();val dest=if(translationX<distance/2f)distance else 0f;animate().translationX(dest).rotation(if(dest>translationX)7f else -7f).setDuration(2200L).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction{animate().rotation(0f).setDuration(180L).start();walking=false;mood=(mood+1)%4;invalidate()}.start()}
+        override fun onDetachedFromWindow(){animator?.cancel();super.onDetachedFromWindow()}
+        private fun px(c:Canvas,x:Int,y:Int,color:Int,z:Float,ox:Float,oy:Float){p.color=color;c.drawRect(ox+x*z,oy+y*z,ox+(x+1)*z,oy+(y+1)*z,p)}
+        override fun onDraw(c:Canvas){super.onDraw(c);val g=arrayOf(".......##.......","......####......","....########....","...##########...","..############..",".##############.","################","################","################","################",".##############.","..############..","...##########...","....########....","......####......",".......##.......");val z=minOf(width/16f,height/16f);if(z<=0f)return;val ox=(width-16f*z)/2f;val oy=(height-16f*z)/2f+if(!mini)kotlin.math.sin(frame*Math.PI).toFloat()*z*.7f else 0f;g.forEachIndexed{y,row->row.forEachIndexed{x,ch->if(ch=='#')px(c,x,y,orange,z,ox,oy)}};val center=arrayOf("....####....","...######...","..########..","..########..","...######...","....####....");center.forEachIndexed{y,row->row.forEachIndexed{x,ch->if(ch=='#')px(c,x+5,y+5,dark,z,ox,oy)}};val light=Color.rgb(255,224,202);px(c,6,7,light,z,ox,oy);px(c,9,7,light,z,ox,oy);if(mood==2||waving){px(c,12,4,light,z,ox,oy);px(c,13,3,light,z,ox,oy)};if(mood==3){px(c,7,10,light,z,ox,oy);px(c,8,10,light,z,ox,oy)};if(waving){px(c,13,5,orange,z,ox,oy);px(c,14,4,orange,z,ox,oy);px(c,14,3,orange,z,ox,oy)}else if(walking&&frame>.5f){px(c,4,13,dark,z,ox,oy);px(c,11,13,dark,z,ox,oy)}}
     }
 
     private inner class NavGlyphView(context: Context, private val glyph: String) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(2).toFloat()
+            strokeWidth = 1.35f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
