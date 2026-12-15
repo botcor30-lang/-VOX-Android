@@ -3262,13 +3262,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, dp(18))
         })
 
-        // Three-stage liquid matte-glass member card that slides out of a narrow slot.
-        val cardHeightSlit = dp(54)
-        val cardHeightHalf = dp(166)
-        val cardHeightFull = dp(278)
+        // Reference-inspired vertical glass wallet: the horizontal member card slides UP from its slot.
         val selectedPaletteName = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
         val palette = giftPalettes().firstOrNull { it.name == selectedPaletteName } ?: giftPalettes().first()
-        fun mixGlass(base: Int, overlay: Int, amount: Float): Int {
+        fun tintGlass(base: Int, overlay: Int, amount: Float): Int {
             val t = amount.coerceIn(0f, 1f)
             return Color.rgb(
                 (Color.red(base) * (1f - t) + Color.red(overlay) * t).toInt(),
@@ -3276,126 +3273,176 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 (Color.blue(base) * (1f - t) + Color.blue(overlay) * t).toInt()
             )
         }
-        val glassTop = mixGlass(palette.center, Color.WHITE, 0.20f)
-        val glassBottom = mixGlass(palette.edge, Color.WHITE, 0.12f)
-        val glassStroke = Color.argb(118, 255, 255, 255)
+        val glassA = tintGlass(palette.center, Color.WHITE, 0.24f)
+        val glassB = tintGlass(palette.edge, Color.WHITE, 0.15f)
+        val holderHeight = dp(356)
+        val slotTop = dp(116)
+        val cardHeight = dp(148)
+        val hiddenOffset = dp(160)
+        val halfOffset = dp(76)
 
-        val cardViewport = FrameLayout(this).apply {
-            clipChildren = true
-            clipToPadding = true
-            layoutParams = fullLp(bottom = 12).apply { height = cardHeightSlit }
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    Color.argb(105, Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge)),
-                    Color.argb(70, Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center))
-                )
-            ).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(80, 255, 255, 255))
-            }
-            isClickable = true
-            isFocusable = true
-        }
-
-        val memberCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            setPadding(dp(20), dp(18), dp(20), dp(18))
+        val wallet = FrameLayout(this).apply {
+            layoutParams = fullLp(bottom = 12).apply { height = holderHeight }
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.argb(224, Color.red(glassTop), Color.green(glassTop), Color.blue(glassTop)),
-                    Color.argb(205, Color.red(glassBottom), Color.green(glassBottom), Color.blue(glassBottom)),
-                    Color.argb(218, Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
+                    Color.argb(104, Color.red(glassA), Color.green(glassA), Color.blue(glassA)),
+                    Color.argb(76, Color.red(glassB), Color.green(glassB), Color.blue(glassB)),
+                    Color.argb(96, Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
                 )
             ).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), glassStroke)
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.argb(120, 255, 255, 255))
             }
             foreground = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(48, 255, 255, 255))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.argb(45, 255, 255, 255))
             }
             elevation = dp(8).toFloat()
-            layoutParams = FrameLayout.LayoutParams(-1, cardHeightFull, Gravity.TOP)
+            clipChildren = true
+            clipToPadding = true
         }
 
-        val cardTopLine = LinearLayout(this).apply {
+        val walletHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(17), dp(18), 0)
         }
-        cardTopLine.addView(label("VOX", 20f, palette.text, true).apply {
-            letterSpacing = 0.20f
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        cardTopLine.addView(label("MEMBER CARD", 9f, palette.text, true))
-        memberCard.addView(cardTopLine)
-
-        memberCard.addView(label("ПОЛЬЗОВАТЕЛЬ VOX", 9f, palette.text, true).apply {
-            alpha = 0.76f
-            setPadding(0, dp(24), 0, dp(6))
-            letterSpacing = 0.13f
-        })
-        memberCard.addView(label(profileId, 21f, palette.text, true).apply {
-            typeface = Typeface.create("monospace", Typeface.BOLD)
-            letterSpacing = 0.045f
-        })
-        val cardFooter = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(22), 0, 0)
-        }
-        cardFooter.addView(label("VOX  •  PERSONAL", 9f, palette.text, true).apply { alpha = 0.78f },
-            LinearLayout.LayoutParams(0, -2, 1f))
-        cardFooter.addView(label("SINCE $joinYear", 9f, palette.text, true))
-        memberCard.addView(cardFooter)
-
-        val cardDetails = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(18), 0, 0)
-        }
-        cardDetails.addView(View(this).apply {
-            setBackgroundColor(Color.argb(70, 255, 255, 255))
-        }, LinearLayout.LayoutParams(-1, dp(1)))
-        cardDetails.addView(label(usageText, 13f, palette.text, true).apply {
-            setPadding(0, dp(14), 0, dp(6))
-        })
-        cardDetails.addView(label("Профиль создан $joinYear · данные хранятся на этом устройстве", 10f, palette.text).apply {
-            alpha = 0.78f
-        })
-        memberCard.addView(cardDetails)
-        cardViewport.addView(memberCard)
-
-        var cardStage = 0 // 0 = tucked into slot, 1 = half out, 2 = fully out
-        var revealAnimator: android.animation.ValueAnimator? = null
-        cardViewport.setOnClickListener {
-            cardStage = (cardStage + 1) % 3
-            revealAnimator?.cancel()
-            val targetReveal = when (cardStage) {
-                1 -> cardHeightHalf
-                2 -> cardHeightFull
-                else -> cardHeightSlit
+        val avatar = TextView(this).apply {
+            text = "V"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(palette.text)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.argb(90, 255, 255, 255))
+                setStroke(dp(1), Color.argb(95, 255, 255, 255))
             }
-            val startReveal = cardViewport.layoutParams.height
-            revealAnimator = android.animation.ValueAnimator.ofInt(startReveal, targetReveal).apply {
-                duration = 560L
-                interpolator = android.view.animation.PathInterpolator(0.18f, 0.88f, 0.22f, 1f)
-                addUpdateListener { animator ->
-                    val revealHeight = animator.animatedValue as Int
-                    cardViewport.layoutParams = cardViewport.layoutParams.apply { height = revealHeight }
-                    memberCard.translationY = -(cardHeightFull - revealHeight).toFloat()
-                }
+        }
+        walletHeader.addView(avatar, LinearLayout.LayoutParams(dp(34), dp(34)))
+        val identity = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+            addView(label("VOX MEMBER", 10f, palette.text, true))
+            addView(label("PERSONAL PROFILE", 8f, palette.text).apply { alpha = 0.68f; setPadding(0, dp(2), 0, 0) })
+        }
+        walletHeader.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
+        walletHeader.addView(label("✧", 22f, palette.text, true))
+        wallet.addView(walletHeader, FrameLayout.LayoutParams(-1, dp(62), Gravity.TOP))
+
+        // The slot is a clipped horizontal window. The card moves vertically through it.
+        val slot = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(Color.argb(30, 0, 0, 0))
+                setStroke(dp(1), Color.argb(45, 255, 255, 255))
+            }
+        }
+        wallet.addView(slot, FrameLayout.LayoutParams(-1, cardHeight, Gravity.TOP).apply {
+            leftMargin = dp(14)
+            rightMargin = dp(14)
+            topMargin = slotTop
+        })
+
+        val bankCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(13), dp(15), dp(13))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.argb(226, Color.red(glassA), Color.green(glassA), Color.blue(glassA)),
+                    Color.argb(213, Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center)),
+                    Color.argb(228, Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
+                )
+            ).apply {
+                cornerRadius = dp(19).toFloat()
+                setStroke(dp(1), Color.argb(145, 255, 255, 255))
+            }
+            elevation = dp(10).toFloat()
+        }
+        val cardMark = FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.argb(165, 255, 255, 255),
+                    Color.argb(30, 255, 255, 255)
+                )
+            ).apply { cornerRadius = dp(14).toFloat() }
+        }
+        val markText = label("V", 48f, palette.text, true).apply {
+            gravity = Gravity.CENTER
+            alpha = 0.82f
+        }
+        cardMark.addView(markText, FrameLayout.LayoutParams(-1, -1))
+        bankCard.addView(cardMark, LinearLayout.LayoutParams(dp(88), dp(118)))
+        val cardInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        cardInfo.addView(label("VOX ID", 8f, palette.text, true).apply { alpha = 0.72f })
+        cardInfo.addView(label(profileId, 12f, palette.text, true).apply {
+            typeface = Typeface.create("monospace", Typeface.BOLD)
+            setPadding(0, dp(5), 0, dp(10))
+        })
+        cardInfo.addView(label("MEMBER SINCE", 7f, palette.text, true).apply { alpha = 0.68f })
+        cardInfo.addView(label(joinYear, 16f, palette.text, true).apply { setPadding(0, dp(2), 0, 0) })
+        bankCard.addView(cardInfo, LinearLayout.LayoutParams(0, -1, 1f))
+        slot.addView(bankCard, FrameLayout.LayoutParams(-1, cardHeight, Gravity.TOP))
+        bankCard.translationY = hiddenOffset.toFloat()
+
+        val balance = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(115, Color.red(glassA), Color.green(glassA), Color.blue(glassA)),
+                    Color.argb(90, Color.red(glassB), Color.green(glassB), Color.blue(glassB))
+                )
+            ).apply {
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.argb(72, 255, 255, 255))
+            }
+            addView(label("YOUR VOX TIME", 8f, palette.text, true).apply { alpha = 0.72f })
+            addView(label(usageText, 17f, palette.text, true).apply { setPadding(0, dp(4), 0, dp(3)) })
+            addView(label("PROFILE CREATED  ·  $joinYear", 7f, palette.text).apply { alpha = 0.70f })
+        }
+        wallet.addView(balance, FrameLayout.LayoutParams(-1, dp(78), Gravity.BOTTOM).apply {
+            leftMargin = dp(74)
+            rightMargin = dp(74)
+            bottomMargin = dp(15)
+        })
+
+        var cardStage = 0 // tucked -> halfway out -> fully out -> tucked
+        var slideAnimator: android.animation.ValueAnimator? = null
+        wallet.setOnClickListener {
+            cardStage = (cardStage + 1) % 3
+            val targetY = when (cardStage) {
+                1 -> halfOffset.toFloat()
+                2 -> 0f
+                else -> hiddenOffset.toFloat()
+            }
+            slideAnimator?.cancel()
+            slideAnimator = android.animation.ValueAnimator.ofFloat(bankCard.translationY, targetY).apply {
+                duration = 620L
+                interpolator = android.view.animation.PathInterpolator(0.16f, 1f, 0.3f, 1f)
+                addUpdateListener { bankCard.translationY = it.animatedValue as Float }
                 start()
             }
-            cardViewport.animate()
+            wallet.animate()
                 .scaleX(if (cardStage == 0) 0.995f else 1f)
-                .setDuration(300L)
+                .scaleY(if (cardStage == 0) 0.995f else 1f)
+                .setDuration(420L)
                 .start()
         }
-        memberCard.translationY = -(cardHeightFull - cardHeightSlit).toFloat()
-        body.addView(cardViewport, fullLp(bottom = 12).apply { height = cardHeightSlit })
+        body.addView(wallet, fullLp(bottom = 12).apply { height = holderHeight })
 
-        body.addView(label("НАЖМИ НА КАРТУ, ЧТОБЫ ВЫДВИНУТЬ ЕЁ", 9f, muted, true).apply {
+        body.addView(label("НАЖИМАЙ: КАРТА ВЫЕЗЖАЕТ ИЗ СЛОТА", 9f, muted, true).apply {
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, dp(14))
         }, fullLp(bottom = 2))
