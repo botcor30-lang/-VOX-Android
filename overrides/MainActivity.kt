@@ -80,8 +80,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var aiProgressPercent: Int = -1
     private var aiProgressStage: String = ""
     private var aiProgressRunnable: Runnable? = null
-    private var activePetView: PixelPetView? = null
-    private var petSpeechRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,7 +101,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val enabled = prefs.getBoolean("snow_enabled", false)
         snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
         snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
-        activePetView?.visibility = if (currentTab == "conversation" && prefs.getString("vox_active_pet", "claude") == "claude") View.VISIBLE else View.GONE
         snowOverlay?.invalidate()
     }
 
@@ -124,22 +121,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setOnClickListener { snowOverlay?.startSnowRemoval() }
             }
             addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
-            val roamingPet = PixelPetView(this@MainActivity).apply {
-                contentDescription = "Клод. Нажми, чтобы открыть настройки питомца"
-                setOnClickListener { react() }
-                setOnLongClickListener { showPetSettingsDialog(); true }
-            }
-            activePetView = roamingPet
-            addView(roamingPet, FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM or Gravity.END).apply {
-                rightMargin = dp(12); bottomMargin = dp(10)
-            })
-            roamingPet.postDelayed(object : Runnable {
-                override fun run() {
-                    if (!roamingPet.isAttachedToWindow) return
-                    if (currentTab == "conversation") roamingPet.wanderAround()
-                    else postDelayed(this, 1800L)
-                }
-            }, 2400L)
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -354,7 +335,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun scheduleHourlyPromptRefresh() {
         hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
-        petSpeechRunnable?.let { promptHandler.removeCallbacks(it) }
         val nextHour = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.MINUTE, 0)
             set(java.util.Calendar.SECOND, 0)
@@ -376,7 +356,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         refreshHomePrompt()
         scheduleHourlyPromptRefresh()
-        schedulePetSpeech()
     }
 
     private fun showHome() {
@@ -406,16 +385,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
         top.addView(topSpacer)
-        val petPicker = FrameLayout(this).apply {
-            background = glassCircle(19, 38)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Выбрать питомца"
-            val icon = PixelPetView(this@MainActivity, mini = true)
-            addView(icon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
-            setOnClickListener { showPetPicker() }
-        }
-        top.addView(petPicker, LinearLayout.LayoutParams(dp(38), dp(38)))
         body.addView(top, fullLp(bottom = 8))
 
         val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
@@ -450,120 +419,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         body.addView(chatHistoryScroll(recent))
         animateScreen()
-    }
-
-    private fun schedulePetSpeech() {
-        petSpeechRunnable?.let { promptHandler.removeCallbacks(it) }
-        val task = object : Runnable {
-            override fun run() {
-                if (isFinishing || isDestroyed) return
-                if (prefs.getBoolean("pet_speech_enabled", true) &&
-                    prefs.getString("vox_active_pet", "claude") == "claude" &&
-                    currentTab == "conversation") {
-                    val phrases = listOf(
-                        "Я тут.", "Проверяю обстановку.", "Всё спокойно.",
-                        "Продолжаем работать?", "Мне нравится этот экран.",
-                        "Я на месте.", "Пойду немного прогуляюсь."
-                    )
-                    speak(phrases.random())
-                }
-                val delay = 45000L + (Math.random() * 45000L).toLong()
-                promptHandler.postDelayed(this, delay)
-            }
-        }
-        petSpeechRunnable = task
-        promptHandler.postDelayed(task, 50000L)
-    }
-
-    private fun showPetSettingsDialog() {
-        val enabled = CheckBox(this).apply {
-            text = "Клод иногда произносит короткие фразы"
-            setTextColor(white)
-            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
-            isChecked = prefs.getBoolean("pet_speech_enabled", true)
-        }
-        val note = label("Питомец будет самостоятельно гулять по экрану. Озвучку можно отключить здесь в любой момент.", 12f, muted)
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-            addView(enabled)
-            addView(note, fullLp(top = 8))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Клод · настройки питомца")
-            .setView(box)
-            .setPositiveButton("Сохранить") { _, _ ->
-                prefs.edit().putBoolean("pet_speech_enabled", enabled.isChecked).apply()
-            }
-            .setNegativeButton("Закрыть", null)
-            .show()
-    }
-
-    private fun showPetPicker() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = glass(20)
-        }
-        content.addView(label("ПИТОМЦЫ VOX", 10f, accent, true))
-        content.addView(label("Листай в сторону и выбирай спутника", 13f, white).apply {
-            setPadding(0, dp(5), 0, dp(12))
-        })
-        val strip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val claudeCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = solidGlass(16)
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            addView(PixelPetView(this@MainActivity).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(72), dp(72))
-            })
-            addView(label("Клод", 14f, white, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(7), 0, 0)
-            })
-            addView(label("Доступен", 10f, accent).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, 0)
-            })
-         }
-        strip.addView(claudeCard, LinearLayout.LayoutParams(dp(132), -2).apply { rightMargin = dp(10) })
-        val futureCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = glass(16)
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            addView(label("＋", 34f, muted, true).apply {
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
-            })
-            addView(label("Новые питомцы", 12f, white, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(7), 0, 0)
-            })
-            addView(label("Скоро", 10f, muted).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(3), 0, 0)
-            })
-        }
-        strip.addView(futureCard, LinearLayout.LayoutParams(dp(132), -2))
-        val horizontal = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(strip)
-        }
-        content.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
-        val dialog = AlertDialog.Builder(this).setView(content)
-            .setNegativeButton("Закрыть", null).create()
-        claudeCard.setOnClickListener {
-            prefs.edit().putString("vox_active_pet", "claude").apply()
-            activePetView?.visibility = View.VISIBLE
-            dialog.dismiss()
-        }
-        dialog.show()
     }
 
     private fun showPlans() {
@@ -1854,136 +1709,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             animate().scaleX(0.96f).scaleY(0.96f).setDuration(100L)
                 .withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(180L).start() }.start()
             action()
-        }
-    }
-
-    private inner class PixelPetView(context: Context, private val mini: Boolean = false) : View(context) {
-        private val paint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
-        private val orange = Color.rgb(217, 119, 87)
-        private var bob = 0f
-        private var walkPhase = 0f
-        private var walking = false
-        private var waving = false
-        private var direction = 1f
-        private val idle = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1500L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
-            addUpdateListener { bob = it.animatedValue as Float; if (!walking) invalidate() }
-        }
-        private val walkCycle = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 190L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART
-            addUpdateListener { walkPhase = it.animatedValue as Float; invalidate() }
-        }
-        private var nextWalk: Runnable? = null
-
-        init { if (!mini) idle.start() }
-
-        fun react() {
-            if (mini) return
-            waving = true
-            animate().cancel()
-            animate().scaleX(1.07f).scaleY(0.94f).translationY(-dp(5).toFloat())
-                .setDuration(130L).withEndAction {
-                    animate().scaleX(1f).scaleY(1f).translationY(0f)
-                        .setDuration(220L)
-                        .withEndAction { waving = false; invalidate() }.start()
-                }.start()
-            invalidate()
-        }
-
-        fun wanderAround() {
-            if (mini || walking || width == 0 || parent !is View || currentTab != "conversation") return
-            val area = parent as View
-            val maxX = (area.width - width - dp(10)).coerceAtLeast(0).toFloat()
-            val maxY = (area.height - height - dp(10)).coerceAtLeast(0).toFloat()
-            if (maxX <= 0f || maxY <= 0f) return
-
-            val currentX = x.coerceIn(0f, maxX)
-            val currentY = y.coerceIn(0f, maxY)
-            // Short, deliberate walks around the current area; occasionally change to another part of the screen.
-            val targetX = if (Math.random() < 0.16) (Math.random() * maxX).toFloat()
-                else (currentX + (Math.random().toFloat() - 0.5f) * area.width * 0.42f).coerceIn(0f, maxX)
-            val targetY = if (Math.random() < 0.12) (Math.random() * maxY).toFloat()
-                else (currentY + (Math.random().toFloat() - 0.5f) * area.height * 0.30f).coerceIn(0f, maxY)
-            val distance = kotlin.math.hypot(targetX - currentX, targetY - currentY)
-            if (distance < dp(28)) {
-                scheduleNextWalk(1800L + (Math.random() * 2200L).toLong())
-                return
-            }
-
-            direction = if (targetX >= currentX) 1f else -1f
-            walking = true
-            idle.pause()
-            walkCycle.start()
-            val duration = (distance * 8.5f).toLong().coerceIn(900L, 3600L)
-            animate().cancel()
-            animate().x(targetX).y(targetY)
-                .setDuration(duration)
-                .setInterpolator(android.view.animation.LinearInterpolator())
-                .withEndAction {
-                    walking = false
-                    walkCycle.cancel()
-                    walkPhase = 0f
-                    idle.resume()
-                    animate().rotation(0f).setDuration(180L).start()
-                    invalidate()
-                    scheduleNextWalk(1700L + (Math.random() * 2800L).toLong())
-                }.start()
-            animate().rotation(if (targetY < currentY - dp(12)) -3f else 0f).setDuration(220L).start()
-        }
-
-        private fun scheduleNextWalk(delay: Long) {
-            nextWalk?.let { removeCallbacks(it) }
-            val task = Runnable { wanderAround() }
-            nextWalk = task
-            postDelayed(task, delay)
-        }
-
-        override fun onDetachedFromWindow() {
-            nextWalk?.let { removeCallbacks(it) }
-            idle.cancel()
-            walkCycle.cancel()
-            animate().cancel()
-            super.onDetachedFromWindow()
-        }
-
-        private fun block(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, size: Float, ox: Float, oy: Float) {
-            paint.color = orange
-            canvas.drawRect(ox + x * size, oy + y * size, ox + (x + w) * size, oy + (y + h) * size, paint)
-        }
-
-        override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val size = minOf(width / 16f, height / 16f)
-            if (size <= 0f) return
-            val ox = (width - 16f * size) / 2f
-            val bounce = if (!mini && !walking) kotlin.math.sin(bob * Math.PI).toFloat() * size * 0.18f else 0f
-            val oy = (height - 16f * size) / 2f + bounce
-
-            // Exact block silhouette and proportions from the supplied Claude Code icon.
-            // Upper cap, inset shoulders, wide center bar, lower body and four short pixel legs.
-            block(canvas, 2f, 3f, 12f, 2.1f, size, ox, oy)
-            block(canvas, 2f, 5.1f, 2f, 2.2f, size, ox, oy)
-            block(canvas, 12f, 5.1f, 2f, 2.2f, size, ox, oy)
-            block(canvas, 0f, 7.3f, 16f, 2.1f, size, ox, oy)
-            block(canvas, 2f, 9.4f, 12f, 2f, size, ox, oy)
-
-            if (walking && !mini) {
-                val phase = kotlin.math.sin(walkPhase * Math.PI * 2.0).toFloat()
-                val a = phase * 0.48f
-                val b = -phase * 0.48f
-                block(canvas, 3f, 11.4f + a, 1f, 2f - a, size, ox, oy)
-                block(canvas, 5f, 11.4f + b, 1f, 2f - b, size, ox, oy)
-                block(canvas, 10f, 11.4f + b, 1f, 2f - b, size, ox, oy)
-                block(canvas, 12f, 11.4f + a, 1f, 2f - a, size, ox, oy)
-            } else {
-                block(canvas, 3f, 11.4f, 1f, 2.4f, size, ox, oy)
-                block(canvas, 5f, 11.4f, 1f, 2.4f, size, ox, oy)
-                block(canvas, 10f, 11.4f, 1f, 2.4f, size, ox, oy)
-                block(canvas, 12f, 11.4f, 1f, 2.4f, size, ox, oy)
-            }
-            if (waving) {
-                block(canvas, 14.5f, 6.4f, 1.5f, 1f, size, ox, oy)
-            }
         }
     }
 
