@@ -54,6 +54,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var composerView: View? = null
     private var micStyleActive: Boolean? = null
     private var lastAnimatedScreen = ""
+    private var composerGlass: VoxGlassDrawable? = null
+    private var composerFocused = false
+    private var composerBusy = false
+    private var sendOrb: VoxOrbDrawable? = null
+    private var liveBackdrop: VoxLiveBackdrop? = null
+    private var lastMotionAllowed = true
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
@@ -144,8 +150,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = VoxGlassDrawable(dp(26).toFloat(), VoxMaterial.LIQUID, accent)
-            setPadding(dp(9), dp(7), dp(8), dp(7))
+            background = VoxGlassDrawable(dp(30).toFloat(), VoxMaterial.LIQUID, accent).also { composerGlass = it }
+            setPadding(dp(8), dp(7), dp(8), dp(7))
             elevation = dp(3).toFloat()
         }
         val commandField = EditText(this).apply {
@@ -167,6 +173,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         commandFieldView = commandField
+        // Light runs around the composer rim while it has focus or while an answer is being generated.
+        commandField.setOnFocusChangeListener { _, focused -> composerFocused = focused; updateComposerSweep() }
         composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
         val micButton = TextView(this).apply {
             text = "●"
@@ -184,28 +192,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(accent)
-            background = VoxGlassDrawable(dp(16).toFloat(), VoxMaterial.MATTE, accent)
+            setTextColor(Color.WHITE)
+            setShadowLayer(3f, 0f, 1f, Color.argb(120, 10, 20, 90))
+            background = VoxOrbDrawable(false)
             contentDescription = "Выбор локальной модели"
             setOnClickListener { showModelPicker() }
         }
         // Compact model selector lives inside the message composer, directly beside the microphone.
         // No separate model dock is added above the chat history or input.
         val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
-        if (buttonVisible("model")) composer.addView(modelButton, LinearLayout.LayoutParams(dp((30 * buttonScale).toInt()), dp((30 * buttonScale).toInt())).apply { rightMargin = dp(5); leftMargin = dp(2) })
+        if (buttonVisible("model")) composer.addView(modelButton, 0, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((38 * buttonScale).toInt())).apply { rightMargin = dp(6); leftMargin = dp(1) })
         if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
         val sendButton = TextView(this).apply {
             text = "↑"
-            textSize = 20f
+            textSize = 18f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             includeFontPadding = false
-            setTextColor(white)
-            background = VoxGlassDrawable(dp(24).toFloat(), VoxMaterial.ACCENT, accent)
+            setTextColor(Color.WHITE)
+            setShadowLayer(4f, 0f, 1f, Color.argb(130, 10, 20, 90))
+            background = VoxOrbDrawable(true).also { sendOrb = it; it.setLive(false) }
             contentDescription = "Отправить"
-            // Starts quiet; wakes up with a small pop as soon as there is something to send.
+            // Starts quiet and grey; the orb wakes up, colours and starts turning as soon as there is something to send.
             isEnabled = false
-            alpha = 0.38f
+            alpha = 0.6f
             scaleX = 0.94f
             scaleY = 0.94f
             setOnClickListener { submitComposer(commandField) }
@@ -219,13 +229,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((40 * buttonScale).toInt()), dp((40 * buttonScale).toInt())).apply { leftMargin = dp(4) })
+        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((54 * buttonScale).toInt()), dp((54 * buttonScale).toInt())).apply { leftMargin = -dp(3); rightMargin = -dp(5) })
 
         composerView = composer
         VoxMotion.decorate(composer)
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = FrameLayout(this).apply {
-            background = matteNavGlass(40)
+            background = VoxGlassDrawable(dp(40).toFloat(), VoxMaterial.MATTE, accent, iridescent = true)
             elevation = dp(5).toFloat()
             clipToPadding = false
             clipChildren = false
@@ -378,6 +388,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         refreshHomePrompt()
         scheduleHourlyPromptRefresh()
         refreshConversationIfStale()
+        // Battery saver or the system animation setting may have changed while we were away.
+        if (motionAllowed() != lastMotionAllowed) applyBackdrop() else liveBackdrop?.setPaused(false)
+        updateComposerSweep()
+    }
+
+    override fun onPause() {
+        liveBackdrop?.setPaused(true)
+        super.onPause()
     }
 
     // A local-model answer may be saved while the screen was away or being recreated.
@@ -436,14 +454,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         body.addView(top, fullLp(bottom = 8))
 
-        val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
+        val recent = currentChat().optJSONArray("messages") ?: JSONArray()
+        val emptyChat = recent.length() == 0
+        // The orb is the face of VOX: big and welcoming on an empty chat, a small companion once a conversation exists. Tap = voice input.
+        val heroOrb = VoxOrbDrawable(true)
+        heroOrb.setSpinning(motionAllowed())
+        val orbSize = if (emptyChat) dp(190) else dp(84)
+        body.addView(View(this).apply {
+            background = heroOrb
+            contentDescription = "Голосовой ввод"
+            isClickable = true
+            setOnClickListener { if (isListening) stopListening() else startListening() }
+        }, LinearLayout.LayoutParams(orbSize, orbSize).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = if (emptyChat) dp(26) else 0
+        })
+        val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", if (emptyChat) 25f else 17f, white, true).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(dp(12), dp(110), dp(12), dp(110))
+            setPadding(dp(12), if (emptyChat) dp(6) else 0, dp(12), if (emptyChat) dp(90) else dp(10))
             alpha = 1f
         }
         homePromptView = prompt
-        body.addView(prompt, fullLp(top = 8, bottom = 8))
+        body.addView(prompt, fullLp(top = 4, bottom = 8))
         generationProgressBar = null
         generationProgressLabel = null
         if (aiProgressPercent >= 0) {
@@ -460,8 +493,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             progressBlock.addView(label(aiProgressStage, 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
             body.addView(progressBlock, fullLp(bottom = 10))
         }
-        val recent = currentChat().optJSONArray("messages") ?: JSONArray()
-        body.addView(chatHistoryScroll(recent))
+        val history = chatHistoryScroll(recent)
+        if (!emptyChat) body.addView(history)
         animateScreen()
     }
 
@@ -1529,12 +1562,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (button.isEnabled == enabled) return
         button.isEnabled = enabled
         button.animate().cancel()
+        sendOrb?.setLive(enabled)
+        sendOrb?.setSpinning(enabled && motionAllowed())
         if (enabled) {
             button.alpha = 1f
             VoxMotion.pop(button)
         } else {
-            button.animate().alpha(0.38f).scaleX(0.94f).scaleY(0.94f).setDuration(180L).start()
+            button.animate().alpha(0.6f).scaleX(0.94f).scaleY(0.94f).setDuration(180L).start()
         }
+    }
+
+    // One switch for every continuous animation: background, orb rotation, composer light.
+    private fun motionAllowed(): Boolean {
+        val animatorsOn = android.animation.ValueAnimator.areAnimatorsEnabled()
+        val saver = (getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
+        return prefs.getBoolean("live_backdrop_animate", true) && animatorsOn && !saver
+    }
+
+    private fun updateComposerSweep() { composerGlass?.setSweep((composerFocused || composerBusy) && motionAllowed()) }
+
+    private fun setComposerBusy(busy: Boolean) {
+        if (composerBusy == busy) return
+        composerBusy = busy
+        updateComposerSweep()
     }
 
     private fun submitComposer(field: EditText) {
@@ -1844,6 +1894,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun updateAiProgress(percent: Int, stage: String) {
         aiProgressPercent = percent.coerceIn(0, 100)
         aiProgressStage = stage
+        setComposerBusy(aiProgressPercent in 0..99)
         generationProgressBar?.progress = aiProgressPercent
         generationProgressLabel?.text = "QWEN · $aiProgressPercent%"
         if (currentTab == "conversation" && generationProgressBar == null) showConversation()
@@ -1852,6 +1903,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun stopAiProgress() {
         aiProgressRunnable?.let { promptHandler.removeCallbacks(it) }
         aiProgressRunnable = null
+        setComposerBusy(false)
     }
 
     private fun startAiGenerationEstimate() {
@@ -1875,6 +1927,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun animateScreen() {
         hideKeyboard()
+        VoxControls.restyle(body, accent, white, muted)
         VoxMotion.decorate(body)
         body.alpha = 1f
         body.translationY = 0f
@@ -3501,6 +3554,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun selectedBackdrop(): android.graphics.drawable.Drawable {
+        // A live backdrop, when chosen, sits above the photo wallpaper and the classic palettes. Their settings are never touched.
+        val liveSpec = VoxBackdrops.byId(prefs.getString("live_backdrop", null))
+        lastMotionAllowed = motionAllowed()
+        if (liveSpec != null) {
+            val intensity = prefs.getInt("live_backdrop_intensity", 70).coerceIn(20, 100) / 100f
+            val live = VoxLiveBackdrop(liveSpec, intensity, lastMotionAllowed)
+            liveBackdrop = live
+            return live
+        }
+        liveBackdrop = null
         val uriText = prefs.getString("style_wallpaper_uri", null)
         if (!uriText.isNullOrBlank()) {
             try {
@@ -3534,8 +3597,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rootView.invalidate()
         }
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
-        window.statusBarColor = tuneColor(palette.edge)
-        window.navigationBarColor = tuneColor(palette.edge)
+        val barColor = if (Build.VERSION.SDK_INT >= 30) Color.TRANSPARENT else (liveBackdrop?.baseColor ?: tuneColor(palette.edge))
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
     }
 
     private fun showInterfaceCustomization() {
@@ -3544,7 +3608,63 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.removeAllViews()
         body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
-        val selected = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        val liveSelected = prefs.getString("live_backdrop", null)?.takeIf { VoxBackdrops.byId(it) != null }
+        body.addView(label("ЖИВЫЕ ФОНЫ", 10f, accent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
+        VoxBackdrops.all.forEach { spec ->
+            val isSelected = spec.id == liveSelected
+            val tile = FrameLayout(this).apply {
+                background = VoxLiveBackdrop(spec, 1f, false)
+                foreground = VoxGlassDrawable(dp(20).toFloat(), if (isSelected) VoxMaterial.PEARL else VoxMaterial.MATTE, accent)
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, dp(20).toFloat())
+                    }
+                }
+                clipToOutline = true
+                isClickable = true
+                isFocusable = true
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(18), 0, dp(18), 0)
+                    addView(label(spec.title, 15f, Color.WHITE, true))
+                    addView(label(spec.subtitle, 11f, Color.argb(215, 236, 241, 245)).apply { setPadding(0, dp(3), 0, 0) })
+                }, FrameLayout.LayoutParams(-1, -1))
+                if (isSelected) addView(label("✓", 18f, Color.WHITE, true), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { rightMargin = dp(18) })
+                setOnClickListener {
+                    prefs.edit().putString("live_backdrop", spec.id).apply()
+                    applyBackdrop()
+                    showInterfaceCustomization()
+                }
+            }
+            body.addView(tile, LinearLayout.LayoutParams(-1, dp(76)).apply { bottomMargin = dp(8) })
+        }
+        body.addView(Switch(this).apply {
+            text = "Анимация фона и свечения"
+            setTextColor(white)
+            isChecked = prefs.getBoolean("live_backdrop_animate", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("live_backdrop_animate", checked).apply()
+                applyBackdrop()
+                updateComposerSweep()
+            }
+        }, fullLp(top = 6, bottom = 2))
+        body.addView(label("В режиме экономии заряда и при отключённых системных анимациях фон остаётся статичным автоматически.", 11f, muted).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label("Яркость живого фона", 13f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+        body.addView(SeekBar(this).apply {
+            max = 80
+            progress = prefs.getInt("live_backdrop_intensity", 70).coerceIn(20, 100) - 20
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) { prefs.edit().putInt("live_backdrop_intensity", value + 20).apply(); applyBackdrop() }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+        body.addView(dividerLine(), fullLp(top = 6, bottom = 12))
+        body.addView(label("КЛАССИЧЕСКИЕ ФОНЫ", 10f, accent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
+        val selected = if (liveSelected != null) "" else (prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black")
         giftPalettes().forEach { palette ->
             val swatch = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3555,7 +3675,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
                 if (palette.name == selected) addView(label("✓", 18f, palette.text, true))
                 setOnClickListener {
-                    prefs.edit().putString("interface_backdrop", palette.name).apply()
+                    prefs.edit().putString("interface_backdrop", palette.name).remove("live_backdrop").apply()
                     applyBackdrop()
                     showInterfaceCustomization()
                 }
@@ -4391,7 +4511,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             data?.data?.let { uri ->
                 try {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    prefs.edit().putString("style_wallpaper_uri", uri.toString()).apply()
+                    prefs.edit().putString("style_wallpaper_uri", uri.toString()).remove("live_backdrop").apply()
                     applyBackdrop()
                     if (currentTab == "styles") showStyles()
                     setStatus("Обои обновлены")
@@ -4746,6 +4866,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
         stopAiProgress()
+        liveBackdrop?.setPaused(true)
+        liveBackdrop = null
         chainActivityAnimator?.cancel()
         chainActivityAnimator = null
         try { chatDrawer?.dismiss() } catch (_: Exception) {}
@@ -4777,6 +4899,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setTextColor(if (color == white) palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)] else color)
         tag = Triple(size, color, bold)
         includeFontPadding = false
+        if (size <= 11f && text.any { it.isLetter() } && text == text.uppercase()) letterSpacing = 0.12f
     }
 
     private fun applyTypography(view: View) {
@@ -4798,18 +4921,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
-
-    private fun matteNavGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(42, 255, 255, 255),
-            Color.argb(24, 205, 213, 218),
-            Color.argb(34, 105, 114, 120)
-        )
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(58, 238, 244, 247))
-    }
-
 
     private fun chatDrawerGlass(radius: Int): android.graphics.drawable.Drawable =
         VoxGlassDrawable(dp(radius).toFloat(), VoxMaterial.DEEP, accent)

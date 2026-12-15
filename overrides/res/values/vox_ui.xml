@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="vx_press" type="id" />
+    <item name="vx_styled" type="id" />
 
     <color name="vox_dialog_title">#F0F2F3</color>
     <color name="vox_dialog_text">#B7BEC2</color>
