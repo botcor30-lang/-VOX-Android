@@ -125,10 +125,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val bottomWidth = minOf(dp(420), resources.displayMetrics.widthPixels - dp(24))
         val moreTray = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             background = solidGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
-            visibility = View.GONE; alpha = 0f; elevation = dp(2).toFloat()
+            visibility = View.GONE; alpha = 0f; scaleX = 0.96f; scaleY = 0.96f
+            elevation = dp(6).toFloat()
         }
         fun trayItem(icon: String, title: String, action: () -> Unit): View = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
@@ -136,10 +138,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             setPadding(dp(4), dp(7), dp(4), dp(7))
             addView(label(icon, 18f, white, false).apply { gravity = Gravity.CENTER })
-            addView(label(title, 9.5f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1 })
+            addView(label(title, 10f, Color.argb(199, 255, 255, 255), false).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1 })
             setOnClickListener {
-                moreTray.animate().alpha(0f).translationY(dp(6).toFloat()).setDuration(150L)
-                    .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f }.start()
+                moreTray.animate().alpha(0f).translationY(dp(8).toFloat()).scaleX(0.96f).scaleY(0.96f)
+                    .setDuration(260L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1.12f, 0.36f, 1f))
+                    .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f; moreTray.scaleX = 1f; moreTray.scaleY = 1f }.start()
                 action()
             }
         }
@@ -158,7 +161,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val modelButton = TextView(this).apply {
             text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(white); background = glassCircle(); contentDescription = "Выбор локальной модели"
+            setTextColor(white); background = glassCircle(20, 46); contentDescription = "Выбор локальной модели"
             setOnClickListener {
                 val models = VoxLocalAi.catalog()
                 val current = VoxLocalAi.selectedModelId(this@MainActivity)
@@ -212,8 +215,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
 
         val micButton = TextView(this).apply {
-            text = "●"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(white)
-            background = glassCircle(); contentDescription = "Запись голоса"
+            text = "●"; textSize = 9f; gravity = Gravity.CENTER; setTextColor(white)
+            background = glassCircle(18, 38); contentDescription = "Запись голоса"
             setOnClickListener { if (isListening) stopListening() else startListening() }
         }
         micButtonView = micButton
@@ -221,7 +224,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val sendButton = TextView(this).apply {
             text = "↑"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
-            background = glassCircle(); contentDescription = "Отправить команду"
+            background = glassCircle(18, 38); contentDescription = "Отправить команду"
             setOnClickListener {
                 val value = commandField.text.toString().trim()
                 if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
@@ -247,11 +250,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val navPill = GlassNavIndicator(this)
         dock.addView(navPill, FrameLayout.LayoutParams(-1, -1))
         val primaryTabs = listOf(
-            "conversation" to ("◉" to "Разговор"),
-            "commands" to ("Ⅱ" to "Команд"),
-            "plans" to ("▤" to "Планы"),
-            "smart" to ("◷" to "Умно"),
-            "more" to ("•••" to "Ещё")
+            "conversation" to "Разговор",
+            "commands" to "Команд",
+            "plans" to "Планы",
+            "smart" to "Умно",
+            "more" to "Ещё"
         )
         val navActions = mapOf<String, () -> Unit>(
             "conversation" to { showConversation() },
@@ -263,7 +266,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         primaryTabs.forEachIndexed { index, tab ->
             val id = tab.first
             val item = tab.second
-            val navView = navItem(item.first, item.second) {
+            val navView = navItem(id, item) {
                 navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
                 navPill.moveTo(index, true)
                 if (id == "more") {
@@ -271,12 +274,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         moreTray.animate().alpha(0f).translationY(dp(6).toFloat()).setDuration(150L)
                             .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f }.start()
                     } else {
-                        moreTray.visibility = View.VISIBLE; moreTray.alpha = 0f; moreTray.translationY = dp(6).toFloat()
-                        moreTray.animate().alpha(1f).translationY(0f).setDuration(280L)
-                            .setInterpolator(android.view.animation.OvershootInterpolator(0.7f)).start()
+                        moreTray.visibility = View.VISIBLE; moreTray.alpha = 0f; moreTray.translationY = dp(8).toFloat()
+                        moreTray.scaleX = 0.96f; moreTray.scaleY = 0.96f
+                        moreTray.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(380L)
+                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1.12f, 0.36f, 1f)).start()
                     }
                 } else {
                     moreTray.visibility = View.GONE; moreTray.alpha = 0f; moreTray.translationY = 0f
+                    moreTray.scaleX = 1f; moreTray.scaleY = 1f
                     navActions[id]?.invoke()
                 }
             }
@@ -291,7 +296,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         bottom.addView(dock, LinearLayout.LayoutParams(-1, dp(58)))
-        root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
+        root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
@@ -1443,22 +1448,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun animateComposerMic(active: Boolean, level: Float = 0f) {
         val mic = micButtonView ?: return
-        if (active) {
-            val scale = (1.05f + (level.coerceIn(0f, 10f) / 10f) * .22f).coerceIn(1.05f, 1.27f)
-            mic.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
-            mic.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(34, 53, 54))
-                setStroke(dp(1), accent)
-            }
-        } else {
-            mic.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
-            mic.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(37,40,42))
-                setStroke(dp(1), Color.argb(65,220,235,235))
-            }
-        }
+        mic.text = if (active) "■" else "●"
+        mic.animate().scaleX(if (active) 0.92f else 1f).scaleY(if (active) 0.92f else 1f)
+            .setDuration(200L).setInterpolator(android.view.animation.PathInterpolator(0.32f, 1.16f, 0.34f, 1f)).start()
+        mic.background = glassCircle(18, 38)
     }
 
     private fun putDictation(text: String) {
@@ -1473,7 +1466,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val hasText = !commandFieldView?.text.isNullOrBlank()
         button.visibility = View.VISIBLE
         button.isEnabled = hasText && !voiceDictationActive && !isListening
-        button.alpha = if (button.isEnabled) 1f else 0.42f
+        button.alpha = 1f
+        button.background = glassCircle(if (hasText) 51 else 18, 38)
     }
 
     private fun stopListening() {
@@ -1681,18 +1675,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
-    private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
+    private fun navItem(glyph: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
         background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         elevation = 0f
-        setPadding(dp(1), dp(4), dp(1), dp(4))
-        val iconView = label(icon, 20f, white, true).apply { gravity = Gravity.CENTER }
-        val titleView = label(title, 8.5f, muted, false).apply {
+        setPadding(dp(2), dp(2), dp(2), dp(2))
+        val iconView = NavGlyphView(this@MainActivity, glyph).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(19), dp(19))
+        }
+        val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(2), 0, 0)
+            setPadding(0, dp(3), 0, 0)
             maxLines = 1
             includeFontPadding = false
         }
@@ -1700,17 +1696,73 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addView(iconView)
         addView(titleView)
         setOnClickListener {
-            iconView.animate().cancel()
-            iconView.animate().translationY(-dp(3).toFloat()).scaleX(1.1f).scaleY(1.1f).setDuration(150L)
-                .withEndAction { iconView.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(190L).start() }.start()
+            animate().cancel()
+            animate().scaleX(0.96f).scaleY(0.96f).setDuration(100L)
+                .withEndAction { animate().scaleX(1f).scaleY(1f).setDuration(180L).start() }.start()
             action()
+        }
+    }
+
+    private inner class NavGlyphView(context: Context, private val glyph: String) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private var selected = false
+        fun setSelected(value: Boolean) { selected = value; invalidate() }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val scale = minOf(width, height) / 24f
+            canvas.save()
+            canvas.translate((width - 24f * scale) / 2f, (height - 24f * scale) / 2f)
+            canvas.scale(scale, scale)
+            paint.color = if (selected) Color.WHITE else Color.argb(138, 255, 255, 255)
+            when (glyph) {
+                "conversation" -> {
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawCircle(12f, 12f, 8f, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(12f, 12f, 2.2f, paint)
+                }
+                "commands" -> {
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawLine(9f, 7f, 9f, 17f, paint)
+                    canvas.drawLine(15f, 7f, 15f, 17f, paint)
+                }
+                "plans" -> {
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawRoundRect(5f, 5f, 19f, 19f, 2f, 2f, paint)
+                    canvas.drawLine(8.5f, 9.5f, 15.5f, 9.5f, paint)
+                    canvas.drawLine(8.5f, 13f, 15.5f, 13f, paint)
+                    canvas.drawLine(8.5f, 16f, 12.5f, 16f, paint)
+                }
+                "smart" -> {
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawCircle(12f, 12f, 7.5f, paint)
+                    canvas.drawLine(12f, 8.5f, 12f, 12.3f, paint)
+                    canvas.drawLine(12f, 12.3f, 14.5f, 13.8f, paint)
+                }
+                else -> {
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(6f, 12f, 1.3f, paint)
+                    canvas.drawCircle(12f, 12f, 1.3f, paint)
+                    canvas.drawCircle(18f, 12f, 1.3f, paint)
+                }
+            }
+            canvas.restore()
         }
     }
 
     private fun setNavItemSelected(item: View, selected: Boolean) {
         val views = item.tag as? Pair<*, *> ?: return
-        (views.first as? TextView)?.setTextColor(if (selected) white else muted)
-        (views.second as? TextView)?.setTextColor(if (selected) white else muted)
+        (views.first as? NavGlyphView)?.setSelected(selected)
+        (views.second as? TextView)?.apply {
+            setTextColor(if (selected) white else Color.argb(138, 255, 255, 255))
+            translationY = if (selected) -0.2f else 0f
+        }
     }
 
     private inner class GlassNavIndicator(context: Context) : View(context) {
@@ -1721,9 +1773,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private var selectedIndex = 0
         private var pillLeft = 0f
         private var pillWidth = 0f
-        private var pillTop = dp(2).toFloat()
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(66, 255, 255, 255)
+        }
+        private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(56, 0, 0, 0)
+        }
+        private var pillTop = dp(4).toFloat()
         private var pillBottom = 0f
         private var positionAnimator: ValueAnimator? = null
+        private var widthAnimator: ValueAnimator? = null
 
         private fun navRow(): LinearLayout? =
             (parent as? FrameLayout)?.let { frame -> frame.getChildAt(frame.childCount - 1) as? LinearLayout }
@@ -1733,22 +1792,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (index !in 0 until row.childCount) return
             selectedIndex = index
             val item = row.getChildAt(index)
-            val targetLeft = item.left.toFloat() + dp(2)
-            val targetWidth = (item.width - dp(4)).coerceAtLeast(dp(1)).toFloat()
-            pillBottom = height - dp(2).toFloat()
+            val targetLeft = item.left.toFloat() - dp(5)
+            val targetWidth = item.width.coerceAtLeast(dp(1)).toFloat()
+            pillBottom = height - dp(4).toFloat()
             positionAnimator?.cancel()
+            widthAnimator?.cancel()
             if (animated && isLaidOut) {
                 val startLeft = pillLeft
                 val startWidth = pillWidth
-                positionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                positionAnimator = ValueAnimator.ofFloat(startLeft, targetLeft).apply {
                     duration = 480L
                     interpolator = android.view.animation.PathInterpolator(0.32f, 1.16f, 0.34f, 1f)
-                    addUpdateListener { animation ->
-                        val p = animation.animatedValue as Float
-                        pillLeft = startLeft + (targetLeft - startLeft) * p
-                        pillWidth = startWidth + (targetWidth - startWidth) * p
-                        invalidate()
-                    }
+                    addUpdateListener { pillLeft = it.animatedValue as Float; invalidate() }
+                    start()
+                }
+                widthAnimator = ValueAnimator.ofFloat(startWidth, targetWidth).apply {
+                    duration = 380L
+                    interpolator = android.view.animation.PathInterpolator(0.32f, 1.16f, 0.34f, 1f)
+                    addUpdateListener { pillWidth = it.animatedValue as Float; invalidate() }
                     start()
                 }
             } else {
@@ -1767,18 +1828,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 pillBottom = height - dp(2).toFloat()
             }
             val radius = dp(999).toFloat()
-            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillWidth, pillBottom, radius, radius, pillPaint)
-            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillWidth, pillBottom, radius, radius, edgePaint)
+            val rect = android.graphics.RectF(pillLeft, pillTop, pillLeft + pillWidth, pillBottom)
+            canvas.drawRoundRect(rect, radius, radius, pillPaint)
+            canvas.drawRoundRect(rect, radius, radius, edgePaint)
+            val save = canvas.save()
+            val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            canvas.drawLine(rect.left + radius * 0.45f, rect.top + dp(1), rect.right - radius * 0.45f, rect.top + dp(1), highlightPaint)
+            canvas.drawLine(rect.left + radius * 0.45f, rect.bottom - dp(1), rect.right - radius * 0.45f, rect.bottom - dp(1), shadePaint)
+            canvas.restoreToCount(save)
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
-            pillBottom = h - dp(2).toFloat()
+            pillTop = dp(4).toFloat()
+            pillBottom = h - dp(4).toFloat()
             post { moveTo(selectedIndex, false) }
         }
 
         override fun onDetachedFromWindow() {
             positionAnimator?.cancel()
+            widthAnimator?.cancel()
             super.onDetachedFromWindow()
         }
     }
@@ -4474,16 +4544,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
-    private fun solidGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        setColor(Color.argb(166, 25, 32, 34))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(42, 255, 255, 255))
-    }
+    private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
+        object : android.graphics.drawable.Drawable() {
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(158, 24, 34, 33) }
+            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(33, 255, 255, 255)
+            }
+            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(51, 255, 255, 255)
+            }
+            private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(102, 0, 0, 0)
+            }
+            override fun draw(canvas: Canvas) {
+                val rect = android.graphics.RectF(bounds).apply { inset(0.5f, 0.5f) }
+                val r = dp(radius).toFloat()
+                canvas.drawRoundRect(rect, r, r, fillPaint)
+                canvas.drawRoundRect(rect, r, r, borderPaint)
+                val save = canvas.save()
+                val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+                canvas.clipPath(clip)
+                canvas.drawLine(rect.left + r * 0.45f, rect.top + dp(1), rect.right - r * 0.45f, rect.top + dp(1), highlightPaint)
+                canvas.drawLine(rect.left + r * 0.45f, rect.bottom - dp(1), rect.right - r * 0.45f, rect.bottom - dp(1), shadePaint)
+                canvas.restoreToCount(save)
+            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; borderPaint.alpha = alpha; invalidateSelf() }
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+                fillPaint.colorFilter = colorFilter; borderPaint.colorFilter = colorFilter; invalidateSelf()
+            }
+            override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+        }
 
-    private fun glassCircle(): GradientDrawable = GradientDrawable().apply {
+    private fun glassCircle(fillAlpha: Int = 18, borderAlpha: Int = 38): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.argb(34, 255, 255, 255))
-        setStroke(dp(1), Color.argb(43, 255, 255, 255))
+        setColor(Color.argb(fillAlpha, 255, 255, 255))
+        setStroke(dp(1), Color.argb(borderAlpha, 255, 255, 255))
     }
 
     private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
