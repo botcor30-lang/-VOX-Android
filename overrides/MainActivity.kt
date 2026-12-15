@@ -3561,6 +3561,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val intensity = prefs.getInt("live_backdrop_intensity", 70).coerceIn(20, 100) / 100f
             val live = VoxLiveBackdrop(liveSpec, intensity, lastMotionAllowed)
             liveBackdrop = live
+            // A drawable that is already "visible" is never told to start by the View, so start the loop explicitly.
+            live.setPaused(false)
             return live
         }
         liveBackdrop = null
