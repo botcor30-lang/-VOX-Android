@@ -3251,7 +3251,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         profileCard.addView(label(profileId, 22f, white, true).apply {
             setPadding(0, dp(8), 0, dp(10))
             typeface = Typeface.create("monospace", Typeface.BOLD)
-            isTextSelectable = true
         })
         val copyButton = actionChip("КОПИРОВАТЬ ID") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
