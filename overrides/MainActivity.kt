@@ -3336,7 +3336,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             ))
             setOnClickListener { rollbackUpdate() }
             isClickable = true
-            isFocusable = true
         }, fullLp(bottom = 10))
         animateScreen()
     }
