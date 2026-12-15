@@ -80,6 +80,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var aiProgressPercent: Int = -1
     private var aiProgressStage: String = ""
     private var aiProgressRunnable: Runnable? = null
+    private var activePetView: PixelPetView? = null
+    private var petPickerAnchor: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -237,7 +239,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshSendButton() }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        bottom.addView(composer, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
+        val composerFrame = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        composerFrame.addView(composer, FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM))
+        val composerPet = PixelPetView(this).apply {
+            contentDescription = "Питомец Клод. Нажми, чтобы поиграть"
+            setOnClickListener {
+                react()
+                Toast.makeText(this@MainActivity, listOf("Клод приветствует тебя", "Клод прогуливается", "Клод доволен вниманием").random(), Toast.LENGTH_SHORT).show()
+            }
+        }
+        activePetView = composerPet
+        composerFrame.addView(composerPet, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.TOP or Gravity.END).apply {
+            rightMargin = dp(86)
+            topMargin = -dp(9)
+        })
+        bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
 
         val dock = FrameLayout(this).apply {
             background = solidGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
@@ -376,6 +395,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(13), dp(8), dp(13), dp(8))
             setOnClickListener { showChatDrawer() }
         })
+        val topSpacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        top.addView(topSpacer)
+        val petPicker = FrameLayout(this).apply {
+            background = glassCircle(19, 38)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Выбрать питомца"
+            val icon = PixelPetView(this@MainActivity, mini = true)
+            addView(icon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
+            setOnClickListener { showPetPicker() }
+        }
+        petPickerAnchor = petPicker
+        top.addView(petPicker, LinearLayout.LayoutParams(dp(38), dp(38)))
         body.addView(top, fullLp(bottom = 8))
 
         val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
@@ -410,6 +444,79 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         body.addView(chatHistoryScroll(recent))
         animateScreen()
+    }
+
+    private fun showPetPicker() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            background = glass(20)
+        }
+        content.addView(label("ПИТОМЦЫ VOX", 10f, accent, true))
+        content.addView(label("Листай в сторону и выбирай спутника", 13f, white).apply {
+            setPadding(0, dp(5), 0, dp(12))
+        })
+        val strip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val claudeCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = solidGlass(16)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            addView(PixelPetView(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            })
+            addView(label("Клод", 14f, white, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(7), 0, 0)
+            })
+            addView(label("Доступен", 10f, accent).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            })
+            setOnClickListener {
+                prefs.edit().putString("vox_active_pet", "claude").apply()
+                Toast.makeText(this@MainActivity, "Клод теперь твой питомец", Toast.LENGTH_SHORT).show()
+                activePetView?.visibility = View.VISIBLE
+            }
+        }
+        strip.addView(claudeCard, LinearLayout.LayoutParams(dp(132), -2).apply { rightMargin = dp(10) })
+        val futureCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = glass(16)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            addView(label("＋", 34f, muted, true).apply {
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(dp(58), dp(58))
+            })
+            addView(label("Новые питомцы", 12f, white, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(7), 0, 0)
+            })
+            addView(label("Скоро", 10f, muted).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(3), 0, 0)
+            })
+        }
+        strip.addView(futureCard, LinearLayout.LayoutParams(dp(132), -2))
+        val horizontal = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(strip)
+        }
+        content.addView(horizontal, LinearLayout.LayoutParams(-1, -2))
+        val dialog = AlertDialog.Builder(this).setView(content)
+            .setNegativeButton("Закрыть", null).create()
+        claudeCard.setOnClickListener {
+            prefs.edit().putString("vox_active_pet", "claude").apply()
+            activePetView?.visibility = View.VISIBLE
+            Toast.makeText(this@MainActivity, "Клод выбран", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+        dialog.show()
     }
 
     private fun showPlans() {
@@ -1703,6 +1810,70 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private inner class PixelPetView(context: Context, private val mini: Boolean = false) : View(context) {
+        private val pixelPaint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
+        private val petColor = Color.rgb(217, 119, 87)
+        private val shadowColor = Color.argb(75, 0, 0, 0)
+        private var mood = 0
+
+        fun react() {
+            mood = (mood + 1) % 3
+            invalidate()
+            animate().cancel()
+            animate().translationY(-dp(10).toFloat()).translationX(dp(22).toFloat())
+                .setDuration(170L).withEndAction {
+                    animate().translationY(0f).translationX(0f).setDuration(240L)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
+                }.start()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cells = arrayOf(
+                "....########....",
+                "..############..",
+                "################",
+                "################",
+                "################",
+                "..############..",
+                "..############..",
+                "....##....##....",
+                "....##....##....",
+                "...###....###...",
+                "................",
+                "................"
+            )
+            val cell = minOf(width / 16f, height / 12f)
+            val left = (width - cell * 16f) / 2f
+            val top = (height - cell * 12f) / 2f
+            pixelPaint.color = shadowColor
+            canvas.drawRect(left + cell * 2f, top + cell * 10.5f, left + cell * 14f, top + cell * 11.5f, pixelPaint)
+            pixelPaint.color = petColor
+            cells.forEachIndexed { y, row ->
+                row.forEachIndexed { x, ch ->
+                    if (ch == '#') canvas.drawRect(
+                        kotlin.math.floor(left + x * cell), kotlin.math.floor(top + y * cell),
+                        kotlin.math.ceil(left + (x + 1) * cell), kotlin.math.ceil(top + (y + 1) * cell),
+                        pixelPaint
+                    )
+                }
+            }
+            pixelPaint.color = Color.rgb(55, 42, 39)
+            val eyeY = top + cell * 4.8f
+            if (mood == 1) {
+                canvas.drawRect(left + cell * 5f, eyeY, left + cell * 6.2f, eyeY + cell, pixelPaint)
+                canvas.drawRect(left + cell * 10f, eyeY, left + cell * 11.2f, eyeY + cell, pixelPaint)
+            } else {
+                canvas.drawRect(left + cell * 5f, eyeY, left + cell * 6.2f, eyeY + cell * 1.4f, pixelPaint)
+                canvas.drawRect(left + cell * 10f, eyeY, left + cell * 11.2f, eyeY + cell * 1.4f, pixelPaint)
+            }
+            if (mood == 2) {
+                pixelPaint.color = Color.rgb(255, 218, 183)
+                canvas.drawRect(left + cell * 7.2f, top + cell * 7.2f, left + cell * 9f, top + cell * 7.8f, pixelPaint)
+            }
+        }
+    }
+
     private inner class NavGlyphView(context: Context, private val glyph: String) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
@@ -1723,33 +1894,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             when (glyph) {
                 "conversation" -> {
                     paint.style = Paint.Style.STROKE
-                    canvas.drawCircle(12f, 12f, 8f, paint)
+                    canvas.drawRoundRect(3.8f, 4.5f, 20.2f, 17.2f, 4f, 4f, paint)
+                    val tail = Path().apply {
+                        moveTo(8f, 17f); lineTo(6f, 20f); lineTo(6f, 16f)
+                    }
+                    canvas.drawPath(tail, paint)
                     paint.style = Paint.Style.FILL
-                    canvas.drawCircle(12f, 12f, 2.2f, paint)
+                    canvas.drawCircle(8.2f, 10.8f, 1.15f, paint)
+                    canvas.drawCircle(12f, 10.8f, 1.15f, paint)
+                    canvas.drawCircle(15.8f, 10.8f, 1.15f, paint)
                 }
                 "commands" -> {
                     paint.style = Paint.Style.STROKE
-                    canvas.drawLine(9f, 7f, 9f, 17f, paint)
-                    canvas.drawLine(15f, 7f, 15f, 17f, paint)
+                    val prompt = Path().apply {
+                        moveTo(5.5f, 7f); lineTo(11f, 12f); lineTo(5.5f, 17f)
+                    }
+                    canvas.drawPath(prompt, paint)
+                    canvas.drawLine(13f, 17f, 19f, 17f, paint)
                 }
                 "plans" -> {
                     paint.style = Paint.Style.STROKE
-                    canvas.drawRoundRect(5f, 5f, 19f, 19f, 2f, 2f, paint)
-                    canvas.drawLine(8.5f, 9.5f, 15.5f, 9.5f, paint)
-                    canvas.drawLine(8.5f, 13f, 15.5f, 13f, paint)
-                    canvas.drawLine(8.5f, 16f, 12.5f, 16f, paint)
+                    canvas.drawRoundRect(4.5f, 5.5f, 19.5f, 20f, 2.5f, 2.5f, paint)
+                    canvas.drawLine(4.5f, 9.5f, 19.5f, 9.5f, paint)
+                    canvas.drawLine(8f, 3.8f, 8f, 7.2f, paint)
+                    canvas.drawLine(16f, 3.8f, 16f, 7.2f, paint)
+                    canvas.drawLine(8f, 13f, 10.5f, 15.5f, paint)
+                    canvas.drawLine(10.5f, 15.5f, 15.5f, 12.5f, paint)
                 }
                 "smart" -> {
                     paint.style = Paint.Style.STROKE
-                    canvas.drawCircle(12f, 12f, 7.5f, paint)
-                    canvas.drawLine(12f, 8.5f, 12f, 12.3f, paint)
-                    canvas.drawLine(12f, 12.3f, 14.5f, 13.8f, paint)
+                    val spark = Path().apply {
+                        moveTo(12f, 3.5f); lineTo(14.1f, 9.4f); lineTo(20f, 12f)
+                        lineTo(14.1f, 14.1f); lineTo(12f, 20.5f); lineTo(9.9f, 14.1f)
+                        lineTo(4f, 12f); lineTo(9.9f, 9.4f); close()
+                    }
+                    canvas.drawPath(spark, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(12f, 12f, 1.5f, paint)
                 }
                 else -> {
                     paint.style = Paint.Style.FILL
-                    canvas.drawCircle(6f, 12f, 1.3f, paint)
-                    canvas.drawCircle(12f, 12f, 1.3f, paint)
-                    canvas.drawCircle(18f, 12f, 1.3f, paint)
+                    canvas.drawCircle(5.5f, 12f, 1.7f, paint)
+                    canvas.drawCircle(12f, 12f, 1.7f, paint)
+                    canvas.drawCircle(18.5f, 12f, 1.7f, paint)
                 }
             }
             canvas.restore()
