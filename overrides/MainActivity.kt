@@ -81,7 +81,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var aiProgressStage: String = ""
     private var aiProgressRunnable: Runnable? = null
     private var activePetView: PixelPetView? = null
-    private var petPickerAnchor: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -409,7 +408,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(icon, FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER))
             setOnClickListener { showPetPicker() }
         }
-        petPickerAnchor = petPicker
         top.addView(petPicker, LinearLayout.LayoutParams(dp(38), dp(38)))
         body.addView(top, fullLp(bottom = 8))
 
@@ -477,12 +475,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(3), 0, 0)
             })
-            setOnClickListener {
-                prefs.edit().putString("vox_active_pet", "claude").apply()
-                Toast.makeText(this@MainActivity, "Клод теперь твой питомец", Toast.LENGTH_SHORT).show()
-                activePetView?.visibility = View.VISIBLE
-            }
-        }
+         }
         strip.addView(claudeCard, LinearLayout.LayoutParams(dp(132), -2).apply { rightMargin = dp(10) })
         val futureCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1853,8 +1846,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             cells.forEachIndexed { y, row ->
                 row.forEachIndexed { x, ch ->
                     if (ch == '#') canvas.drawRect(
-                        kotlin.math.floor(left + x * cell), kotlin.math.floor(top + y * cell),
-                        kotlin.math.ceil(left + (x + 1) * cell), kotlin.math.ceil(top + (y + 1) * cell),
+                        left + x * cell, top + y * cell,
+                        left + (x + 1) * cell, top + (y + 1) * cell,
                         pixelPaint
                     )
                 }
