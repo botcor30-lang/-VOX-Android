@@ -384,7 +384,21 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
-          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
+          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace 2>&1 | tee /tmp/gradle-build.log
+      - name: Report build errors
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import re
+          try:
+              text = open("/tmp/gradle-build.log", errors="ignore").read()
+          except OSError:
+              raise SystemExit(0)
+          keep = [l for l in text.splitlines() if re.search(r"^e: |error:|ERROR:|AAPT|What went wrong|Execution failed|not found|Unresolved|FAILED", l)]
+          message = "\n".join(keep[:70])[:9000] or "no compiler errors found in log"
+          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=Build errors::" + message)
+          PY
       - name: Collect APK
         shell: bash
         run: |
