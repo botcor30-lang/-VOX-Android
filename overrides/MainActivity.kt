@@ -1711,7 +1711,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             strokeJoin = Paint.Join.ROUND
         }
         private var selected = false
-        fun setSelected(value: Boolean) { selected = value; invalidate() }
+        fun setActiveState(value: Boolean) { selected = value; invalidate() }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -1758,7 +1758,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun setNavItemSelected(item: View, selected: Boolean) {
         val views = item.tag as? Pair<*, *> ?: return
-        (views.first as? NavGlyphView)?.setSelected(selected)
+        (views.first as? NavGlyphView)?.setActiveState(selected)
         (views.second as? TextView)?.apply {
             setTextColor(if (selected) white else Color.argb(138, 255, 255, 255))
             translationY = if (selected) -0.2f else 0f
