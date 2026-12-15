@@ -63,7 +63,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var pendingUpdateUri: Uri? = null
     private var statusText = "Готов к работе"
     private var isListening = false
-    private var mainOrb: TextView? = null
     private var chatDrawer: PopupWindow? = null
     private var showingChatId: String? = null
     private val promptHandler = Handler(Looper.getMainLooper())
@@ -116,68 +115,50 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
             snowMachineButton = TextView(this@MainActivity).apply {
-                text = "🚜"
-                textSize = 36f
-                gravity = Gravity.CENTER
+                text = "🚜"; textSize = 36f; gravity = Gravity.CENTER
                 visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-                elevation = 0f
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); elevation = 0f
                 setOnClickListener { snowOverlay?.startSnowRemoval() }
             }
-            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply {
-                setMargins(0, 0, dp(14), dp(5))
-            })
+            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-        val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = glass(24)
-            setPadding(dp(9), dp(7), dp(8), dp(7))
-            elevation = dp(3).toFloat()
+
+        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val moreTray = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            background = solidGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
+            visibility = View.GONE; alpha = 0f; elevation = dp(2).toFloat()
         }
-        val commandField = EditText(this).apply {
-            hint = "Напиши команду VOX..."
-            textSize = 14f
-            setTextColor(white)
-            setHintTextColor(muted)
-            maxLines = 3
-            minLines = 1
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        fun trayItem(icon: String, title: String, action: () -> Unit): View = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            isClickable = true; isFocusable = true
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            setPadding(dp(9), dp(8), dp(6), dp(8))
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                    val value = text.toString().trim()
-                    if (value.isNotBlank()) { text.clear(); execute(value) }
-                    true
-                } else false
+            setPadding(dp(4), dp(7), dp(4), dp(7))
+            addView(label(icon, 18f, white, false).apply { gravity = Gravity.CENTER })
+            addView(label(title, 9.5f, muted, false).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1 })
+            setOnClickListener {
+                moreTray.animate().alpha(0f).translationY(dp(6).toFloat()).setDuration(150L)
+                    .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f }.start()
+                action()
             }
         }
-        commandFieldView = commandField
-        composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
-        val micButton = TextView(this).apply {
-            text = "●"
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setTextColor(white)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42)); setStroke(dp(1), Color.argb(65,220,235,235)) }
-            setOnClickListener { if (isListening) stopListening() else startListening() }
+        val trayActions = listOf(
+            Triple("⇢", "Цепи", { showActionChains() }),
+            Triple("↗", "Открыть", { openAppsDialog() }),
+            Triple("+", "Создать", { createCommandDialog() }),
+            Triple("⚙", "Настрой", { showSettings() })
+        )
+        trayActions.forEach { item -> moreTray.addView(trayItem(item.first, item.second, item.third), LinearLayout.LayoutParams(0, -2, 1f)) }
+        bottom.addView(moreTray, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = solidGlass(999); setPadding(dp(7), dp(6), dp(7), dp(6)); elevation = dp(2).toFloat()
         }
-        micButtonView = micButton
         val modelButton = TextView(this).apply {
-            text = "AI"
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(accent)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(34, 43, 44))
-                setStroke(dp(1), Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent)))
-            }
-            contentDescription = "Выбор локальной модели"
+            text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(white); background = glassCircle(); contentDescription = "Выбор локальной модели"
             setOnClickListener {
                 val models = VoxLocalAi.catalog()
                 val current = VoxLocalAi.selectedModelId(this@MainActivity)
@@ -208,87 +189,109 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                     }.start()
                                 }.show()
                         }
-                    }
-                    .setNegativeButton("Закрыть", null)
-                    .show()
+                    }.setNegativeButton("Закрыть", null).show()
             }
         }
-        // Compact model selector lives inside the message composer, directly beside the microphone.
-        // No separate model dock is added above the chat history or input.
-        val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
-        if (buttonVisible("model")) composer.addView(modelButton, LinearLayout.LayoutParams(dp((30 * buttonScale).toInt()), dp((30 * buttonScale).toInt())).apply { rightMargin = dp(5); leftMargin = dp(2) })
-        if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+        composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(7) })
+
+        val commandField = EditText(this).apply {
+            hint = "Напиши команду VOX..."; textSize = 14f
+            setTextColor(white); setHintTextColor(muted); maxLines = 1; minLines = 1; singleLine = true
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setPadding(dp(5), dp(8), dp(5), dp(8)); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                    val value = text.toString().trim()
+                    if (value.isNotBlank()) { text.clear(); execute(value) }
+                    true
+                } else false
+            }
+        }
+        commandFieldView = commandField
+        composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
+
+        val micButton = TextView(this).apply {
+            text = "●"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(white)
+            background = glassCircle(); contentDescription = "Запись голоса"
+            setOnClickListener { if (isListening) stopListening() else startListening() }
+        }
+        micButtonView = micButton
+        composer.addView(micButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(5) })
+
         val sendButton = TextView(this).apply {
-            text = "↑"
-            textSize = 22f
-            gravity = Gravity.CENTER
-            setTextColor(accent)
-            setPadding(dp(8), 0, dp(4), 0)
+            text = "↑"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
+            background = glassCircle(); contentDescription = "Отправить команду"
             setOnClickListener {
                 val value = commandField.text.toString().trim()
                 if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
             }
         }
         sendButtonView = sendButton
-        sendButton.visibility = View.VISIBLE
+        composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(5) })
         commandField.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                refreshSendButton()
-            }
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshSendButton() }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+        bottom.addView(composer, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
 
-        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = FrameLayout(this).apply {
-            background = matteNavGlass(40)
-            elevation = dp(5).toFloat()
-            clipToPadding = false
-            clipChildren = false
+            background = solidGlass(999); elevation = dp(2).toFloat(); clipToPadding = false; clipChildren = false
         }
         val navRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(5), dp(4), dp(5), dp(4))
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
-        val liquidIndicator = LiquidNavIndicator(this)
-        dock.addView(liquidIndicator, FrameLayout.LayoutParams(-1, -1))
+        val navPill = GlassNavIndicator(this)
+        dock.addView(navPill, FrameLayout.LayoutParams(-1, -1))
+        val primaryTabs = listOf(
+            "conversation" to ("◉" to "Разговор"),
+            "commands" to ("Ⅱ" to "Команд"),
+            "plans" to ("▤" to "Планы"),
+            "smart" to ("◷" to "Умно"),
+            "more" to ("•••" to "Ещё")
+        )
         val navActions = mapOf<String, () -> Unit>(
             "conversation" to { showConversation() },
             "commands" to { showCommands() },
             "plans" to { showPlans() },
-            "smart" to { showSmartPlanner() },
-            "chains" to { showActionChains() },
-            "open" to { openAppsDialog() },
-            "create" to { createCommandDialog() },
-            "settings" to { showSettings() }
+            "smart" to { showSmartPlanner() }
         )
-        val navIds = buttonOrder()
         val navViews = mutableListOf<LinearLayout>()
-        navIds.forEachIndexed { index, id ->
-            val item = navButtonInfo(id)
-            if (item != null) {
-                val navView = navItem(item.first, item.second) {
-                    navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
-                    liquidIndicator.moveTo(index, true)
-                    liquidIndicator.splashAt(index)
+        primaryTabs.forEachIndexed { index, tab ->
+            val id = tab.first
+            val item = tab.second
+            val navView = navItem(item.first, item.second) {
+                navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
+                navPill.moveTo(index, true)
+                if (id == "more") {
+                    if (moreTray.visibility == View.VISIBLE) {
+                        moreTray.animate().alpha(0f).translationY(dp(6).toFloat()).setDuration(150L)
+                            .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f }.start()
+                    } else {
+                        moreTray.visibility = View.VISIBLE; moreTray.alpha = 0f; moreTray.translationY = dp(6).toFloat()
+                        moreTray.animate().alpha(1f).translationY(0f).setDuration(280L)
+                            .setInterpolator(android.view.animation.OvershootInterpolator(0.7f)).start()
+                    }
+                } else {
+                    moreTray.visibility = View.GONE; moreTray.alpha = 0f; moreTray.translationY = 0f
                     navActions[id]?.invoke()
                 }
-                navViews.add(navView)
-                navRow.addView(navView, weightLp())
             }
+            navViews.add(navView)
+            navRow.addView(navView, LinearLayout.LayoutParams(0, -1, 1f))
         }
         dock.addView(navRow, FrameLayout.LayoutParams(-1, -1))
         navRow.post {
-            val first = navRow.getChildAt(0)
-            if (first != null) {
+            navViews.firstOrNull()?.let { first ->
                 setNavItemSelected(first, true)
-                liquidIndicator.moveTo(0, false)
+                navPill.moveTo(0, false)
             }
         }
-        root.addView(dock, LinearLayout.LayoutParams(-1, dp(75)))
+        bottom.addView(dock, LinearLayout.LayoutParams(-1, dp(58)))
+        root.addView(bottom, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
@@ -1479,8 +1482,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         isListening = false
         animateComposerMic(false)
         setStatus("Прослушивание остановлено")
-        mainOrb?.text = "◉"
-    }
+        }
 
     private fun showCommands() {
         currentTab = "commands"
@@ -1707,150 +1709,76 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun setNavItemSelected(item: View, selected: Boolean) {
         val views = item.tag as? Pair<*, *> ?: return
-        (views.first as? TextView)?.setTextColor(if (selected) accent else white)
-        (views.second as? TextView)?.setTextColor(if (selected) accent else muted)
+        (views.first as? TextView)?.setTextColor(if (selected) white else muted)
+        (views.second as? TextView)?.setTextColor(if (selected) white else muted)
     }
 
-    private inner class LiquidNavIndicator(context: Context) : View(context) {
-        private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
-        private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
-        private val splashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val blob = Path()
-        private var selectedIndex = 0
-        private var morph = 0f
-        private var phase = 0f
-        private var stretchX = 1f
-        private var stretchY = 1f
-        private var splashProgress = 1f
-        private var splashX = 0f
-        private var splashY = 0f
-        private var splashParticles = emptyList<FloatArray>()
-        private var moveAnimator: ValueAnimator? = null
-        private var morphAnimator: ValueAnimator? = null
-        private var splashAnimator: ValueAnimator? = null
-        private var idleAnimator: ValueAnimator? = null
-
-        init {
-            isClickable = false
-            idleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 3000L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
-                addUpdateListener { phase = it.animatedValue as Float; invalidate() }
-                start()
-            }
+    private inner class GlassNavIndicator(context: Context) : View(context) {
+        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(31, 255, 255, 255) }
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(43, 255, 255, 255)
         }
+        private var selectedIndex = 0
+        private var pillLeft = 0f
+        private var pillWidth = 0f
+        private var pillTop = dp(2).toFloat()
+        private var pillBottom = 0f
+        private var positionAnimator: ValueAnimator? = null
 
-        private fun row(): LinearLayout? = (parent as? FrameLayout)?.let { it.getChildAt(it.childCount - 1) as? LinearLayout }
+        private fun navRow(): LinearLayout? =
+            (parent as? FrameLayout)?.let { frame -> frame.getChildAt(frame.childCount - 1) as? LinearLayout }
 
         fun moveTo(index: Int, animated: Boolean) {
-            val items = row() ?: return
-            if (items.childCount == 0 || index !in 0 until items.childCount) return
+            val row = navRow() ?: return
+            if (index !in 0 until row.childCount) return
             selectedIndex = index
-            moveAnimator?.cancel()
-            morphAnimator?.cancel()
+            val item = row.getChildAt(index)
+            val targetLeft = item.left.toFloat() + dp(2)
+            val targetWidth = (item.width - dp(4)).coerceAtLeast(dp(1)).toFloat()
+            pillBottom = height - dp(2).toFloat()
+            positionAnimator?.cancel()
             if (animated && isLaidOut) {
-                morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 620L
-                    interpolator = android.view.animation.OvershootInterpolator(1.05f)
-                    addUpdateListener {
-                        val p = it.animatedValue as Float
-                        val wave = kotlin.math.sin(p * Math.PI).toFloat()
-                        stretchX = 1f + 0.30f * wave
-                        stretchY = 1f - 0.16f * wave
-                        morph = p
+                val startLeft = pillLeft
+                val startWidth = pillWidth
+                positionAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 480L
+                    interpolator = android.view.animation.PathInterpolator(0.32f, 1.16f, 0.34f, 1f)
+                    addUpdateListener { animation ->
+                        val p = animation.animatedValue as Float
+                        pillLeft = startLeft + (targetLeft - startLeft) * p
+                        pillWidth = startWidth + (targetWidth - startWidth) * p
                         invalidate()
                     }
                     start()
                 }
-                moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 620L
-                    interpolator = android.view.animation.PathInterpolator(0.34f, 1.56f, 0.64f, 1f)
-                    addUpdateListener { invalidate() }
-                    start()
-                }
             } else {
-                stretchX = 1f
-                stretchY = 1f
-                invalidate()
-            }
-            invalidate()
-        }
-
-        fun splashAt(index: Int) {
-            val item = row()?.getChildAt(index) ?: return
-            splashX = item.x + item.width / 2f
-            splashY = item.y + item.height / 2f
-            splashParticles = (0 until 6).map {
-                val angle = Math.random() * Math.PI * 2.0
-                val distance = dp((5 + Math.random() * 18).toInt()).toFloat()
-                floatArrayOf(kotlin.math.cos(angle).toFloat() * distance, kotlin.math.sin(angle).toFloat() * distance - dp(4), dp((2 + Math.random() * 4).toInt()).toFloat())
-            }
-            splashAnimator?.cancel()
-            splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 460L
-                interpolator = android.view.animation.DecelerateInterpolator()
-                addUpdateListener { splashProgress = it.animatedValue as Float; invalidate() }
-                start()
+                pillLeft = targetLeft; pillWidth = targetWidth; invalidate()
             }
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val items = row() ?: return
-            if (selectedIndex !in 0 until items.childCount) return
-            val item = items.getChildAt(selectedIndex)
-            val cx = item.x + item.width / 2f
-            val cy = item.y + item.height / 2f
-            val size = dp(44).toFloat()
-            val half = size / 2f
-            val wobble = kotlin.math.sin(phase * Math.PI).toFloat() * 0.035f
-            val left = cx - half
-            val top = cy - half
-            val right = cx + half
-            val bottom = cy + half
-            val radii = floatArrayOf(
-                size * (0.50f + wobble), size * (0.50f - wobble),
-                size * (0.50f - wobble), size * (0.50f + wobble),
-                size * (0.50f + wobble), size * (0.50f - wobble),
-                size * (0.50f - wobble), size * (0.50f + wobble)
-            )
-            blob.reset()
-            blob.addRoundRect(left, top, right, bottom, radii, Path.Direction.CW)
-            canvas.save()
-            canvas.scale(stretchX, stretchY, cx, cy)
-            blobPaint.shader = android.graphics.LinearGradient(left, top, right, bottom,
-                intArrayOf(Color.argb(48,255,255,255), Color.argb(22,225,232,235), Color.argb(14,125,137,145)),
-                null, android.graphics.Shader.TileMode.CLAMP)
-            blobPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(55,0,0,0))
-            canvas.drawPath(blob, blobPaint)
-            blobPaint.clearShadowLayer()
-            blobPaint.shader = null
-            edgePaint.color = Color.argb(78,255,255,255)
-            canvas.drawPath(blob, edgePaint)
-            shinePaint.color = Color.argb(62,255,255,255)
-            canvas.drawArc(left + dp(7), top + dp(5), right - dp(7), bottom - dp(6), 205f, 62f, false, shinePaint)
-            canvas.restore()
-
-            if (splashProgress < 1f) {
-                splashParticles.forEach { p ->
-                    splashPaint.color = Color.argb(((1f - splashProgress) * 145).toInt().coerceIn(0,145),255,255,255)
-                    splashPaint.setShadowLayer(dp(2).toFloat(),0f,0f,Color.WHITE)
-                    val x = splashX + p[0] * splashProgress
-                    val y = splashY + p[1] * splashProgress
-                    val radius = p[2] * (0.45f + splashProgress)
-                    canvas.drawCircle(x,y,radius,splashPaint)
-                }
-                splashPaint.clearShadowLayer()
+            val row = navRow() ?: return
+            if (row.childCount == 0) return
+            if (pillWidth <= 0f) {
+                val item = row.getChildAt(selectedIndex.coerceIn(0, row.childCount - 1))
+                pillLeft = item.left.toFloat() + dp(2)
+                pillWidth = (item.width - dp(4)).coerceAtLeast(dp(1)).toFloat()
+                pillBottom = height - dp(2).toFloat()
             }
+            val radius = dp(999).toFloat()
+            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillWidth, pillBottom, radius, radius, pillPaint)
+            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillWidth, pillBottom, radius, radius, edgePaint)
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            pillBottom = h - dp(2).toFloat()
+            post { moveTo(selectedIndex, false) }
         }
 
         override fun onDetachedFromWindow() {
-            moveAnimator?.cancel()
-            morphAnimator?.cancel()
-            splashAnimator?.cancel()
-            idleAnimator?.cancel()
+            positionAnimator?.cancel()
             super.onDetachedFromWindow()
         }
     }
@@ -1907,8 +1835,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speech?.destroy()
             speech = SpeechRecognizer.createSpeechRecognizer(this)
             speech?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { isListening = true; mainOrb?.text = "■"; animateComposerMic(true); setStatus("Слушаю… речь появится в поле ввода") }
-                override fun onBeginningOfSpeech() { isListening = true; mainOrb?.text = "■"; animateComposerMic(true); setStatus("Говори…") }
+                override fun onReadyForSpeech(params: Bundle?) { isListening = true; animateComposerMic(true); setStatus("Слушаю… речь появится в поле ввода") }
+                override fun onBeginningOfSpeech() { isListening = true; animateComposerMic(true); setStatus("Говори…") }
                 override fun onRmsChanged(rmsdB: Float) { if (isListening) animateComposerMic(true, rmsdB) }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { setStatus("Завершаю распознавание…") }
@@ -1916,7 +1844,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     isListening = false
                     voiceDictationActive = false
                     refreshSendButton()
-                    mainOrb?.text = "◉"
                     animateComposerMic(false)
                     val reason = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "Ошибка аудио"
@@ -1935,7 +1862,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     voiceDictationActive = false
-                    mainOrb?.text = "◉"
                     animateComposerMic(false)
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (spoken.isNullOrBlank()) {
@@ -4548,17 +4474,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
-    private fun matteNavGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(42, 255, 255, 255),
-            Color.argb(24, 205, 213, 218),
-            Color.argb(34, 105, 114, 120)
-        )
+    private fun solidGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.argb(166, 25, 32, 34))
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(58, 238, 244, 247))
+        setStroke(dp(1), Color.argb(42, 255, 255, 255))
     }
 
+    private fun glassCircle(): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(Color.argb(34, 255, 255, 255))
+        setStroke(dp(1), Color.argb(43, 255, 255, 255))
+    }
 
     private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
         orientation = GradientDrawable.Orientation.TL_BR
@@ -4605,13 +4531,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
         cornerRadius = dp(radius).toFloat()
         setStroke(dp(1), Color.argb(34, 230, 238, 242))
-    }
-
-    private fun orbGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(Color.argb(66, 255, 255, 255), Color.argb(30, 210, 220, 225), Color.argb(17, 130, 145, 154))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(58, 240, 246, 248))
     }
 
     private fun selectableGlass(): android.graphics.drawable.Drawable =
