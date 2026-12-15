@@ -137,7 +137,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isClickable = true; isFocusable = true
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             setPadding(dp(4), dp(7), dp(4), dp(7))
-            addView(label(icon, 18f, white, false).apply { gravity = Gravity.CENTER })
+            addView(TrayGlyphView(this@MainActivity, icon).apply { layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)) })
             addView(label(title, 10f, Color.argb(199, 255, 255, 255), false).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1 })
             setOnClickListener {
                 moreTray.animate().alpha(0f).translationY(dp(8).toFloat()).scaleX(0.96f).scaleY(0.96f)
@@ -147,17 +147,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         val trayActions = listOf(
-            Triple("⇢", "Цепи", { showActionChains() }),
-            Triple("↗", "Открыть", { openAppsDialog() }),
-            Triple("+", "Создать", { createCommandDialog() }),
-            Triple("⚙", "Настрой", { showSettings() })
+            Triple("chains", "Цепи", { showActionChains() }),
+            Triple("open", "Открыть", { openAppsDialog() }),
+            Triple("create", "Создать", { createCommandDialog() }),
+            Triple("settings", "Настрой", { showSettings() })
         )
         trayActions.forEach { item -> moreTray.addView(trayItem(item.first, item.second, item.third), LinearLayout.LayoutParams(0, -2, 1f)) }
         bottom.addView(moreTray, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = solidGlass(999); setPadding(dp(7), dp(6), dp(7), dp(6)); elevation = dp(2).toFloat()
+            background = solidGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
         }
         val modelButton = TextView(this).apply {
             text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
@@ -195,10 +195,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }.setNegativeButton("Закрыть", null).show()
             }
         }
-        composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(7) })
+        composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(8) })
 
         val commandField = EditText(this).apply {
-            hint = "Напиши команду VOX..."; textSize = 14f
+            hint = "Напиши команду VOX..."; textSize = 15f
             setTextColor(white); setHintTextColor(muted); maxLines = 1; minLines = 1; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
@@ -220,7 +220,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { if (isListening) stopListening() else startListening() }
         }
         micButtonView = micButton
-        composer.addView(micButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(5) })
+        composer.addView(micButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(8) })
 
         val sendButton = TextView(this).apply {
             text = "↑"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
@@ -231,7 +231,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         sendButtonView = sendButton
-        composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(5) })
+        composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(8) })
         commandField.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshSendButton() }
@@ -240,7 +240,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         bottom.addView(composer, LinearLayout.LayoutParams(-1, dp(54)).apply { bottomMargin = dp(8) })
 
         val dock = FrameLayout(this).apply {
-            background = solidGlass(999); elevation = dp(2).toFloat(); clipToPadding = false; clipChildren = false
+            background = solidGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
         }
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -1718,7 +1718,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val scale = minOf(width, height) / 24f
             canvas.save()
             canvas.translate((width - 24f * scale) / 2f, (height - 24f * scale) / 2f)
-            canvas.scale(scale, scale)
+            canvas.scale(scale * if (selected) 1.05f else 1f, scale * if (selected) 1.05f else 1f, 12f, 12f)
             paint.color = if (selected) Color.WHITE else Color.argb(138, 255, 255, 255)
             when (glyph) {
                 "conversation" -> {
@@ -1762,6 +1762,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         (views.second as? TextView)?.apply {
             setTextColor(if (selected) white else Color.argb(138, 255, 255, 255))
             translationY = if (selected) -0.2f else 0f
+        }
+    }
+
+    private inner class TrayGlyphView(context: Context, private val glyph: String) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
+            color = Color.argb(199, 255, 255, 255)
+        }
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val scale = minOf(width, height) / 24f
+            canvas.save()
+            canvas.translate((width - 24f * scale) / 2f, (height - 24f * scale) / 2f)
+            canvas.scale(scale, scale)
+            when (glyph) {
+                "chains" -> {
+                    canvas.drawLine(5f, 12f, 19f, 12f, paint)
+                    canvas.drawLine(14f, 7f, 19f, 12f, paint)
+                    canvas.drawLine(14f, 17f, 19f, 12f, paint)
+                }
+                "open" -> {
+                    canvas.drawLine(7f, 17f, 17f, 7f, paint)
+                    canvas.drawLine(9f, 7f, 17f, 7f, paint)
+                    canvas.drawLine(17f, 7f, 17f, 15f, paint)
+                }
+                "create" -> {
+                    canvas.drawLine(12f, 5f, 12f, 19f, paint)
+                    canvas.drawLine(5f, 12f, 19f, 12f, paint)
+                }
+                else -> {
+                    canvas.drawCircle(12f, 12f, 3f, paint)
+                    for (i in 0 until 8) {
+                        val a = i * Math.PI / 4.0
+                        val x1 = (12.0 + kotlin.math.cos(a) * 5.0).toFloat()
+                        val y1 = (12.0 + kotlin.math.sin(a) * 5.0).toFloat()
+                        val x2 = (12.0 + kotlin.math.cos(a) * 8.0).toFloat()
+                        val y2 = (12.0 + kotlin.math.sin(a) * 8.0).toFloat()
+                        canvas.drawLine(x1, y1, x2, y2, paint)
+                    }
+                }
+            }
+            canvas.restore()
         }
     }
 
