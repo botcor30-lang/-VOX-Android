@@ -3236,279 +3236,293 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         updateSnowControls()
         body.removeAllViews()
 
-        val profileId = localProfileId()
-        val createdAt = prefs.getLong("local_profile_created_at", System.currentTimeMillis())
-        val joinYear = java.text.SimpleDateFormat("yyyy", Locale.ROOT).format(java.util.Date(createdAt))
-        val daysUsed = ((System.currentTimeMillis() - createdAt).coerceAtLeast(0L) / 86400000L).toInt()
-        val usageText = when {
-            daysUsed < 1 -> "Меньше дня с VOX"
-            daysUsed == 1 -> "С VOX уже 1 день"
-            daysUsed < 5 -> "С VOX уже $daysUsed дня"
-            daysUsed < 30 -> "С VOX уже $daysUsed дней"
-            daysUsed < 365 -> "С VOX уже ${daysUsed / 30} мес."
-            else -> {
-                val years = daysUsed / 365
-                if (years == 1) "С VOX уже 1 год" else "С VOX уже $years года"
-            }
-        }
-
-        body.addView(label("ЛИЧНОЕ ПРОСТРАНСТВО", 10f, accent, true).apply {
-            setPadding(0, dp(8), 0, dp(8))
-        })
-        body.addView(label("Профиль", 30f, white, true).apply {
-            setPadding(0, 0, 0, dp(5))
-        })
-        body.addView(label("Твой профиль VOX на этом устройстве", 13f, muted).apply {
-            setPadding(0, 0, 0, dp(18))
-        })
-
-        // ATM-inspired vertical glass wallet: the portrait member card ejects DOWN from its slot.
-        val selectedPaletteName = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
-        val palette = giftPalettes().firstOrNull { it.name == selectedPaletteName } ?: giftPalettes().first()
-        fun tintGlass(base: Int, overlay: Int, amount: Float): Int {
+        // Профиль полностью заменён ATM-картой. Все значения карты редактируются локально.
+        val paletteName = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        val palette = giftPalettes().firstOrNull { it.name == paletteName } ?: giftPalettes().first()
+        fun blend(a: Int, b: Int, amount: Float): Int {
             val t = amount.coerceIn(0f, 1f)
             return Color.rgb(
-                (Color.red(base) * (1f - t) + Color.red(overlay) * t).toInt(),
-                (Color.green(base) * (1f - t) + Color.green(overlay) * t).toInt(),
-                (Color.blue(base) * (1f - t) + Color.blue(overlay) * t).toInt()
+                (Color.red(a) * (1f - t) + Color.red(b) * t).toInt(),
+                (Color.green(a) * (1f - t) + Color.green(b) * t).toInt(),
+                (Color.blue(a) * (1f - t) + Color.blue(b) * t).toInt()
             )
         }
-        val glassA = tintGlass(palette.center, Color.WHITE, 0.24f)
-        val glassB = tintGlass(palette.edge, Color.WHITE, 0.15f)
-        val holderHeight = dp(356)
-        val slotTop = dp(116)
-        val cardHeight = dp(148)
-        val hiddenOffset = dp(160)
-        val halfOffset = dp(76)
+        val violet = Color.rgb(168, 85, 247)
+        val glassTop = blend(palette.center, Color.WHITE, 0.22f)
+        val glassBottom = blend(palette.edge, violet, 0.24f)
+        val cardStart = blend(palette.center, violet, 0.56f)
+        val cardEnd = blend(palette.edge, violet, 0.72f)
+        val holder = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            layoutParams = fullLp()
+        }
 
-        val wallet = FrameLayout(this).apply {
-            layoutParams = fullLp(bottom = 12).apply { height = holderHeight }
+        val stage = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.argb(104, Color.red(glassA), Color.green(glassA), Color.blue(glassA)),
-                    Color.argb(76, Color.red(glassB), Color.green(glassB), Color.blue(glassB)),
-                    Color.argb(96, Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
+                    Color.argb(24, Color.red(glassTop), Color.green(glassTop), Color.blue(glassTop)),
+                    Color.argb(14, Color.red(glassBottom), Color.green(glassBottom), Color.blue(glassBottom))
                 )
             ).apply {
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(120, 255, 255, 255))
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.argb(34, 255, 255, 255))
             }
-            foreground = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.argb(45, 255, 255, 255))
-            }
-            elevation = dp(8).toFloat()
-            clipChildren = true
-            clipToPadding = true
         }
+        holder.addView(stage, FrameLayout.LayoutParams(-1, dp(510), Gravity.TOP))
 
-        val walletHeader = LinearLayout(this).apply {
+        // Карта строится в горизонтальном базовом размере и поворачивается на 90°,
+        // поэтому надписи не зеркалятся и становятся горизонтальными на втором клике.
+        val card = FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.argb(220, Color.red(cardStart), Color.green(cardStart), Color.blue(cardStart)),
+                    Color.argb(232, Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center)),
+                    Color.argb(228, Color.red(cardEnd), Color.green(cardEnd), Color.blue(cardEnd))
+                )
+            ).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(150, 255, 255, 255))
+            }
+            elevation = dp(16).toFloat()
+            clipChildren = true
+        }
+        val cardWidth = dp(310)
+        val cardHeight = dp(188)
+        val cardLeft = (resources.displayMetrics.widthPixels - cardWidth) / 2
+        val cardTop = dp(255) - cardHeight / 2
+        stage.addView(card, FrameLayout.LayoutParams(cardWidth, cardHeight).apply {
+            leftMargin = cardLeft.coerceAtLeast(dp(8))
+            topMargin = cardTop
+        })
+
+        // Мягкие цветовые сферы и блики вместо плоской заливки.
+        val glow = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(145, 192, 132, 252), Color.argb(0, 192, 132, 252))
+            ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+            alpha = 0.78f
+        }
+        card.addView(glow, FrameLayout.LayoutParams(dp(170), dp(170)).apply {
+            leftMargin = dp(-36); topMargin = dp(-48)
+        })
+        val sphere = object : View(this) {
+            private val paint = android.graphics.Paint(3).apply {
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(1.7f).toFloat()
+                color = Color.argb(210, 216, 180, 255)
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val s = width / 120f
+                canvas.save()
+                canvas.scale(s, height / 120f)
+                canvas.drawCircle(40f, 40f, 42f, paint)
+                val path = android.graphics.Path().apply {
+                    moveTo(8f,24f); cubicTo(34f,36f,52f,60f,62f,88f)
+                    moveTo(16f,6f); cubicTo(42f,22f,66f,48f,76f,78f)
+                    moveTo(28f,78f); cubicTo(20f,54f,26f,28f,44f,10f)
+                    moveTo(54f,84f); cubicTo(48f,58f,52f,30f,68f,14f)
+                }
+                canvas.drawPath(path, paint)
+                canvas.restore()
+            }
+        }
+        card.addView(sphere, FrameLayout.LayoutParams(dp(124), dp(124)).apply {
+            leftMargin = dp(-12); topMargin = dp(-10)
+        })
+
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(17), dp(18), 0)
+            setPadding(dp(20), dp(15), dp(18), dp(14))
         }
-        val avatar = TextView(this).apply {
-            text = "V"
-            textSize = 15f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(palette.text)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.argb(90, 255, 255, 255))
-                setStroke(dp(1), Color.argb(95, 255, 255, 255))
-            }
-        }
-        walletHeader.addView(avatar, LinearLayout.LayoutParams(dp(34), dp(34)))
-        val identity = LinearLayout(this).apply {
+        val nameColumn = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, 0, 0)
-            addView(label("VOX MEMBER", 10f, palette.text, true))
-            addView(label("PERSONAL PROFILE", 8f, palette.text).apply { alpha = 0.68f; setPadding(0, dp(2), 0, 0) })
+            gravity = Gravity.BOTTOM
+            setPadding(dp(70), 0, 0, dp(4))
         }
-        walletHeader.addView(identity, LinearLayout.LayoutParams(0, -2, 1f))
-        walletHeader.addView(label("✧", 22f, palette.text, true))
-        wallet.addView(walletHeader, FrameLayout.LayoutParams(-1, dp(62), Gravity.TOP))
+        nameColumn.addView(label(
+            prefs.getString("atm_card_name", "TAYLOR SMITH") ?: "TAYLOR SMITH",
+            9.5f, Color.WHITE, true
+        ).apply {
+            letterSpacing = 0.12f
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+        })
+        nameColumn.addView(label("EXPIRATION 12/28", 6.5f, Color.argb(150,255,255,255)).apply {
+            letterSpacing = 0.08f
+            setPadding(0, dp(5), 0, 0)
+        })
+        content.addView(nameColumn, LinearLayout.LayoutParams(0, -1, 1f))
 
-        // The slot is a clipped horizontal window. The card moves vertically through it.
+        val numbers = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }
+        fun cardData(caption: String, value: String) {
+            numbers.addView(label(caption, 6f, Color.argb(145,255,255,255), true).apply {
+                gravity = Gravity.END
+                letterSpacing = 0.12f
+            })
+            numbers.addView(label(value, 11.5f, Color.WHITE, true).apply {
+                gravity = Gravity.END
+                typeface = Typeface.create("sans-serif", Typeface.BOLD)
+                letterSpacing = 0.08f
+                setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+                setPadding(0, dp(2), 0, dp(6))
+            })
+        }
+        cardData("CARD", prefs.getString("atm_card_number_1", "4079 7690") ?: "4079 7690")
+        cardData("NUMBER", prefs.getString("atm_card_number_2", "2236 3828") ?: "2236 3828")
+        val cvvLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val cvvBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cvvBlock.addView(label("CVV2", 6f, Color.argb(145,255,255,255), true))
+        cvvBlock.addView(label(prefs.getString("atm_card_cvv", "570") ?: "570", 11.5f, Color.WHITE, true))
+        val dateBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            setPadding(dp(12), 0, 0, 0)
+        }
+        dateBlock.addView(label("DATE", 6f, Color.argb(145,255,255,255), true).apply { gravity = Gravity.END })
+        dateBlock.addView(label("12/28", 11.5f, Color.WHITE, true).apply { gravity = Gravity.END })
+        cvvLine.addView(cvvBlock)
+        cvvLine.addView(dateBlock)
+        numbers.addView(cvvLine)
+        content.addView(numbers)
+        card.addView(content, FrameLayout.LayoutParams(-1, -1))
+
+        // Стеклянная щель лежит поверх карты: карта физически проходит под её кромкой.
         val slot = FrameLayout(this).apply {
-            clipChildren = true
-            clipToPadding = true
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
-                setColor(Color.argb(30, 0, 0, 0))
-                setStroke(dp(1), Color.argb(45, 255, 255, 255))
-            }
-        }
-        wallet.addView(slot, FrameLayout.LayoutParams(-1, cardHeight, Gravity.TOP).apply {
-            leftMargin = dp(14)
-            rightMargin = dp(14)
-            topMargin = slotTop
-        })
-
-        val bankCard = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(13), dp(15), dp(13))
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    Color.argb(226, Color.red(glassA), Color.green(glassA), Color.blue(glassA)),
-                    Color.argb(213, Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center)),
-                    Color.argb(228, Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
+                    Color.argb(92, 255, 255, 255),
+                    Color.argb(48, Color.red(violet), Color.green(violet), Color.blue(violet)),
+                    Color.argb(105, Color.red(glassBottom), Color.green(glassBottom), Color.blue(glassBottom))
                 )
             ).apply {
-                cornerRadius = dp(19).toFloat()
-                setStroke(dp(1), Color.argb(145, 255, 255, 255))
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), Color.argb(165, 255, 255, 255))
             }
-            elevation = dp(10).toFloat()
+            elevation = dp(22).toFloat()
         }
-        val cardMark = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(165, 255, 255, 255),
-                    Color.argb(30, 255, 255, 255)
-                )
-            ).apply { cornerRadius = dp(14).toFloat() }
-        }
-        val markText = label("V", 48f, palette.text, true).apply {
-            gravity = Gravity.CENTER
-            alpha = 0.82f
-        }
-        cardMark.addView(markText, FrameLayout.LayoutParams(-1, -1))
-        bankCard.addView(cardMark, LinearLayout.LayoutParams(dp(88), dp(118)))
-        val cardInfo = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), 0, 0, 0)
-        }
-        cardInfo.addView(label("VOX ID", 8f, palette.text, true).apply { alpha = 0.72f })
-        cardInfo.addView(label(profileId, 12f, palette.text, true).apply {
-            typeface = Typeface.create("monospace", Typeface.BOLD)
-            setPadding(0, dp(5), 0, dp(10))
-        })
-        cardInfo.addView(label("MEMBER SINCE", 7f, palette.text, true).apply { alpha = 0.68f })
-        cardInfo.addView(label(joinYear, 16f, palette.text, true).apply { setPadding(0, dp(2), 0, 0) })
-        bankCard.addView(cardInfo, LinearLayout.LayoutParams(0, -1, 1f))
-        slot.addView(bankCard, FrameLayout.LayoutParams(-1, cardHeight, Gravity.TOP))
-        bankCard.translationY = hiddenOffset.toFloat()
-
-        val balance = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
+        val slit = View(this).apply {
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    Color.argb(115, Color.red(glassA), Color.green(glassA), Color.blue(glassA)),
-                    Color.argb(90, Color.red(glassB), Color.green(glassB), Color.blue(glassB))
-                )
+                intArrayOf(Color.BLACK, Color.rgb(7, 0, 18), Color.BLACK)
             ).apply {
-                cornerRadius = dp(15).toFloat()
-                setStroke(dp(1), Color.argb(72, 255, 255, 255))
+                cornerRadius = dp(8).toFloat()
+                setStroke(dp(1), Color.argb(100, 192, 132, 252))
             }
-            addView(label("YOUR VOX TIME", 8f, palette.text, true).apply { alpha = 0.72f })
-            addView(label(usageText, 17f, palette.text, true).apply { setPadding(0, dp(4), 0, dp(3)) })
-            addView(label("PROFILE CREATED  ·  $joinYear", 7f, palette.text).apply { alpha = 0.70f })
+            elevation = dp(2).toFloat()
         }
-        wallet.addView(balance, FrameLayout.LayoutParams(-1, dp(78), Gravity.BOTTOM).apply {
-            leftMargin = dp(74)
-            rightMargin = dp(74)
-            bottomMargin = dp(15)
+        slot.addView(slit, FrameLayout.LayoutParams(dp(286), dp(10), Gravity.CENTER))
+        stage.addView(slot, FrameLayout.LayoutParams(dp(360).coerceAtMost(resources.displayMetrics.widthPixels - dp(28)), dp(44), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = dp(76)
         })
 
-        // ATM-like four-step cycle:
-        // 0 hidden in slot -> 1 slides DOWN fully in portrait -> 2 rotates to landscape
-        // -> 3 rotates back to portrait -> 0 retracts UP into the slot.
-        var cardStage = 0
-        var slideAnimator: android.animation.ValueAnimator? = null
-        var rotationAnimator: android.animation.ValueAnimator? = null
-        var cardBusy = false
-        wallet.setOnClickListener {
-            if (cardBusy) return@setOnClickListener
-            cardStage = (cardStage + 1) % 4
-            cardBusy = true
-            slideAnimator?.cancel()
-            rotationAnimator?.cancel()
-
-            when (cardStage) {
-                1 -> {
-                    // Eject downwards from the ATM slot, with a tiny overshoot and settle.
-                    slideAnimator = android.animation.ValueAnimator.ofFloat(bankCard.translationY, 0f).apply {
-                        duration = 820L
-                        interpolator = android.view.animation.PathInterpolator(0.22f, 0.82f, 0.24f, 1f)
-                        addUpdateListener { bankCard.translationY = it.animatedValue as Float }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
-                        })
-                        start()
-                    }
-                }
-                2 -> {
-                    // Turn the ejected portrait card sideways.
-                    rotationAnimator = android.animation.ValueAnimator.ofFloat(bankCard.rotation, 90f).apply {
-                        duration = 560L
-                        interpolator = android.view.animation.PathInterpolator(0.2f, 0.75f, 0.25f, 1f)
-                        addUpdateListener { bankCard.rotation = it.animatedValue as Float }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
-                        })
-                        start()
-                    }
-                }
-                3 -> {
-                    // Return to portrait orientation before the card is swallowed.
-                    rotationAnimator = android.animation.ValueAnimator.ofFloat(bankCard.rotation, 0f).apply {
-                        duration = 560L
-                        interpolator = android.view.animation.PathInterpolator(0.2f, 0.75f, 0.25f, 1f)
-                        addUpdateListener { bankCard.rotation = it.animatedValue as Float }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
-                        })
-                        start()
-                    }
-                }
+        val portraitRotation = 90f
+        card.rotation = portraitRotation
+        card.translationY = -dp(340).toFloat()
+        var step = 0
+        var autoReturning = false
+        card.setOnClickListener {
+            if (autoReturning) return@setOnClickListener
+            when (step) {
                 0 -> {
-                    // Retract upwards into the slot with a mechanical ATM-like easing.
-                    slideAnimator = android.animation.ValueAnimator.ofFloat(bankCard.translationY, hiddenOffset.toFloat()).apply {
-                        duration = 760L
-                        interpolator = android.view.animation.PathInterpolator(0.62f, 0f, 0.82f, 0.25f)
-                        addUpdateListener { bankCard.translationY = it.animatedValue as Float }
-                        addListener(object : android.animation.AnimatorListenerAdapter() {
-                            override fun onAnimationEnd(animation: android.animation.Animator) { cardBusy = false }
-                        })
-                        start()
-                    }
+                    step = 1
+                    card.animate().cancel()
+                    card.animate().translationY(0f).setDuration(1050L)
+                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
+                }
+                1 -> {
+                    step = 2
+                    card.animate().cancel()
+                    card.animate().rotation(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1050L)
+                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
+                }
+                else -> {
+                    step = 0
+                    autoReturning = true
+                    card.animate().cancel()
+                    card.animate().rotation(portraitRotation).scaleX(1f).scaleY(1f).setDuration(1050L)
+                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                        .withEndAction {
+                            card.animate().translationY(-dp(340).toFloat()).setDuration(1100L)
+                                .setInterpolator(android.view.animation.PathInterpolator(0.62f, 0f, 0.82f, 0.25f))
+                                .withEndAction { autoReturning = false }.start()
+                        }.start()
                 }
             }
         }
-        body.addView(wallet, fullLp(bottom = 12).apply { height = holderHeight })
 
-        body.addView(label("НАЖИМАЙ: КАРТА ВЫЕЗЖАЕТ ИЗ СЛОТА", 9f, muted, true).apply {
+        // Компактная стеклянная кнопка не участвует в переключении состояний карты.
+        val editButton = TextView(this).apply {
+            text = "✎  Изменить"
+            textSize = 12f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(14))
-        }, fullLp(bottom = 2))
-
-        val copyButton = actionChip("КОПИРОВАТЬ ID") {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("VOX ID", profileId))
-            Toast.makeText(this@MainActivity, "ID скопирован", Toast.LENGTH_SHORT).show()
+            setTextColor(Color.argb(238, 255, 255, 255))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(76,255,255,255), Color.argb(35,Color.red(glassBottom),Color.green(glassBottom),Color.blue(glassBottom)))
+            ).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(105,255,255,255))
+            }
+            elevation = dp(5).toFloat()
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            setOnClickListener {
+                val nameInput = EditText(this@MainActivity).apply {
+                    setSingleLine(true)
+                    setText(prefs.getString("atm_card_name", "TAYLOR SMITH") ?: "TAYLOR SMITH")
+                    hint = "Имя владельца"
+                }
+                val firstInput = EditText(this@MainActivity).apply {
+                    setSingleLine(true); setText(prefs.getString("atm_card_number_1", "4079 7690") ?: "4079 7690")
+                    hint = "Первая строка номера"
+                }
+                val secondInput = EditText(this@MainActivity).apply {
+                    setSingleLine(true); setText(prefs.getString("atm_card_number_2", "2236 3828") ?: "2236 3828")
+                    hint = "Вторая строка номера"
+                }
+                val cvvInput = EditText(this@MainActivity).apply {
+                    setSingleLine(true); setText(prefs.getString("atm_card_cvv", "570") ?: "570")
+                    hint = "CVV2"
+                }
+                val fields = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), 0)
+                    addView(nameInput); addView(firstInput); addView(secondInput); addView(cvvInput)
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Изменить карту")
+                    .setView(fields)
+                    .setNegativeButton("Отмена", null)
+                    .setPositiveButton("Сохранить") { _, _ ->
+                        prefs.edit()
+                            .putString("atm_card_name", nameInput.text.toString().ifBlank { "TAYLOR SMITH" })
+                            .putString("atm_card_number_1", firstInput.text.toString().ifBlank { "4079 7690" })
+                            .putString("atm_card_number_2", secondInput.text.toString().ifBlank { "2236 3828" })
+                            .putString("atm_card_cvv", cvvInput.text.toString().ifBlank { "570" })
+                            .apply()
+                        showLocalProfile()
+                    }.show()
+            }
         }
-        body.addView(copyButton, fullLp(bottom = 12))
-
-        val privacyCard = card()
-        privacyCard.addView(label("КОНФИДЕНЦИАЛЬНОСТЬ", 9f, muted, true))
-        privacyCard.addView(label("Всё остаётся на телефоне", 16f, white, true).apply {
-            setPadding(0, dp(7), 0, dp(5))
+        stage.addView(editButton, FrameLayout.LayoutParams(-2, dp(40), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(20)
         })
-        privacyCard.addView(label(
-            "ID, дата создания и срок использования хранятся локально. Нет регистрации, синхронизации или отправки данных на сервер.",
-            12f, muted
-        ))
-        body.addView(privacyCard, fullLp(bottom = 12))
-
-        body.addView(actionChip("← НАЗАД") { showConversation() }, fullLp(top = 4))
+        body.addView(holder, fullLp())
+        holder.addView(stage, FrameLayout.LayoutParams(-1, dp(510), Gravity.TOP))
         animateScreen()
     }
 
