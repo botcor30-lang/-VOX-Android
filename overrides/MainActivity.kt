@@ -149,7 +149,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val trayActions = listOf(
             Triple("chains", "Цепи", { showActionChains() }),
-            Triple("open", "Открыть", { openAppsDialog() }),
+            Triple("profile", "Профиль", { showLocalProfile() }),
             Triple("create", "Создать", { createCommandDialog() }),
             Triple("settings", "Настрой", { showSettings() })
         )
@@ -3211,6 +3211,68 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             showStyles()
         }, fullLp(top = 12, bottom = 8))
         body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 6))
+        animateScreen()
+    }
+
+    private fun localProfileId(): String {
+        val existingId = prefs.getString("local_profile_id", null)
+        if (!existingId.isNullOrBlank()) return existingId
+        val generatedId = "VOX-" + java.util.UUID.randomUUID().toString()
+            .replace("-", "").take(12).uppercase(Locale.ROOT)
+        prefs.edit().putString("local_profile_id", generatedId).apply()
+        return generatedId
+    }
+
+    private fun showLocalProfile() {
+        currentTab = "profile"
+        updateSnowControls()
+        body.removeAllViews()
+
+        val profileId = localProfileId()
+        body.addView(label("ЛИЧНОЕ ПРОСТРАНСТВО", 10f, accent, true).apply {
+            setPadding(0, dp(8), 0, dp(8))
+        })
+        body.addView(label("Профиль", 30f, white, true).apply {
+            setPadding(0, 0, 0, dp(5))
+        })
+        body.addView(label("Твой профиль VOX на этом устройстве", 13f, muted).apply {
+            setPadding(0, 0, 0, dp(18))
+        })
+
+        val profileCard = card()
+        profileCard.addView(label("ЛОКАЛЬНЫЙ ПРОФИЛЬ", 9f, muted, true))
+        profileCard.addView(label("Пользователь VOX", 19f, white, true).apply {
+            setPadding(0, dp(8), 0, dp(3))
+        })
+        profileCard.addView(label("Активен на этом устройстве", 11f, accent).apply {
+            setPadding(0, 0, 0, dp(16))
+        })
+        profileCard.addView(label("ТВОЙ ID", 9f, muted, true))
+        profileCard.addView(label(profileId, 22f, white, true).apply {
+            setPadding(0, dp(8), 0, dp(10))
+            typeface = Typeface.create("monospace", Typeface.BOLD)
+            isTextSelectable = true
+        })
+        val copyButton = actionChip("КОПИРОВАТЬ ID") {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("VOX ID", profileId))
+            Toast.makeText(this@MainActivity, "ID скопирован", Toast.LENGTH_SHORT).show()
+        }
+        profileCard.addView(copyButton, fullLp(top = 2))
+        body.addView(profileCard, fullLp(bottom = 12))
+
+        val privacyCard = card()
+        privacyCard.addView(label("КОНФИДЕНЦИАЛЬНОСТЬ", 9f, muted, true))
+        privacyCard.addView(label("Всё остаётся на телефоне", 16f, white, true).apply {
+            setPadding(0, dp(7), 0, dp(5))
+        })
+        privacyCard.addView(label(
+            "Профиль создаётся автоматически и хранится только в памяти VOX. Нет регистрации, аккаунта, синхронизации или отправки ID на сервер.",
+            12f, muted
+        ))
+        body.addView(privacyCard, fullLp(bottom = 12))
+
+        body.addView(actionChip("← НАЗАД") { showConversation() }, fullLp(top = 4))
         animateScreen()
     }
 
