@@ -81,6 +81,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var aiProgressStage: String = ""
     private var aiProgressRunnable: Runnable? = null
     private var activePetView: PixelPetView? = null
+    private var petSpeechRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -352,6 +353,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun scheduleHourlyPromptRefresh() {
         hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        petSpeechRunnable?.let { promptHandler.removeCallbacks(it) }
         val nextHour = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.MINUTE, 0)
             set(java.util.Calendar.SECOND, 0)
@@ -373,6 +375,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         refreshHomePrompt()
         scheduleHourlyPromptRefresh()
+        schedulePetSpeech()
     }
 
     private fun showHome() {
@@ -446,6 +449,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         body.addView(chatHistoryScroll(recent))
         animateScreen()
+    }
+
+    private fun schedulePetSpeech() {
+        petSpeechRunnable?.let { promptHandler.removeCallbacks(it) }
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                if (prefs.getBoolean("pet_speech_enabled", true) &&
+                    prefs.getString("vox_active_pet", "claude") == "claude" &&
+                    currentTab == "conversation") {
+                    val phrases = listOf(
+                        "Я тут.", "Проверяю обстановку.", "Всё спокойно.",
+                        "Продолжаем работать?", "Мне нравится этот экран.",
+                        "Я на месте.", "Пойду немного прогуляюсь."
+                    )
+                    speak(phrases.random())
+                }
+                val delay = 45000L + (Math.random() * 45000L).toLong()
+                promptHandler.postDelayed(this, delay)
+            }
+        }
+        petSpeechRunnable = task
+        promptHandler.postDelayed(task, 50000L)
     }
 
     private fun showPetSettingsDialog() {
