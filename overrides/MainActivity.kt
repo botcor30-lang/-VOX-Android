@@ -126,7 +126,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
             val roamingPet = PixelPetView(this@MainActivity).apply {
                 contentDescription = "Клод. Нажми, чтобы открыть настройки питомца"
-                setOnClickListener { react(); showPetSettingsDialog() }
+                setOnClickListener { react() }
+                setOnLongClickListener { showPetSettingsDialog(); true }
             }
             activePetView = roamingPet
             addView(roamingPet, FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM or Gravity.END).apply {
@@ -136,9 +137,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun run() {
                     if (!roamingPet.isAttachedToWindow) return
                     if (currentTab == "conversation") roamingPet.wanderAround()
-                    roamingPet.postDelayed(this, 4300L)
+                    else postDelayed(this, 1800L)
                 }
-            }, 1800L)
+            }, 2400L)
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -560,7 +561,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         claudeCard.setOnClickListener {
             prefs.edit().putString("vox_active_pet", "claude").apply()
             activePetView?.visibility = View.VISIBLE
-            Toast.makeText(this@MainActivity, "Клод выбран", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
         dialog.show()
@@ -1859,93 +1859,130 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private inner class PixelPetView(context: Context, private val mini: Boolean = false) : View(context) {
         private val paint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
-        private val orange = Color.rgb(224, 112, 82)
+        private val orange = Color.rgb(217, 119, 87)
         private var bob = 0f
-        private var step = 0f
+        private var walkPhase = 0f
         private var walking = false
         private var waving = false
+        private var direction = 1f
         private val idle = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 1150L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
+            duration = 1500L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
             addUpdateListener { bob = it.animatedValue as Float; if (!walking) invalidate() }
         }
+        private val walkCycle = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 190L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.RESTART
+            addUpdateListener { walkPhase = it.animatedValue as Float; invalidate() }
+        }
+        private var nextWalk: Runnable? = null
+
         init { if (!mini) idle.start() }
 
         fun react() {
+            if (mini) return
             waving = true
             animate().cancel()
-            animate().rotation(-10f).translationY(-dp(13).toFloat()).scaleX(1.08f).scaleY(0.94f)
-                .setDuration(180L).withEndAction {
-                    animate().rotation(0f).translationY(0f).scaleX(1f).scaleY(1f)
-                        .setDuration(320L).setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
+            animate().scaleX(1.07f).scaleY(0.94f).translationY(-dp(5).toFloat())
+                .setDuration(130L).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).translationY(0f)
+                        .setDuration(220L)
                         .withEndAction { waving = false; invalidate() }.start()
                 }.start()
             invalidate()
         }
 
         fun wanderAround() {
-            if (mini || width == 0 || parent !is View) return
+            if (mini || walking || width == 0 || parent !is View || currentTab != "conversation") return
             val area = parent as View
-            val maxX = (area.width - width - dp(8)).coerceAtLeast(0).toFloat()
-            val maxY = (area.height - height - dp(8)).coerceAtLeast(0).toFloat()
-            val targetX = (Math.random() * maxX).toFloat()
-            val targetY = (Math.random() * maxY).toFloat()
+            val maxX = (area.width - width - dp(10)).coerceAtLeast(0).toFloat()
+            val maxY = (area.height - height - dp(10)).coerceAtLeast(0).toFloat()
+            if (maxX <= 0f || maxY <= 0f) return
+
+            val currentX = x.coerceIn(0f, maxX)
+            val currentY = y.coerceIn(0f, maxY)
+            // Short, deliberate walks around the current area; occasionally change to another part of the screen.
+            val targetX = if (Math.random() < 0.16) (Math.random() * maxX).toFloat()
+                else (currentX + (Math.random().toFloat() - 0.5f) * area.width * 0.42f).coerceIn(0f, maxX)
+            val targetY = if (Math.random() < 0.12) (Math.random() * maxY).toFloat()
+                else (currentY + (Math.random().toFloat() - 0.5f) * area.height * 0.30f).coerceIn(0f, maxY)
+            val distance = kotlin.math.hypot(targetX - currentX, targetY - currentY)
+            if (distance < dp(28)) {
+                scheduleNextWalk(1800L + (Math.random() * 2200L).toLong())
+                return
+            }
+
+            direction = if (targetX >= currentX) 1f else -1f
             walking = true
-            step = 0f
+            idle.pause()
+            walkCycle.start()
+            val duration = (distance * 8.5f).toLong().coerceIn(900L, 3600L)
             animate().cancel()
             animate().x(targetX).y(targetY)
-                .rotation(if (targetX >= x) 5f else -5f)
-                .setDuration((2100L + (Math.random() * 1700L).toLong()))
-                .setInterpolator(LinearInterpolator())
+                .setDuration(duration)
+                .setInterpolator(android.view.animation.LinearInterpolator())
                 .withEndAction {
-                    animate().rotation(0f).setDuration(180L).start()
                     walking = false
+                    walkCycle.cancel()
+                    walkPhase = 0f
+                    idle.resume()
+                    animate().rotation(0f).setDuration(180L).start()
                     invalidate()
+                    scheduleNextWalk(1700L + (Math.random() * 2800L).toLong())
                 }.start()
+            animate().rotation(if (targetY < currentY - dp(12)) -3f else 0f).setDuration(220L).start()
         }
 
-        override fun onDetachedFromWindow() { idle.cancel(); animate().cancel(); super.onDetachedFromWindow() }
+        private fun scheduleNextWalk(delay: Long) {
+            nextWalk?.let { removeCallbacks(it) }
+            val task = Runnable { wanderAround() }
+            nextWalk = task
+            postDelayed(task, delay)
+        }
 
-        private fun pixel(canvas: Canvas, x: Int, y: Int, size: Float, ox: Float, oy: Float) {
+        override fun onDetachedFromWindow() {
+            nextWalk?.let { removeCallbacks(it) }
+            idle.cancel()
+            walkCycle.cancel()
+            animate().cancel()
+            super.onDetachedFromWindow()
+        }
+
+        private fun block(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, size: Float, ox: Float, oy: Float) {
             paint.color = orange
-            canvas.drawRect(ox + x * size, oy + y * size, ox + (x + 1) * size, oy + (y + 1) * size, paint)
+            canvas.drawRect(ox + x * size, oy + y * size, ox + (x + w) * size, oy + (y + h) * size, paint)
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            // Pixel recreation of the supplied Claude Code mark: broad top bar, stepped sides and four lower feet.
-            val rows = arrayOf(
-                "..############..",
-                "..############..",
-                "..###......###..",
-                "..###......###..",
-                "################",
-                "################",
-                "################",
-                "################",
-                "################",
-                "################",
-                "..############..",
-                "...##..##..##...",
-                "...##..##..##...",
-                "...##..##..##...",
-                "...##..##..##...",
-                "...##..##..##..."
-            )
             val size = minOf(width / 16f, height / 16f)
             if (size <= 0f) return
             val ox = (width - 16f * size) / 2f
-            val bounce = if (!mini && !walking) kotlin.math.sin(bob * Math.PI).toFloat() * size * 0.55f else 0f
+            val bounce = if (!mini && !walking) kotlin.math.sin(bob * Math.PI).toFloat() * size * 0.18f else 0f
             val oy = (height - 16f * size) / 2f + bounce
-            rows.forEachIndexed { y, row ->
-                row.forEachIndexed { x, ch -> if (ch == '#') pixel(canvas, x, y, size, ox, oy) }
-            }
-            if (walking && step > 0.5f) {
-                pixel(canvas, 3, 15, size, ox, oy)
-                pixel(canvas, 12, 15, size, ox, oy)
+
+            // Exact block silhouette and proportions from the supplied Claude Code icon.
+            // Upper cap, inset shoulders, wide center bar, lower body and four short pixel legs.
+            block(canvas, 2f, 3f, 12f, 2.1f, size, ox, oy)
+            block(canvas, 2f, 5.1f, 2f, 2.2f, size, ox, oy)
+            block(canvas, 12f, 5.1f, 2f, 2.2f, size, ox, oy)
+            block(canvas, 0f, 7.3f, 16f, 2.1f, size, ox, oy)
+            block(canvas, 2f, 9.4f, 12f, 2f, size, ox, oy)
+
+            if (walking && !mini) {
+                val phase = kotlin.math.sin(walkPhase * Math.PI * 2.0).toFloat()
+                val a = phase * 0.48f
+                val b = -phase * 0.48f
+                block(canvas, 3f, 11.4f + a, 1f, 2f - a, size, ox, oy)
+                block(canvas, 5f, 11.4f + b, 1f, 2f - b, size, ox, oy)
+                block(canvas, 10f, 11.4f + b, 1f, 2f - b, size, ox, oy)
+                block(canvas, 12f, 11.4f + a, 1f, 2f - a, size, ox, oy)
+            } else {
+                block(canvas, 3f, 11.4f, 1f, 2.4f, size, ox, oy)
+                block(canvas, 5f, 11.4f, 1f, 2.4f, size, ox, oy)
+                block(canvas, 10f, 11.4f, 1f, 2.4f, size, ox, oy)
+                block(canvas, 12f, 11.4f, 1f, 2.4f, size, ox, oy)
             }
             if (waving) {
-                pixel(canvas, 15, 5, size, ox, oy)
-                pixel(canvas, 15, 4, size, ox, oy)
+                block(canvas, 14.5f, 6.4f, 1.5f, 1f, size, ox, oy)
             }
         }
     }
