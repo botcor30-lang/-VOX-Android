@@ -196,7 +196,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val commandField = EditText(this).apply {
             hint = "Напиши команду VOX..."; textSize = 14f
-            setTextColor(white); setHintTextColor(muted); maxLines = 1; minLines = 1; singleLine = true
+            setTextColor(white); setHintTextColor(muted); maxLines = 1; minLines = 1; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             setPadding(dp(5), dp(8), dp(5), dp(8)); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
