@@ -3314,7 +3314,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val sphere = object : View(this) {
             private val paint = android.graphics.Paint(3).apply {
                 style = android.graphics.Paint.Style.STROKE
-                strokeWidth = dp(1.7f).toFloat()
+                strokeWidth = dp(2).toFloat()
                 color = Color.argb(210, 216, 180, 255)
             }
             override fun onDraw(canvas: android.graphics.Canvas) {
