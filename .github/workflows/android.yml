@@ -29,10 +29,11 @@ jobs:
         run: |
           mkdir -p /tmp/vox
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
-          cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
-          cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
-          cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
-          cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
+          # Every Kotlin source in overrides/ is copied, so new files (for example VoxDesign.kt) need no workflow edit.
+          cp overrides/*.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/
+          # Resources (dialog theme, animations, ids) live in overrides/res and are merged into the app.
+          mkdir -p /tmp/vox/VOX_Android/app/src/main/res
+          cp -r overrides/res/. /tmp/vox/VOX_Android/app/src/main/res/
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
       - name: Bundle previous signed APK for first-run rollback
@@ -383,7 +384,21 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
-          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
+          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace 2>&1 | tee /tmp/gradle-build.log
+      - name: Report build errors
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import re
+          try:
+              text = open("/tmp/gradle-build.log", errors="ignore").read()
+          except OSError:
+              raise SystemExit(0)
+          keep = [l for l in text.splitlines() if re.search(r"^e: |error:|ERROR:|AAPT|What went wrong|Execution failed|not found|Unresolved|FAILED", l)]
+          message = "\n".join(keep[:70])[:9000] or "no compiler errors found in log"
+          message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          print("::error title=Build errors::" + message)
+          PY
       - name: Collect APK
         shell: bash
         run: |

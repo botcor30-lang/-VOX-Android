@@ -43,6 +43,23 @@ import java.util.Locale
 import kotlinx.coroutines.runBlocking
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private companion object {
+        // Process-wide: a model download must not be started twice, even after the Activity is recreated.
+        @Volatile var modelInstallRunning = false
+    }
+    private var systemTopInset = 0
+    private var restoreTab: String? = null
+    private var lastChatRenderKey = ""
+    private var lastChatRenderCount = -1
+    private var composerView: View? = null
+    private var micStyleActive: Boolean? = null
+    private var lastAnimatedScreen = ""
+    private var composerGlass: VoxGlassDrawable? = null
+    private var composerFocused = false
+    private var composerBusy = false
+    private var sendOrb: VoxOrbDrawable? = null
+    private var liveBackdrop: VoxLiveBackdrop? = null
+    private var lastMotionAllowed = true
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
@@ -76,7 +93,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
     private var snowMachineButton: TextView? = null
-    private var generationProgressBar: ProgressBar? = null
+    private var generationProgressBar: VoxGlowBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
     private var aiProgressStage: String = ""
@@ -84,7 +101,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ensureBundledRollbackBackup()
+        restoreTab = savedInstanceState?.getString("vox_tab")
+        Thread { ensureBundledRollbackBackup() }.start()
         window.statusBarColor = bg
         window.navigationBarColor = bg
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
@@ -132,8 +150,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = glass(24)
-            setPadding(dp(9), dp(7), dp(8), dp(7))
+            background = VoxGlassDrawable(dp(30).toFloat(), VoxMaterial.LIQUID, accent).also { composerGlass = it }
+            setPadding(dp(8), dp(7), dp(8), dp(7))
             elevation = dp(3).toFloat()
         }
         val commandField = EditText(this).apply {
@@ -149,20 +167,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                    val value = text.toString().trim()
-                    if (value.isNotBlank()) { text.clear(); execute(value) }
+                    submitComposer(this)
                     true
                 } else false
             }
         }
         commandFieldView = commandField
+        // Light runs around the composer rim while it has focus or while an answer is being generated.
+        commandField.setOnFocusChangeListener { _, focused -> composerFocused = focused; updateComposerSweep() }
         composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
         val micButton = TextView(this).apply {
             text = "●"
             textSize = 17f
             gravity = Gravity.CENTER
             setTextColor(white)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42)); setStroke(dp(1), Color.argb(65,220,235,235)) }
+            background = VoxGlassDrawable(dp(22).toFloat(), VoxMaterial.MATTE, accent)
+            micStyleActive = false
+            contentDescription = "Голосовой ввод"
             setOnClickListener { if (isListening) stopListening() else startListening() }
         }
         micButtonView = micButton
@@ -171,63 +192,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(accent)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(34, 43, 44))
-                setStroke(dp(1), Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent)))
-            }
+            setTextColor(Color.WHITE)
+            setShadowLayer(3f, 0f, 1f, Color.argb(120, 10, 20, 90))
+            background = VoxOrbDrawable(false)
             contentDescription = "Выбор локальной модели"
-            setOnClickListener {
-                val models = VoxLocalAi.catalog()
-                val current = VoxLocalAi.selectedModelId(this@MainActivity)
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Локальная модель")
-                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this@MainActivity, it.id)) " · установлена" else " · скачать" }.toTypedArray(),
-                        models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
-                        val model = models[which]
-                        VoxLocalAi.selectModel(this@MainActivity, model.id)
-                        dialog.dismiss()
-                        if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
-                            Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
-                        } else {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Установить " + model.name + "?")
-                                .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
-                                .setNegativeButton("Позже", null)
-                                .setPositiveButton("Установить") { _, _ ->
-                                    Thread {
-                                        try {
-                                            runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
-                                                runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
-                                            } }
-                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, "Модель установлена", Toast.LENGTH_LONG).show() }
-                                        } catch (e: Throwable) {
-                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
-                                        }
-                                    }.start()
-                                }.show()
-                        }
-                    }
-                    .setNegativeButton("Закрыть", null)
-                    .show()
-            }
+            setOnClickListener { showModelPicker() }
         }
         // Compact model selector lives inside the message composer, directly beside the microphone.
         // No separate model dock is added above the chat history or input.
         val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
-        if (buttonVisible("model")) composer.addView(modelButton, LinearLayout.LayoutParams(dp((30 * buttonScale).toInt()), dp((30 * buttonScale).toInt())).apply { rightMargin = dp(5); leftMargin = dp(2) })
+        if (buttonVisible("model")) composer.addView(modelButton, 0, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((38 * buttonScale).toInt())).apply { rightMargin = dp(6); leftMargin = dp(1) })
         if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
         val sendButton = TextView(this).apply {
             text = "↑"
-            textSize = 22f
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(accent)
-            setPadding(dp(8), 0, dp(4), 0)
-            setOnClickListener {
-                val value = commandField.text.toString().trim()
-                if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
-            }
+            includeFontPadding = false
+            setTextColor(Color.WHITE)
+            setShadowLayer(4f, 0f, 1f, Color.argb(130, 10, 20, 90))
+            background = VoxOrbDrawable(true).also { sendOrb = it; it.setLive(false) }
+            contentDescription = "Отправить"
+            // Starts quiet and grey; the orb wakes up, colours and starts turning as soon as there is something to send.
+            isEnabled = false
+            alpha = 0.6f
+            scaleX = 0.94f
+            scaleY = 0.94f
+            setOnClickListener { submitComposer(commandField) }
         }
         sendButtonView = sendButton
         sendButton.visibility = View.VISIBLE
@@ -238,11 +229,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((54 * buttonScale).toInt()), dp((54 * buttonScale).toInt())).apply { leftMargin = -dp(3); rightMargin = -dp(5) })
 
+        composerView = composer
+        VoxMotion.decorate(composer)
         root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         val dock = FrameLayout(this).apply {
-            background = matteNavGlass(40)
+            background = VoxGlassDrawable(dp(40).toFloat(), VoxMaterial.MATTE, accent, iridescent = true)
             elevation = dp(5).toFloat()
             clipToPadding = false
             clipChildren = false
@@ -281,18 +274,69 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         dock.addView(navRow, FrameLayout.LayoutParams(-1, -1))
+        val startIndex = navIds.filter { navButtonInfo(it) != null }.indexOf(navIdForTab(restoreTab)).coerceAtLeast(0)
         navRow.post {
-            val first = navRow.getChildAt(0)
+            val first = navRow.getChildAt(startIndex)
             if (first != null) {
                 setNavItemSelected(first, true)
-                liquidIndicator.moveTo(0, false)
+                liquidIndicator.moveTo(startIndex, false)
             }
         }
         root.addView(dock, LinearLayout.LayoutParams(-1, dp(75)))
         setContentView(root)
+        installSystemInsets(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
-        showConversation()
+        showRestoredScreen()
+    }
+
+    // Android 15 enforces edge-to-edge for targetSdk 35. Without insets the top bar and the dock sit under system bars.
+    private fun installSystemInsets(root: View) {
+        if (Build.VERSION.SDK_INT < 30) return
+        window.setDecorFitsSystemWindows(false)
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        val base = intArrayOf(root.paddingLeft, root.paddingTop, root.paddingRight, root.paddingBottom)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val types = android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.ime() or android.view.WindowInsets.Type.displayCutout()
+            val bars = insets.getInsets(types)
+            systemTopInset = bars.top
+            view.setPadding(base[0] + bars.left, base[1] + bars.top, base[2] + bars.right, base[3] + bars.bottom)
+            insets
+        }
+        root.requestApplyInsets()
+    }
+
+    private fun showRestoredScreen() {
+        val tab = restoreTab
+        restoreTab = null
+        when (tab) {
+            "commands" -> showCommands()
+            "plans" -> showPlans()
+            "smart_planner" -> showSmartPlanner()
+            "action_chains" -> showActionChains()
+            "settings" -> showSettings()
+            "history" -> showHistory()
+            "history_search" -> showHistorySearch()
+            "local_models" -> showLocalModels()
+            "ai_personality" -> showAiPersonalitySettings()
+            "button_styles" -> showButtonCustomization()
+            "styles" -> showStyles()
+            "customization" -> showInterfaceCustomization()
+            "voice" -> showVoiceSettings()
+            "chain_window_styles" -> showChainWindowCustomization()
+            else -> showConversation()
+        }
+    }
+
+    private fun navIdForTab(tab: String?): String = when (tab) {
+        "commands" -> "commands"
+        "plans" -> "plans"
+        "smart_planner" -> "smart"
+        "action_chains" -> "chains"
+        "settings", "history", "history_search", "local_models", "ai_personality", "button_styles",
+        "styles", "customization", "voice", "chain_window_styles" -> "settings"
+        else -> "conversation"
     }
 
     private fun promptOptions(): List<String> = listOf(
@@ -343,6 +387,46 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         refreshHomePrompt()
         scheduleHourlyPromptRefresh()
+        refreshConversationIfStale()
+        // Battery saver or the system animation setting may have changed while we were away.
+        if (motionAllowed() != lastMotionAllowed) applyBackdrop() else liveBackdrop?.setPaused(false)
+        updateComposerSweep()
+    }
+
+    override fun onPause() {
+        liveBackdrop?.setPaused(true)
+        super.onPause()
+    }
+
+    // A local-model answer may be saved while the screen was away or being recreated.
+    private fun refreshConversationIfStale() {
+        if (!::body.isInitialized || currentTab != "conversation") return
+        val count = currentChat().optJSONArray("messages")?.length() ?: 0
+        if (count != lastChatRenderCount) showConversation()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("vox_tab", currentTab)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onStop() {
+        // Do not hold the microphone while the app is not on screen.
+        if (isListening) {
+            try { stopListening() } catch (_: Exception) {}
+            voiceDictationActive = false
+            refreshSendButton()
+        }
+        super.onStop()
+    }
+
+    // 4–6 GB phones: give the native model back to the system when the app goes to the background.
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            VoxLocalAi.releaseIfIdle()
+        }
     }
 
     private fun showHome() {
@@ -370,14 +454,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         body.addView(top, fullLp(bottom = 8))
 
-        val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
+        val recent = currentChat().optJSONArray("messages") ?: JSONArray()
+        val emptyChat = recent.length() == 0
+        // The orb is the face of VOX: big and welcoming on an empty chat, a small companion once a conversation exists. Tap = voice input.
+        val heroOrb = VoxOrbDrawable(true)
+        heroOrb.setSpinning(motionAllowed())
+        val orbSize = if (emptyChat) dp(190) else dp(84)
+        body.addView(View(this).apply {
+            background = heroOrb
+            contentDescription = "Голосовой ввод"
+            isClickable = true
+            setOnClickListener { if (isListening) stopListening() else startListening() }
+        }, LinearLayout.LayoutParams(orbSize, orbSize).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = if (emptyChat) dp(26) else 0
+        })
+        val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", if (emptyChat) 25f else 17f, white, true).apply {
             gravity = Gravity.CENTER
             textAlignment = View.TEXT_ALIGNMENT_CENTER
-            setPadding(dp(12), dp(110), dp(12), dp(110))
+            setPadding(dp(12), if (emptyChat) dp(6) else 0, dp(12), if (emptyChat) dp(90) else dp(10))
             alpha = 1f
         }
         homePromptView = prompt
-        body.addView(prompt, fullLp(top = 8, bottom = 8))
+        body.addView(prompt, fullLp(top = 4, bottom = 8))
         generationProgressBar = null
         generationProgressLabel = null
         if (aiProgressPercent >= 0) {
@@ -388,19 +487,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             generationProgressLabel = label("QWEN · $aiProgressPercent%", 10f, accent, true)
             progressBlock.addView(generationProgressLabel)
-            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-                max = 100
-                progress = aiProgressPercent
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 52, 54))
-            }
+            val bar = VoxGlowBar(this, accent).apply { progress = aiProgressPercent }
             generationProgressBar = bar
             progressBlock.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
             progressBlock.addView(label(aiProgressStage, 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
             body.addView(progressBlock, fullLp(bottom = 10))
         }
-        val recent = currentChat().optJSONArray("messages") ?: JSONArray()
-        body.addView(chatHistoryScroll(recent))
+        val history = chatHistoryScroll(recent)
+        if (!emptyChat) body.addView(history)
         animateScreen()
     }
 
@@ -1192,7 +1286,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(stepsField, fullLp(bottom = 8))
             addView(helper, fullLp())
         }
-        val dialog = AlertDialog.Builder(this)
+        val dialog = voxDialog()
             .setCustomTitle(label(if (existing == null) "Новая цепочка" else "Изменить цепочку", 21f, white, true).apply {
                 setPadding(dp(20), dp(17), dp(20), dp(8))
                 background = GradientDrawable().apply {
@@ -1259,7 +1353,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         val summary = commands.mapIndexed { index, command -> (index + 1).toString() + ". " + command }.joinToString("\n")
-        AlertDialog.Builder(this).setTitle("Запустить сценарий?")
+        voxDialog().setTitle("Запустить сценарий?")
             .setMessage(chain.optString("title", "Моя цепочка") + "\n\n" + summary + "\n\nVOX выполнит шаги последовательно.")
             .setNegativeButton("ОТМЕНА", null)
             .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
@@ -1443,18 +1537,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (active) {
             val scale = (1.05f + (level.coerceIn(0f, 10f) / 10f) * .22f).coerceIn(1.05f, 1.27f)
             mic.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
-            mic.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(34, 53, 54))
-                setStroke(dp(1), accent)
-            }
         } else {
             mic.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
-            mic.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(37,40,42))
-                setStroke(dp(1), Color.argb(65,220,235,235))
-            }
+        }
+        // Swap the surface only when the state really changes (this runs on every audio level tick).
+        if (micStyleActive != active) {
+            micStyleActive = active
+            mic.background = VoxGlassDrawable(dp(22).toFloat(), if (active) VoxMaterial.LIQUID else VoxMaterial.MATTE, accent)
         }
     }
 
@@ -1468,9 +1557,146 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun refreshSendButton() {
         val button = sendButtonView ?: return
         val hasText = !commandFieldView?.text.isNullOrBlank()
+        val enabled = hasText && !voiceDictationActive && !isListening
         button.visibility = View.VISIBLE
-        button.isEnabled = hasText && !voiceDictationActive && !isListening
-        button.alpha = if (button.isEnabled) 1f else 0.42f
+        if (button.isEnabled == enabled) return
+        button.isEnabled = enabled
+        button.animate().cancel()
+        sendOrb?.setLive(enabled)
+        sendOrb?.setSpinning(enabled && motionAllowed())
+        if (enabled) {
+            button.alpha = 1f
+            VoxMotion.pop(button)
+        } else {
+            button.animate().alpha(0.6f).scaleX(0.94f).scaleY(0.94f).setDuration(180L).start()
+        }
+    }
+
+    // One switch for every continuous animation: background, orb rotation, composer light.
+    private fun motionAllowed(): Boolean {
+        val animatorsOn = android.animation.ValueAnimator.areAnimatorsEnabled()
+        val saver = (getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isPowerSaveMode == true
+        return prefs.getBoolean("live_backdrop_animate", true) && animatorsOn && !saver
+    }
+
+    private fun updateComposerSweep() { composerGlass?.setSweep((composerFocused || composerBusy) && motionAllowed()) }
+
+    private fun setComposerBusy(busy: Boolean) {
+        if (composerBusy == busy) return
+        composerBusy = busy
+        updateComposerSweep()
+    }
+
+    private fun submitComposer(field: EditText) {
+        val value = field.text.toString().trim()
+        if (value.isBlank()) return
+        playSendAnimation()
+        field.text.clear()
+        execute(value)
+    }
+
+    // The arrow lifts off, the composer gives a tiny breath. Property animators, so clearing the field does not cut it short.
+    private fun playSendAnimation() {
+        sendButtonView?.let { send ->
+            send.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                send,
+                android.animation.PropertyValuesHolder.ofFloat(View.TRANSLATION_Y, 0f, -dp(8).toFloat(), 0f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.14f, 0.94f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.14f, 0.94f)
+            ).apply { duration = 380L; interpolator = VoxMotion.emphasized; start() }
+        }
+        composerView?.let { c ->
+            android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                c,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 0.992f, 1f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 0.992f, 1f)
+            ).apply { duration = 260L; start() }
+        }
+    }
+
+    // Model picker: selectable cards with status, instead of a plain system radio list.
+    private fun showModelPicker() {
+        val models = VoxLocalAi.catalog()
+        val currentId = VoxLocalAi.selectedModelId(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(14))
+        }
+        content.addView(label("Локальная модель", 20f, white, true))
+        content.addView(label("Работает на телефоне. После загрузки интернет не нужен.", 11f, muted).apply { setPadding(0, dp(4), 0, dp(14)) })
+        lateinit var dialog: AlertDialog
+        models.forEach { model ->
+            val installed = VoxLocalAi.isInstalled(this, model.id)
+            val selected = model.id == currentId
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = VoxGlassDrawable(dp(18).toFloat(), if (selected) VoxMaterial.LIQUID else VoxMaterial.MATTE, accent)
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                isClickable = true
+                isFocusable = true
+            }
+            row.addView(label(model.icon, 17f, white, true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(VoxColors.withAlpha(model.iconColor, 190))
+                    setStroke(dp(1), Color.argb(90, 255, 255, 255))
+                }
+            }, LinearLayout.LayoutParams(dp(38), dp(38)))
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, dp(8), 0)
+                addView(label(model.name, 14f, white, true))
+                addView(label(model.parameterLabel + " · " + model.sizeLabel, 10f, muted).apply { setPadding(0, dp(3), 0, 0) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val statusText: String
+            val statusColor: Int
+            when {
+                selected && installed -> { statusText = "Выбрана"; statusColor = accent }
+                installed -> { statusText = "Готова"; statusColor = Color.rgb(120, 214, 154) }
+                else -> { statusText = "Скачать"; statusColor = muted }
+            }
+            row.addView(label(statusText, 10f, statusColor, true).apply {
+                gravity = Gravity.CENTER
+                background = VoxGlassDrawable(dp(12).toFloat(), VoxMaterial.MATTE, accent)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+            }, LinearLayout.LayoutParams(-2, -2))
+            row.setOnClickListener {
+                VoxMotion.pop(row)
+                row.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                VoxLocalAi.selectModel(this, model.id)
+                row.postDelayed({
+                    if (dialog.isShowing) dialog.dismiss()
+                    if (installed) Toast.makeText(this, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                    else confirmModelInstall(model)
+                }, 180L)
+            }
+            content.addView(row, fullLp(bottom = 9))
+        }
+        content.addView(actionChip("Управление моделями") { dialog.dismiss(); showLocalModels() }, fullLp(top = 2))
+        dialog = voxDialog().setView(ScrollView(this).apply { addView(content) }).create()
+        dialog.show()
+        VoxMotion.reveal(content, 8, 34L)
+    }
+
+    private fun confirmModelInstall(model: VoxModelInfo) {
+        voxDialog()
+            .setTitle("Установить " + model.name + "?")
+            .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место. После этого модель работает без сети.")
+            .setNegativeButton("Позже", null)
+            .setPositiveButton("Установить") { _, _ ->
+                startModelInstall(model,
+                    onStage = { stage, percent -> setStatus(stage); updateAiProgress(percent, stage) },
+                    onDone = { error ->
+                        aiProgressPercent = -1
+                        generationProgressBar = null
+                        generationProgressLabel = null
+                        Toast.makeText(this, if (error == null) "Модель установлена" else (error.message ?: "Ошибка установки"), Toast.LENGTH_LONG).show()
+                        if (currentTab == "conversation") showConversation()
+                    })
+            }.show()
     }
 
     private fun stopListening() {
@@ -1595,31 +1821,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val alpha = (prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100) * 255 / 100)
         val scale = prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140) / 100f
         return card().apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(20).toFloat()
-                setColor(Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base)))
-                setStroke(dp(1), Color.argb(45, 230, 238, 242))
-            }
+            // Your messages carry a pearl rim, VOX replies stay matte: the two voices read differently at a glance.
+            background = android.graphics.drawable.LayerDrawable(arrayOf(
+                GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(20).toFloat()
+                    setColor(Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base)))
+                },
+                VoxGlassDrawable(dp(20).toFloat(), if (isUser) VoxMaterial.PEARL else VoxMaterial.MATTE, accent)
+            ))
             addView(label(author, 9f, accent, true))
             addView(label(message, 13f * scale, white).apply { setPadding(0, dp(5), 0, dp(5)) })
             addView(label("Копировать", 10f, muted, true).apply {
-                gravity = Gravity.END
-                setPadding(dp(8), dp(5), dp(2), dp(2))
-                setOnClickListener { copyChatText(message) }
-            })
+                background = VoxGlassDrawable(dp(12).toFloat(), VoxMaterial.MATTE, accent)
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                setOnClickListener {
+                    copyChatText(message)
+                    performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+                    text = "Скопировано ✓"
+                    setTextColor(accent)
+                    VoxMotion.pop(this)
+                    postDelayed({ text = "Копировать"; setTextColor(muted) }, 1500L)
+                }
+            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END; topMargin = dp(4) })
         }
     }
 
+    private fun bubbleLp(isUser: Boolean) = LinearLayout.LayoutParams(-1, -2).apply {
+        bottomMargin = dp(8)
+        if (isUser) leftMargin = dp(36) else rightMargin = dp(20)
+    }
+
+    // Scales with the screen instead of a fixed 300dp: more room on tall phones, still usable on small ones.
+    private fun historyHeight(): Int = (resources.displayMetrics.heightPixels * 0.42f).toInt().coerceIn(dp(240), dp(480))
+
     private fun chatHistoryScroll(messages: JSONArray): ScrollView {
+        val chatKey = prefs.getString("current_chat_id", "") ?: ""
+        // Only bubbles that appeared since the last render of this chat animate in; the rest are already there.
+        val animateFrom = if (chatKey == lastChatRenderKey && lastChatRenderCount >= 0) lastChatRenderCount else Int.MAX_VALUE
+        lastChatRenderKey = chatKey
+        lastChatRenderCount = messages.length()
         val historyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (i in 0 until messages.length()) {
             val message = messages.optJSONObject(i) ?: continue
             val isUser = message.optString("role") == "user"
-            historyContent.addView(
-                chatMessageCard(if (isUser) "ТЫ" else "VOX", message.optString("text")),
-                fullLp(bottom = 7)
-            )
+            val bubble = chatMessageCard(if (isUser) "ТЫ" else "VOX", message.optString("text"))
+            if (i >= animateFrom) {
+                bubble.alpha = 0f
+                bubble.post { VoxMotion.enter(bubble, (i - animateFrom) * 70L) }
+            }
+            historyContent.addView(bubble, bubbleLp(isUser))
         }
         return ScrollView(this).apply {
             isFillViewport = false
@@ -1628,7 +1879,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isVerticalScrollBarEnabled = true
             visibility = if (historyContent.childCount == 0) View.GONE else View.VISIBLE
             addView(historyContent, ViewGroup.LayoutParams(-1, -2))
-            layoutParams = fullLp().apply { height = dp(300) }
+            layoutParams = fullLp().apply { height = historyHeight() }
             setOnTouchListener { view, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
                     event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
@@ -1643,6 +1894,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun updateAiProgress(percent: Int, stage: String) {
         aiProgressPercent = percent.coerceIn(0, 100)
         aiProgressStage = stage
+        setComposerBusy(aiProgressPercent in 0..99)
         generationProgressBar?.progress = aiProgressPercent
         generationProgressLabel?.text = "QWEN · $aiProgressPercent%"
         if (currentTab == "conversation" && generationProgressBar == null) showConversation()
@@ -1651,6 +1903,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun stopAiProgress() {
         aiProgressRunnable?.let { promptHandler.removeCallbacks(it) }
         aiProgressRunnable = null
+        setComposerBusy(false)
     }
 
     private fun startAiGenerationEstimate() {
@@ -1674,9 +1927,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun animateScreen() {
         hideKeyboard()
-        body.alpha = 0f
-        body.translationY = dp(10).toFloat()
-        body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        VoxControls.restyle(body, accent, white, muted)
+        VoxMotion.decorate(body)
+        body.alpha = 1f
+        body.translationY = 0f
+        // Cards stagger in when you arrive at a screen (or switch chat). Refreshing the same screen never replays it.
+        val key = currentTab + ":" + (prefs.getString("current_chat_id", "") ?: "")
+        if (key != lastAnimatedScreen) {
+            lastAnimatedScreen = key
+            VoxMotion.reveal(body)
+        }
     }
 
     private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
@@ -1698,6 +1958,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addView(iconView)
         addView(titleView)
         setOnClickListener {
+            performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
             iconView.animate().cancel()
             iconView.animate().translationY(-dp(3).toFloat()).scaleX(1.1f).scaleY(1.1f).setDuration(150L)
                 .withEndAction { iconView.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(190L).start() }.start()
@@ -1733,10 +1994,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         init {
             isClickable = false
+        }
+
+        // The edge breathes once after the droplet lands, then the view goes completely still (no endless redraw).
+        private fun settle() {
+            idleAnimator?.cancel()
             idleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 3000L
-                repeatCount = ValueAnimator.INFINITE
-                repeatMode = ValueAnimator.REVERSE
+                duration = 1600L
+                interpolator = LinearInterpolator()
                 addUpdateListener { phase = it.animatedValue as Float; invalidate() }
                 start()
             }
@@ -1775,6 +2040,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 stretchY = 1f
                 invalidate()
             }
+            if (animated) settle()
             invalidate()
         }
 
@@ -1874,12 +2140,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setPadding(dp(16), dp(16), dp(16), dp(16))
     }
 
-    private fun actionChip(text: String, action: () -> Unit) = label(text, 13f, white, true).apply {
+    // One button system: 46dp tall, 16dp corners. Creation actions ("+ ...") are primary (accent glass), the rest are matte.
+    private fun actionChip(text: String, primary: Boolean = text.startsWith("+"), action: () -> Unit) = label(text, 12.5f, white, true).apply {
         gravity = Gravity.CENTER
-        background = glass(16)
+        background = VoxGlassDrawable(dp(16).toFloat(), if (primary) VoxMaterial.ACCENT else VoxMaterial.MATTE, accent)
         elevation = 0f
-        setPadding(dp(10), dp(10), dp(10), dp(10))
-        setTextColor(accent)
+        minHeight = dp(46)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        setTextColor(if (primary) white else accent)
         isClickable = true
         isFocusable = true
         setOnClickListener { action() }
@@ -2226,12 +2494,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    // Single entry point for model downloads: one at a time, callbacks only touch the UI while it is alive.
+    private fun startModelInstall(model: VoxModelInfo, onStage: (String, Int) -> Unit, onDone: (Throwable?) -> Unit) {
+        if (modelInstallRunning) {
+            Toast.makeText(this, "Загрузка модели уже идёт", Toast.LENGTH_SHORT).show()
+            return
+        }
+        modelInstallRunning = true
+        val appContext = applicationContext
+        Thread {
+            var failure: Throwable? = null
+            try {
+                runBlocking {
+                    VoxLocalAi.installModel(appContext, model.id) { stage, percent ->
+                        runOnUiThread { if (!isFinishing && !isDestroyed) onStage(stage, percent) }
+                    }
+                }
+            } catch (error: Throwable) {
+                failure = error
+            } finally {
+                modelInstallRunning = false
+            }
+            runOnUiThread { if (!isFinishing && !isDestroyed) onDone(failure) }
+        }.start()
+    }
+
     private fun runLocalAi(raw: String) {
         if (activeChainRunToken != null) chainWaitingForAi = true
         stopAiProgress()
         updateAiProgress(3, "Подготовка локальной модели…")
         setStatus("Локальная модель готовится к ответу…")
         homePromptView?.text = "Локальная модель готовится к ответу…"
+        val targetChatId = prefs.getString("current_chat_id", "") ?: ""
         Thread {
             try {
                 val prompt = localAiPrompt()
@@ -2252,6 +2546,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 runOnUiThread {
+                    // Persist first: the answer is lost for good if the screen was recreated while the model was thinking.
+                    addHistory(raw, answer)
+                    appendChatMessage("assistant", answer, targetChatId)
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     stopAiProgress()
                     updateAiProgress(100, "Готово")
@@ -2259,8 +2556,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         answer.contains("<!doctype", ignoreCase = true)
                     setStatus(if (isCode) "HTML / код подготовлен локальной моделью" else answer)
                     if (isCode) speak("Код подготовлен. Посмотри результат в сообщении.") else speak(answer)
-                    addHistory(raw, answer)
-                    appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
                     else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
@@ -2274,17 +2569,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             } catch (error: Throwable) {
                 runOnUiThread {
+                    val fallback = conversationReply(raw)
+                    val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
+                    addHistory(raw, message)
+                    appendChatMessage("assistant", message, targetChatId)
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     stopAiProgress()
                     aiProgressPercent = -1
                     generationProgressBar = null
                     generationProgressLabel = null
-                    val fallback = conversationReply(raw)
-                    val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
                     setStatus(message)
                     speak(fallback)
-                    addHistory(raw, message)
-                    appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
                     else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
                     continueChainAfterAi()
@@ -2480,7 +2775,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speak("Что написать?")
             return
         }
-        AlertDialog.Builder(this)
+        voxDialog()
             .setTitle("Подтверди сообщение")
             .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. Выбери нужный чат и нажми «Отправить».")
             .setNegativeButton("Отмена", null)
@@ -2573,42 +2868,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }, fullLp(bottom = 7))
                 addView(actionChip(if (installed) "АКТИВИРОВАТЬ" else "УСТАНОВИТЬ ПОСЛЕ ВЫБОРА") {
                     VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    if (installed) {
+                        Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                        showLocalModels()
+                        return@actionChip
+                    }
                     val progressCard = card()
                     val progressText = label("Подготовка " + model.name + "…", 11f, accent, true)
-                    val progressBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
-                        max = 100
-                        progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                    }
+                    val progressBar = VoxGlowBar(this@MainActivity, accent)
                     progressCard.addView(progressText)
-                    progressCard.addView(progressBar, fullLp(top = 8))
+                    progressCard.addView(progressBar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
                     body.addView(progressCard, 0, fullLp(bottom = 10))
-                    Thread {
-                        try {
-                            runBlocking {
-                                VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
-                                    runOnUiThread {
-                                        if (!isFinishing && !isDestroyed) {
-                                            progressText.text = stage
-                                            progressBar.progress = percent
-                                        }
-                                    }
-                                }
+                    startModelInstall(model,
+                        onStage = { stage, percent -> progressText.text = stage; progressBar.progress = percent },
+                        onDone = { error ->
+                            if (error == null) {
+                                setStatus("Локальная модель готова: " + model.name)
+                                showLocalModels()
+                            } else {
+                                progressText.text = "Ошибка установки: " + (error.message ?: "неизвестная ошибка")
+                                setStatus("Не удалось установить модель")
                             }
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
-                                    setStatus("Локальная модель готова: " + model.name)
-                                    showLocalModels()
-                                }
-                            }
-                        } catch (error: Throwable) {
-                            runOnUiThread {
-                                if (!isFinishing && !isDestroyed) {
-                                    progressText.text = "Ошибка установки: " + (error.message ?: "неизвестная ошибка")
-                                    setStatus("Не удалось установить модель")
-                                }
-                            }
-                        }
-                    }.start()
+                        })
                 }, fullLp())
             }, fullLp(bottom = 10))
         }
@@ -3273,6 +3554,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun selectedBackdrop(): android.graphics.drawable.Drawable {
+        // A live backdrop, when chosen, sits above the photo wallpaper and the classic palettes. Their settings are never touched.
+        val liveSpec = VoxBackdrops.byId(prefs.getString("live_backdrop", null))
+        lastMotionAllowed = motionAllowed()
+        if (liveSpec != null) {
+            val intensity = prefs.getInt("live_backdrop_intensity", 70).coerceIn(20, 100) / 100f
+            val live = VoxLiveBackdrop(liveSpec, intensity, lastMotionAllowed)
+            liveBackdrop = live
+            // A drawable that is already "visible" is never told to start by the View, so start the loop explicitly.
+            live.setPaused(false)
+            return live
+        }
+        liveBackdrop = null
         val uriText = prefs.getString("style_wallpaper_uri", null)
         if (!uriText.isNullOrBlank()) {
             try {
@@ -3306,8 +3599,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rootView.invalidate()
         }
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
-        window.statusBarColor = tuneColor(palette.edge)
-        window.navigationBarColor = tuneColor(palette.edge)
+        val barColor = if (Build.VERSION.SDK_INT >= 30) Color.TRANSPARENT else (liveBackdrop?.baseColor ?: tuneColor(palette.edge))
+        window.statusBarColor = barColor
+        window.navigationBarColor = barColor
     }
 
     private fun showInterfaceCustomization() {
@@ -3316,7 +3610,63 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.removeAllViews()
         body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
-        val selected = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        val liveSelected = prefs.getString("live_backdrop", null)?.takeIf { VoxBackdrops.byId(it) != null }
+        body.addView(label("ЖИВЫЕ ФОНЫ", 10f, accent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
+        VoxBackdrops.all.forEach { spec ->
+            val isSelected = spec.id == liveSelected
+            val tile = FrameLayout(this).apply {
+                background = VoxLiveBackdrop(spec, 1f, false)
+                foreground = VoxGlassDrawable(dp(20).toFloat(), if (isSelected) VoxMaterial.PEARL else VoxMaterial.MATTE, accent)
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: android.graphics.Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, dp(20).toFloat())
+                    }
+                }
+                clipToOutline = true
+                isClickable = true
+                isFocusable = true
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(18), 0, dp(18), 0)
+                    addView(label(spec.title, 15f, Color.WHITE, true))
+                    addView(label(spec.subtitle, 11f, Color.argb(215, 236, 241, 245)).apply { setPadding(0, dp(3), 0, 0) })
+                }, FrameLayout.LayoutParams(-1, -1))
+                if (isSelected) addView(label("✓", 18f, Color.WHITE, true), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END).apply { rightMargin = dp(18) })
+                setOnClickListener {
+                    prefs.edit().putString("live_backdrop", spec.id).apply()
+                    applyBackdrop()
+                    showInterfaceCustomization()
+                }
+            }
+            body.addView(tile, LinearLayout.LayoutParams(-1, dp(76)).apply { bottomMargin = dp(8) })
+        }
+        body.addView(Switch(this).apply {
+            text = "Анимация фона и свечения"
+            setTextColor(white)
+            isChecked = prefs.getBoolean("live_backdrop_animate", true)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("live_backdrop_animate", checked).apply()
+                applyBackdrop()
+                updateComposerSweep()
+            }
+        }, fullLp(top = 6, bottom = 2))
+        body.addView(label("В режиме экономии заряда и при отключённых системных анимациях фон остаётся статичным автоматически.", 11f, muted).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label("Яркость живого фона", 13f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+        body.addView(SeekBar(this).apply {
+            max = 80
+            progress = prefs.getInt("live_backdrop_intensity", 70).coerceIn(20, 100) - 20
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) { prefs.edit().putInt("live_backdrop_intensity", value + 20).apply(); applyBackdrop() }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+        body.addView(dividerLine(), fullLp(top = 6, bottom = 12))
+        body.addView(label("КЛАССИЧЕСКИЕ ФОНЫ", 10f, accent, true).apply { setPadding(0, dp(4), 0, dp(8)) })
+        val selected = if (liveSelected != null) "" else (prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black")
         giftPalettes().forEach { palette ->
             val swatch = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -3327,7 +3677,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
                 if (palette.name == selected) addView(label("✓", 18f, palette.text, true))
                 setOnClickListener {
-                    prefs.edit().putString("interface_backdrop", palette.name).apply()
+                    prefs.edit().putString("interface_backdrop", palette.name).remove("live_backdrop").apply()
                     applyBackdrop()
                     showInterfaceCustomization()
                 }
@@ -3778,7 +4128,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val quality = if (voice.quality >= android.speech.tts.Voice.QUALITY_HIGH) "высокое качество" else "стандартный"
                     voice.name + " · " + quality
                 }.toTypedArray()
-                AlertDialog.Builder(this)
+                voxDialog()
                     .setTitle("Русские голоса")
                     .setItems(names) { _, which ->
                         val chosen = voices[which]
@@ -3840,7 +4190,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         box.addView(spinner, fullLp())
         box.addView(label("ПАРАМЕТР ДЕЙСТВИЯ", 10f, muted, true).apply { setPadding(0, dp(14), 0, dp(6)) })
         box.addView(payload, fullLp())
-        val dialog = AlertDialog.Builder(this).setTitle("Новая команда")
+        val dialog = voxDialog().setTitle("Новая команда")
             .setView(box)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Сохранить", null)
@@ -3902,7 +4252,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .sortedBy { pm.getApplicationLabel(it).toString().lowercase(Locale.getDefault()) }
         if (apps.isEmpty()) { setStatus("Не нашёл приложений для запуска"); return }
         val labels = apps.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
-        AlertDialog.Builder(this)
+        voxDialog()
             .setTitle("Открыть приложение")
             .setItems(labels) { _, which ->
                 val app = apps[which]
@@ -4091,7 +4441,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun rollbackUpdate() {
         val backup = java.io.File(filesDir, "rollback/vox_previous.apk")
         if (!backup.exists() || backup.length() <= 0L) {
-            AlertDialog.Builder(this)
+            voxDialog()
                 .setTitle("Откат пока недоступен")
                 .setMessage("VOX ещё не сохранил предыдущий APK. Резервная копия создаётся автоматически перед установкой следующего обновления.")
                 .setPositiveButton("Понятно", null).show()
@@ -4110,7 +4460,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         try {
-            AlertDialog.Builder(this)
+            voxDialog()
                 .setTitle("Вернуть предыдущую версию?")
                 .setMessage("Будет установлена версия ${prefs.getString("rollback_version_name", "предыдущая")}. Чаты, планы и настройки останутся на телефоне.")
                 .setNegativeButton("Отмена", null)
@@ -4163,7 +4513,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             data?.data?.let { uri ->
                 try {
                     contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    prefs.edit().putString("style_wallpaper_uri", uri.toString()).apply()
+                    prefs.edit().putString("style_wallpaper_uri", uri.toString()).remove("live_backdrop").apply()
                     applyBackdrop()
                     if (currentTab == "styles") showStyles()
                     setStatus("Обои обновлены")
@@ -4254,7 +4604,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(field, fullLp())
         }
-        AlertDialog.Builder(this).setTitle("Добавить план").setView(box)
+        voxDialog().setTitle("Добавить план").setView(box)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Записать") { _, _ ->
                 val value = field.text.toString().trim()
@@ -4292,9 +4642,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("chats", next.toString()).apply()
     }
 
-    private fun appendChatMessage(role: String, text: String) {
+    private fun appendChatMessage(role: String, text: String, chatId: String? = null) {
         if (text.isBlank()) return
-        val chat = currentChat()
+        val chat = chatId?.takeIf { it.isNotBlank() }?.let { wanted ->
+            val all = loadChats()
+            (0 until all.length()).mapNotNull { all.optJSONObject(it) }.firstOrNull { it.optString("id") == wanted }
+        } ?: currentChat()
         val messages = chat.optJSONArray("messages") ?: JSONArray()
         messages.put(JSONObject().put("role", role).put("text", text).put("time", System.currentTimeMillis()))
         chat.put("messages", messages).put("updated", System.currentTimeMillis())
@@ -4309,6 +4662,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun createNewChat() {
+        // Reuse the current chat if it is still empty instead of piling up "Новый чат" entries.
+        val current = currentChat()
+        if ((current.optJSONArray("messages")?.length() ?: 0) == 0) {
+            showingChatId = current.optString("id")
+            showConversation()
+            chatDrawer?.dismiss()
+            return
+        }
         val id = System.currentTimeMillis().toString()
         val all = loadChats()
         all.put(JSONObject().put("id", id).put("title", "Новый чат").put("updated", System.currentTimeMillis()).put("messages", JSONArray()))
@@ -4318,7 +4679,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatDrawer?.dismiss()
     }
 
-    private fun deleteChat(id: String) {
+    private fun deleteChat(id: String, rebuildDrawer: Boolean = true) {
+        var createdFresh = false
         val all = loadChats()
         val remaining = JSONArray()
         for (i in 0 until all.length()) {
@@ -4342,6 +4704,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .put("updated", System.currentTimeMillis())
                     .put("messages", JSONArray()))
                 nextId = freshId
+                createdFresh = true
             }
         }
 
@@ -4354,8 +4717,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             showingChatId = nextId
             showConversation()
         }
-        chatDrawer?.dismiss()
-        showChatDrawer()
+        if (rebuildDrawer || createdFresh) {
+            chatDrawer?.dismiss()
+            showChatDrawer()
+        }
     }
 
     private fun openChat(id: String) {
@@ -4412,17 +4777,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity)
+                    voxDialog()
                         .setTitle("Удалить чат?")
                         .setMessage("Диалог «${chat.optString("title", "Новый чат")}» будет удалён без возможности восстановления.")
                         .setNegativeButton("Отмена", null)
                         .setPositiveButton("Удалить") { _, _ ->
                             item.animate().cancel()
-                            item.animate().alpha(0f).translationX(-dp(26).toFloat()).scaleY(0.82f)
-                                .setDuration(220L)
-                                .setInterpolator(android.view.animation.AccelerateInterpolator())
-                                .withEndAction { deleteChat(id) }
-                                .start()
+                            VoxMotion.collapse(item) {
+                                (item.parent as? ViewGroup)?.removeView(item)
+                                deleteChat(id, rebuildDrawer = false)
+                            }
                         }
                         .show()
                 }
@@ -4440,7 +4804,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             elevation = dp(18).toFloat()
             setBackgroundDrawable(chatDrawerGlass(24))
             setOnDismissListener { chatDrawer = null }
-            showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
+            showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), systemTopInset + dp(10))
         }
         scroll.animate().alpha(1f).translationX(0f).setDuration(280)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
@@ -4458,8 +4822,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val old = prefs.getString("history", "") ?: ""
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val line = "$time  ·  $command  ·  $result"
-        prefs.edit().putString("history", (line + "\n" + old).lines().take(5000).joinToString("\n")).apply()
-        prefs.edit().putString("last_transcript", "«$command»").apply()
+        prefs.edit()
+            .putString("history", (line + "\n" + old).lines().take(5000).joinToString("\n"))
+            .putString("last_transcript", "«$command»")
+            .apply()
     }
 
     private fun setStatus(value: String) {
@@ -4501,6 +4867,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        stopAiProgress()
+        liveBackdrop?.setPaused(true)
+        liveBackdrop = null
+        chainActivityAnimator?.cancel()
+        chainActivityAnimator = null
+        try { chatDrawer?.dismiss() } catch (_: Exception) {}
+        chatDrawer = null
+        generationProgressBar = null
+        generationProgressLabel = null
         homePromptView = null
         speech?.cancel()
         speech?.destroy()
@@ -4526,6 +4901,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setTextColor(if (color == white) palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)] else color)
         tag = Triple(size, color, bold)
         includeFontPadding = false
+        if (size <= 11f && text.any { it.isLetter() } && text == text.uppercase()) letterSpacing = 0.12f
     }
 
     private fun applyTypography(view: View) {
@@ -4548,28 +4924,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
-    private fun matteNavGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(42, 255, 255, 255),
-            Color.argb(24, 205, 213, 218),
-            Color.argb(34, 105, 114, 120)
-        )
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(58, 238, 244, 247))
-    }
-
-
-    private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(226, 20, 22, 29),
-            Color.argb(218, 25, 28, 36),
-            Color.argb(232, 13, 15, 22)
-        )
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(48, 235, 242, 247))
-    }
+    private fun chatDrawerGlass(radius: Int): android.graphics.drawable.Drawable =
+        VoxGlassDrawable(dp(radius).toFloat(), VoxMaterial.DEEP, accent)
 
     private fun chatCardOutline(radius: Int): GradientDrawable = GradientDrawable().apply {
         setColor(Color.argb(9, 245, 248, 250))
@@ -4588,34 +4944,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .start()
     }
 
-    private fun liquidGlassSurface(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(82, 238, 246, 250),
-            Color.argb(44, 128, 148, 160),
-            Color.argb(25, 44, 52, 58),
-            Color.argb(38, 178, 196, 205)
-        )
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(78, 238, 248, 252))
-    }
-
-    private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(34, 230, 238, 242))
-    }
-
-    private fun orbGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(Color.argb(66, 255, 255, 255), Color.argb(30, 210, 220, 225), Color.argb(17, 130, 145, 154))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(58, 240, 246, 248))
-    }
+    private fun glass(radius: Int): android.graphics.drawable.Drawable =
+        VoxGlassDrawable(dp(radius).toFloat(), VoxMaterial.MATTE, accent)
 
     private fun selectableGlass(): android.graphics.drawable.Drawable =
-        android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        VoxGlassDrawable(dp(16).toFloat(), VoxMaterial.MATTE, accent)
+
+    private fun voxDialog(): AlertDialog.Builder = AlertDialog.Builder(this, R.style.VoxDialog)
 
     private fun fullLp(top: Int = 0, bottom: Int = 0) =
         LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
