@@ -149,7 +149,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val trayActions = listOf(
             Triple("chains", "Цепи", { showActionChains() }),
-            Triple("open", "Открыть", { openAppsDialog() }),
+            Triple("profile", "Профиль", { showLocalProfile() }),
             Triple("create", "Создать", { createCommandDialog() }),
             Triple("settings", "Настрой", { showSettings() })
         )
@@ -3211,6 +3211,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             showStyles()
         }, fullLp(top = 12, bottom = 8))
         body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 6))
+        animateScreen()
+    }
+
+    private fun localProfileId(): String {
+        val saved = prefs.getString("local_profile_id", null)
+        if (!saved.isNullOrBlank()) return saved
+        val generated = "VOX-" + java.util.UUID.randomUUID().toString()
+            .replace("-", "").take(12).uppercase(Locale.ROOT)
+        prefs.edit().putString("local_profile_id", generated).apply()
+        return generated
+    }
+
+    private fun showLocalProfile() {
+        currentTab = "profile"
+        updateSnowControls()
+        body.removeAllViews()
+        val profileId = localProfileId()
+        body.addView(label("ЛИЧНОЕ ПРОСТРАНСТВО", 10f, accent, true).apply {
+            setPadding(0, dp(8), 0, dp(10))
+        })
+        body.addView(label("Профиль", 29f, white, true).apply {
+            setPadding(0, 0, 0, dp(6))
+        })
+        body.addView(label("Твой локальный профиль VOX. Он существует только на этом устройстве.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(18))
+        })
+        body.addView(card().apply {
+            addView(label("ЛОКАЛЬНЫЙ ID", 9f, muted, true))
+            addView(label(profileId, 22f, white, true).apply {
+                setPadding(0, dp(10), 0, dp(7))
+                typeface = Typeface.create("monospace", Typeface.BOLD)
+                isTextSelectable = true
+            })
+            addView(label("Идентификатор создан автоматически и сохранён в памяти приложения на этом телефоне. Регистрация и подключение к серверу не используются.", 11f, muted).apply {
+                setPadding(0, 0, 0, dp(12))
+            })
+            addView(actionChip("КОПИРОВАТЬ ID") {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("VOX ID", profileId))
+                Toast.makeText(this@MainActivity, "ID скопирован", Toast.LENGTH_SHORT).show()
+            }, fullLp())
+        }, fullLp(bottom = 12))
+        body.addView(card().apply {
+            addView(label("ПРИВАТНОСТЬ", 9f, muted, true))
+            addView(label("Без аккаунта и синхронизации", 15f, white, true).apply {
+                setPadding(0, dp(7), 0, dp(4))
+            })
+            addView(label("ID нужен только для обозначения профиля внутри VOX. Он не является сетевым аккаунтом, не позволяет найти пользователя и никуда не отправляется.", 11f, muted))
+        }, fullLp(bottom = 12))
+        body.addView(actionChip("← НАЗАД") { showConversation() }, fullLp(top = 4))
         animateScreen()
     }
 
