@@ -3216,10 +3216,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun localProfileId(): String {
         val existingId = prefs.getString("local_profile_id", null)
-        if (!existingId.isNullOrBlank()) return existingId
+        if (!existingId.isNullOrBlank()) {
+            if (!prefs.contains("local_profile_created_at")) {
+                prefs.edit().putLong("local_profile_created_at", System.currentTimeMillis()).apply()
+            }
+            return existingId
+        }
         val generatedId = "VOX-" + java.util.UUID.randomUUID().toString()
             .replace("-", "").take(12).uppercase(Locale.ROOT)
-        prefs.edit().putString("local_profile_id", generatedId).apply()
+        prefs.edit()
+            .putString("local_profile_id", generatedId)
+            .putLong("local_profile_created_at", System.currentTimeMillis())
+            .apply()
         return generatedId
     }
 
@@ -3229,6 +3237,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.removeAllViews()
 
         val profileId = localProfileId()
+        val createdAt = prefs.getLong("local_profile_created_at", System.currentTimeMillis())
+        val joinYear = java.text.SimpleDateFormat("yyyy", Locale.ROOT).format(java.util.Date(createdAt))
+        val daysUsed = ((System.currentTimeMillis() - createdAt).coerceAtLeast(0L) / 86400000L).toInt()
+        val usageText = when {
+            daysUsed < 1 -> "Меньше дня с VOX"
+            daysUsed == 1 -> "С VOX уже 1 день"
+            daysUsed < 5 -> "С VOX уже $daysUsed дня"
+            daysUsed < 30 -> "С VOX уже $daysUsed дней"
+            daysUsed < 365 -> "С VOX уже ${daysUsed / 30} мес."
+            else -> {
+                val years = daysUsed / 365
+                if (years == 1) "С VOX уже 1 год" else "С VOX уже $years года"
+            }
+        }
+
         body.addView(label("ЛИЧНОЕ ПРОСТРАНСТВО", 10f, accent, true).apply {
             setPadding(0, dp(8), 0, dp(8))
         })
@@ -3239,26 +3262,106 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, dp(18))
         })
 
-        val profileCard = card()
-        profileCard.addView(label("ЛОКАЛЬНЫЙ ПРОФИЛЬ", 9f, muted, true))
-        profileCard.addView(label("Пользователь VOX", 19f, white, true).apply {
-            setPadding(0, dp(8), 0, dp(3))
-        })
-        profileCard.addView(label("Активен на этом устройстве", 11f, accent).apply {
-            setPadding(0, 0, 0, dp(16))
-        })
-        profileCard.addView(label("ТВОЙ ID", 9f, muted, true))
-        profileCard.addView(label(profileId, 22f, white, true).apply {
-            setPadding(0, dp(8), 0, dp(10))
+        val cardHeightCollapsed = dp(174)
+        val cardHeightExpanded = dp(244)
+        val memberCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF24272B.toInt(), 0xFF17191D.toInt(), 0xFF101215.toInt())
+            ).apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), 0x553FFFFFF.toInt())
+            }
+            elevation = dp(5).toFloat()
+            layoutParams = fullLp(bottom = 12).apply { height = cardHeightCollapsed }
+            isClickable = true
+            isFocusable = true
+        }
+
+        val topLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = label("VOX", 17f, white, true).apply {
+            letterSpacing = 0.18f
+        }
+        topLine.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        topLine.addView(label("MEMBER CARD", 9f, 0xFFB8C0C8.toInt(), true))
+        memberCard.addView(topLine)
+
+        val memberTitle = label("ПОЛЬЗОВАТЕЛЬ VOX", 9f, 0xFF9BA3AC.toInt(), true).apply {
+            setPadding(0, dp(20), 0, dp(5))
+            letterSpacing = 0.12f
+        }
+        memberCard.addView(memberTitle)
+        memberCard.addView(label(profileId, 20f, white, true).apply {
             typeface = Typeface.create("monospace", Typeface.BOLD)
+            letterSpacing = 0.05f
         })
+
+        val bottomLine = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(18), 0, 0)
+        }
+        bottomLine.addView(label("VOX  •  PERSONAL", 9f, 0xFF9BA3AC.toInt(), true),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        bottomLine.addView(label("SINCE $joinYear", 9f, 0xFFD6DCE2.toInt(), true))
+        memberCard.addView(bottomLine)
+
+        val expandedInfo = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            alpha = 0f
+            visibility = View.GONE
+            setPadding(0, dp(15), 0, 0)
+        }
+        val divider = View(this).apply { setBackgroundColor(0x44FFFFFF) }
+        expandedInfo.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
+        expandedInfo.addView(label(usageText, 12f, 0xFFE2E6EA.toInt(), true).apply {
+            setPadding(0, dp(12), 0, dp(5))
+        })
+        expandedInfo.addView(label("Профиль создан $joinYear · данные хранятся на этом устройстве", 10f, 0xFF9BA3AC.toInt()))
+        memberCard.addView(expandedInfo)
+
+        var expanded = false
+        var cardAnimator: android.animation.ValueAnimator? = null
+        memberCard.setOnClickListener {
+            expanded = !expanded
+            cardAnimator?.cancel()
+            if (expanded) {
+                expandedInfo.visibility = View.VISIBLE
+                expandedInfo.alpha = 0f
+            }
+            val from = memberCard.layoutParams.height
+            val target = if (expanded) cardHeightExpanded else cardHeightCollapsed
+            cardAnimator = android.animation.ValueAnimator.ofInt(from, target).apply {
+                duration = 360L
+                interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+                addUpdateListener { animator ->
+                    memberCard.layoutParams = memberCard.layoutParams.apply {
+                        height = animator.animatedValue as Int
+                    }
+                }
+                start()
+            }
+            expandedInfo.animate().alpha(if (expanded) 1f else 0f).setDuration(220L).withEndAction {
+                if (!expanded) expandedInfo.visibility = View.GONE
+            }.start()
+            memberCard.animate().scaleX(if (expanded) 1f else 0.985f)
+                .translationY(if (expanded) -dp(2).toFloat() else 0f)
+                .setDuration(260L).start()
+        }
+        body.addView(memberCard, fullLp(bottom = 12))
+
         val copyButton = actionChip("КОПИРОВАТЬ ID") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("VOX ID", profileId))
             Toast.makeText(this@MainActivity, "ID скопирован", Toast.LENGTH_SHORT).show()
         }
-        profileCard.addView(copyButton, fullLp(top = 2))
-        body.addView(profileCard, fullLp(bottom = 12))
+        body.addView(copyButton, fullLp(bottom = 12))
 
         val privacyCard = card()
         privacyCard.addView(label("КОНФИДЕНЦИАЛЬНОСТЬ", 9f, muted, true))
@@ -3266,7 +3369,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, dp(7), 0, dp(5))
         })
         privacyCard.addView(label(
-            "Профиль создаётся автоматически и хранится только в памяти VOX. Нет регистрации, аккаунта, синхронизации или отправки ID на сервер.",
+            "ID, дата создания и срок использования хранятся локально. Нет регистрации, синхронизации или отправки данных на сервер.",
             12f, muted
         ))
         body.addView(privacyCard, fullLp(bottom = 12))
