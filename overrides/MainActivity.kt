@@ -3273,7 +3273,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 intArrayOf(0xFF24272B.toInt(), 0xFF17191D.toInt(), 0xFF101215.toInt())
             ).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), 0x553FFFFFF.toInt())
+                setStroke(dp(1), 0x55FFFFFF.toInt())
             }
             elevation = dp(5).toFloat()
             layoutParams = fullLp(bottom = 12).apply { height = cardHeightCollapsed }
@@ -3354,7 +3354,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .translationY(if (expanded) -dp(2).toFloat() else 0f)
                 .setDuration(260L).start()
         }
-        body.addView(memberCard, fullLp(bottom = 12))
+        body.addView(memberCard, fullLp(bottom = 12).apply { height = cardHeightCollapsed })
 
         val copyButton = actionChip("КОПИРОВАТЬ ID") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
