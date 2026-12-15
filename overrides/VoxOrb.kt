@@ -24,7 +24,7 @@ import android.view.animation.LinearInterpolator
  * violet / rose) -> glossy highlight -> edge shading. The colour body rotates slowly, but only while
  * [setSpinning] is on and the drawable is visible, so an idle or hidden orb costs nothing.
  */
-class VoxOrbDrawable(private val aura: Boolean = true) : Drawable() {
+class VoxOrbDrawable(private val aura: Boolean = true, private val spill: Boolean = false) : Drawable() {
 
     private val density = android.content.res.Resources.getSystem().displayMetrics.density
     private val auraCoolPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -40,6 +40,7 @@ class VoxOrbDrawable(private val aura: Boolean = true) : Drawable() {
     private var cx = 0f
     private var cy = 0f
     private var halfSize = 0f
+    private var auraR = 0f
     private var ringR = 0f
     private var orbR = 0f
     private var angle = 0f
@@ -56,15 +57,17 @@ class VoxOrbDrawable(private val aura: Boolean = true) : Drawable() {
         cy = bounds.exactCenterY()
         halfSize = minOf(bounds.width(), bounds.height()) / 2f
         if (halfSize <= 0f) return
-        ringR = if (aura) halfSize * 0.64f else halfSize * 0.97f
+        // spill: the orb fills its view and the aura is drawn outside it (the parent must not clip children).
+        ringR = if (aura && !spill) halfSize * 0.64f else halfSize * 0.97f
         orbR = ringR * 0.80f
+        auraR = if (spill) ringR * 1.5f else halfSize * 0.98f
 
         if (aura) {
-            val r = halfSize * 0.98f
-            auraCoolPaint.shader = RadialGradient(cx + halfSize * 0.16f, cy - halfSize * 0.16f, r,
+            val r = auraR
+            auraCoolPaint.shader = RadialGradient(cx + auraR * 0.16f, cy - auraR * 0.16f, r,
                 intArrayOf(Color.argb(150, 96, 196, 255), Color.argb(70, 120, 150, 255), Color.argb(0, 120, 150, 255)),
                 floatArrayOf(ringR / r * 0.7f, 0.62f, 1f), Shader.TileMode.CLAMP)
-            auraWarmPaint.shader = RadialGradient(cx - halfSize * 0.18f, cy + halfSize * 0.2f, r,
+            auraWarmPaint.shader = RadialGradient(cx - auraR * 0.18f, cy + auraR * 0.2f, r,
                 intArrayOf(Color.argb(120, 255, 130, 200), Color.argb(54, 210, 120, 255), Color.argb(0, 210, 120, 255)),
                 floatArrayOf(ringR / r * 0.7f, 0.62f, 1f), Shader.TileMode.CLAMP)
         }
@@ -93,10 +96,11 @@ class VoxOrbDrawable(private val aura: Boolean = true) : Drawable() {
         if (halfSize <= 0f) return
         val a = (255 * alphaMul).toInt()
         if (aura && live) {
-            auraCoolPaint.alpha = a
-            auraWarmPaint.alpha = a
-            canvas.drawCircle(cx, cy, halfSize, auraCoolPaint)
-            canvas.drawCircle(cx, cy, halfSize, auraWarmPaint)
+            val auraAlpha = if (spill) (a * 0.65f).toInt() else a
+            auraCoolPaint.alpha = auraAlpha
+            auraWarmPaint.alpha = auraAlpha
+            canvas.drawCircle(cx, cy, auraR, auraCoolPaint)
+            canvas.drawCircle(cx, cy, auraR, auraWarmPaint)
         }
         bezelFill.alpha = (44 * alphaMul).toInt()
         canvas.drawCircle(cx, cy, ringR, bezelFill)

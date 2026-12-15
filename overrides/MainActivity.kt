@@ -124,7 +124,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); clipChildren = false; setPadding(dp(18), dp(14), dp(18), dp(12)) }
         rootView = root
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -151,7 +151,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = VoxGlassDrawable(dp(30).toFloat(), VoxMaterial.LIQUID, accent).also { composerGlass = it }
-            setPadding(dp(8), dp(7), dp(8), dp(7))
+            // 38dp controls on 9dp padding = a 56dp plate; the orb glow is allowed to spill past the edge.
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            clipChildren = false
+            clipToPadding = false
             elevation = dp(3).toFloat()
         }
         val commandField = EditText(this).apply {
@@ -161,6 +164,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setHintTextColor(muted)
             maxLines = 3
             minLines = 1
+            gravity = Gravity.CENTER_VERTICAL
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             setPadding(dp(9), dp(8), dp(6), dp(8))
@@ -201,17 +205,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Compact model selector lives inside the message composer, directly beside the microphone.
         // No separate model dock is added above the chat history or input.
         val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
-        if (buttonVisible("model")) composer.addView(modelButton, 0, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((38 * buttonScale).toInt())).apply { rightMargin = dp(6); leftMargin = dp(1) })
-        if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+        if (buttonVisible("model")) composer.addView(modelButton, 0, LinearLayout.LayoutParams(dp((36 * buttonScale).toInt()), dp((36 * buttonScale).toInt())).apply { rightMargin = dp(8) })
+        if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((38 * buttonScale).toInt())).apply { leftMargin = dp(2) })
         val sendButton = TextView(this).apply {
             text = "↑"
-            textSize = 18f
+            textSize = 17f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             includeFontPadding = false
             setTextColor(Color.WHITE)
             setShadowLayer(4f, 0f, 1f, Color.argb(130, 10, 20, 90))
-            background = VoxOrbDrawable(true).also { sendOrb = it; it.setLive(false) }
+            background = VoxOrbDrawable(true, true).also { sendOrb = it; it.setLive(false) }
             contentDescription = "Отправить"
             // Starts quiet and grey; the orb wakes up, colours and starts turning as soon as there is something to send.
             isEnabled = false
@@ -229,7 +233,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
-        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((54 * buttonScale).toInt()), dp((54 * buttonScale).toInt())).apply { leftMargin = -dp(3); rightMargin = -dp(5) })
+        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((38 * buttonScale).toInt())).apply { leftMargin = dp(6) })
 
         composerView = composer
         VoxMotion.decorate(composer)
@@ -266,7 +270,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val navView = navItem(item.first, item.second) {
                     navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
                     liquidIndicator.moveTo(index, true)
-                    liquidIndicator.splashAt(index)
                     navActions[id]?.invoke()
                 }
                 navViews.add(navView)
@@ -1959,9 +1962,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addView(titleView)
         setOnClickListener {
             performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
-            iconView.animate().cancel()
-            iconView.animate().translationY(-dp(3).toFloat()).scaleX(1.1f).scaleY(1.1f).setDuration(150L)
-                .withEndAction { iconView.animate().translationY(0f).scaleX(1f).scaleY(1f).setDuration(190L).start() }.start()
             action()
         }
     }
@@ -1972,151 +1972,91 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         (views.second as? TextView)?.setTextColor(if (selected) accent else muted)
     }
 
+    // Selection capsule of the dock. One glide with a slight stretch in the direction of travel.
+    // No bounce, no particles, no glow, no random: the item underneath does the talking.
     private inner class LiquidNavIndicator(context: Context) : View(context) {
-        private val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
-        private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
-        private val splashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val blob = Path()
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
+        private val rect = android.graphics.RectF()
         private var selectedIndex = 0
-        private var morph = 0f
-        private var phase = 0f
-        private var stretchX = 1f
-        private var stretchY = 1f
-        private var splashProgress = 1f
-        private var splashX = 0f
-        private var splashY = 0f
-        private var splashParticles = emptyList<FloatArray>()
-        private var moveAnimator: ValueAnimator? = null
-        private var morphAnimator: ValueAnimator? = null
-        private var splashAnimator: ValueAnimator? = null
-        private var idleAnimator: ValueAnimator? = null
+        private var fromCx = 0f
+        private var toCx = 0f
+        private var progress = 1f
+        private var animator: ValueAnimator? = null
+        private var shaderHeight = -1f
 
-        init {
-            isClickable = false
-        }
-
-        // The edge breathes once after the droplet lands, then the view goes completely still (no endless redraw).
-        private fun settle() {
-            idleAnimator?.cancel()
-            idleAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 1600L
-                interpolator = LinearInterpolator()
-                addUpdateListener { phase = it.animatedValue as Float; invalidate() }
-                start()
-            }
-        }
+        init { isClickable = false }
 
         private fun row(): LinearLayout? = (parent as? FrameLayout)?.let { it.getChildAt(it.childCount - 1) as? LinearLayout }
+
+        private fun currentCx(items: LinearLayout): Float {
+            if (progress < 1f) return fromCx + (toCx - fromCx) * progress
+            val item = items.getChildAt(selectedIndex) ?: return toCx
+            return item.x + item.width / 2f
+        }
 
         fun moveTo(index: Int, animated: Boolean) {
             val items = row() ?: return
             if (items.childCount == 0 || index !in 0 until items.childCount) return
+            val target = items.getChildAt(index).let { it.x + it.width / 2f }
+            val origin = currentCx(items)
             selectedIndex = index
-            moveAnimator?.cancel()
-            morphAnimator?.cancel()
-            if (animated && isLaidOut) {
-                morphAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 620L
-                    interpolator = android.view.animation.OvershootInterpolator(1.05f)
-                    addUpdateListener {
-                        val p = it.animatedValue as Float
-                        val wave = kotlin.math.sin(p * Math.PI).toFloat()
-                        stretchX = 1f + 0.30f * wave
-                        stretchY = 1f - 0.16f * wave
-                        morph = p
-                        invalidate()
-                    }
-                    start()
-                }
-                moveAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                    duration = 620L
-                    interpolator = android.view.animation.PathInterpolator(0.34f, 1.56f, 0.64f, 1f)
-                    addUpdateListener { invalidate() }
+            animator?.cancel()
+            if (animated && isLaidOut && kotlin.math.abs(target - origin) > 1f) {
+                fromCx = origin
+                toCx = target
+                progress = 0f
+                animator = ValueAnimator.ofFloat(0f, 1f).apply {
+                    duration = 420L
+                    // Fast departure, long soft landing, never overshoots.
+                    interpolator = android.view.animation.PathInterpolator(0.22f, 0.8f, 0.2f, 1f)
+                    addUpdateListener { progress = it.animatedValue as Float; invalidate() }
                     start()
                 }
             } else {
-                stretchX = 1f
-                stretchY = 1f
-                invalidate()
+                fromCx = target
+                toCx = target
+                progress = 1f
             }
-            if (animated) settle()
             invalidate()
         }
 
-        fun splashAt(index: Int) {
-            val item = row()?.getChildAt(index) ?: return
-            splashX = item.x + item.width / 2f
-            splashY = item.y + item.height / 2f
-            splashParticles = (0 until 6).map {
-                val angle = Math.random() * Math.PI * 2.0
-                val distance = dp((5 + Math.random() * 18).toInt()).toFloat()
-                floatArrayOf(kotlin.math.cos(angle).toFloat() * distance, kotlin.math.sin(angle).toFloat() * distance - dp(4), dp((2 + Math.random() * 4).toInt()).toFloat())
-            }
-            splashAnimator?.cancel()
-            splashAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 460L
-                interpolator = android.view.animation.DecelerateInterpolator()
-                addUpdateListener { splashProgress = it.animatedValue as Float; invalidate() }
-                start()
-            }
+        private fun ensureShaders(h: Float) {
+            if (shaderHeight == h) return
+            shaderHeight = h
+            fillPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
+                Color.argb(40, 255, 255, 255), Color.argb(16, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
+            rimPaint.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
+                Color.argb(96, 255, 255, 255), Color.argb(26, 255, 255, 255), android.graphics.Shader.TileMode.CLAMP)
         }
 
         override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
             val items = row() ?: return
             if (selectedIndex !in 0 until items.childCount) return
             val item = items.getChildAt(selectedIndex)
-            val cx = item.x + item.width / 2f
+            if (item.width <= 0 || item.height <= 0) return
             val cy = item.y + item.height / 2f
-            val size = dp(44).toFloat()
-            val half = size / 2f
-            val wobble = kotlin.math.sin(phase * Math.PI).toFloat() * 0.035f
-            val left = cx - half
-            val top = cy - half
-            val right = cx + half
-            val bottom = cy + half
-            val radii = floatArrayOf(
-                size * (0.50f + wobble), size * (0.50f - wobble),
-                size * (0.50f - wobble), size * (0.50f + wobble),
-                size * (0.50f + wobble), size * (0.50f - wobble),
-                size * (0.50f - wobble), size * (0.50f + wobble)
-            )
-            blob.reset()
-            blob.addRoundRect(left, top, right, bottom, radii, Path.Direction.CW)
+            val cx = if (progress >= 1f) item.x + item.width / 2f else fromCx + (toCx - fromCx) * progress
+            val baseW = (item.width - dp(6)).toFloat().coerceAtLeast(dp(56).toFloat())
+            val baseH = (item.height - dp(4)).toFloat().coerceAtMost(dp(54).toFloat())
+            val distance = kotlin.math.abs(toCx - fromCx)
+            val travel = kotlin.math.sin(progress * Math.PI).toFloat() * (distance / (baseW * 2.2f)).coerceAtMost(1f)
+            val w = baseW * (1f + 0.12f * travel)
+            val h = baseH * (1f - 0.05f * travel)
+            ensureShaders(baseH)
             canvas.save()
-            canvas.scale(stretchX, stretchY, cx, cy)
-            blobPaint.shader = android.graphics.LinearGradient(left, top, right, bottom,
-                intArrayOf(Color.argb(48,255,255,255), Color.argb(22,225,232,235), Color.argb(14,125,137,145)),
-                null, android.graphics.Shader.TileMode.CLAMP)
-            blobPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(55,0,0,0))
-            canvas.drawPath(blob, blobPaint)
-            blobPaint.clearShadowLayer()
-            blobPaint.shader = null
-            edgePaint.color = Color.argb(78,255,255,255)
-            canvas.drawPath(blob, edgePaint)
-            shinePaint.color = Color.argb(62,255,255,255)
-            canvas.drawArc(left + dp(7), top + dp(5), right - dp(7), bottom - dp(6), 205f, 62f, false, shinePaint)
+            canvas.translate(cx - w / 2f, cy - h / 2f)
+            val r = h / 2f
+            rect.set(0f, 0f, w, h)
+            canvas.drawRoundRect(rect, r, r, fillPaint)
+            val inset = rimPaint.strokeWidth / 2f
+            rect.set(inset, inset, w - inset, h - inset)
+            canvas.drawRoundRect(rect, r - inset, r - inset, rimPaint)
             canvas.restore()
-
-            if (splashProgress < 1f) {
-                splashParticles.forEach { p ->
-                    splashPaint.color = Color.argb(((1f - splashProgress) * 145).toInt().coerceIn(0,145),255,255,255)
-                    splashPaint.setShadowLayer(dp(2).toFloat(),0f,0f,Color.WHITE)
-                    val x = splashX + p[0] * splashProgress
-                    val y = splashY + p[1] * splashProgress
-                    val radius = p[2] * (0.45f + splashProgress)
-                    canvas.drawCircle(x,y,radius,splashPaint)
-                }
-                splashPaint.clearShadowLayer()
-            }
         }
 
         override fun onDetachedFromWindow() {
-            moveAnimator?.cancel()
-            morphAnimator?.cancel()
-            splashAnimator?.cancel()
-            idleAnimator?.cancel()
+            animator?.cancel()
             super.onDetachedFromWindow()
         }
     }
