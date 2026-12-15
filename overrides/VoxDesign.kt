@@ -88,7 +88,7 @@ class VoxGlassDrawable(
     private val radius: Float,
     private val material: VoxMaterial = VoxMaterial.MATTE,
     private val tint: Int = Color.rgb(170, 207, 207),
-    strokeWidth: Float = 0f,
+    strokeOverride: Float = 0f,
     private val iridescent: Boolean = material == VoxMaterial.LIQUID || material == VoxMaterial.PEARL,
     private val chevron: Boolean = false
 ) : Drawable() {
@@ -96,7 +96,7 @@ class VoxGlassDrawable(
     private class Look(val fill: IntArray, val bright: Int, val dim: Int, val band: Int, val sheen: Int)
 
     private val density = android.content.res.Resources.getSystem().displayMetrics.density
-    private val stroke = if (strokeWidth > 1.5f) strokeWidth else 1.15f * density
+    private val stroke = if (strokeOverride > 1.5f) strokeOverride else 1.15f * density
     private val look: Look = when (material) {
         VoxMaterial.MATTE -> Look(intArrayOf(Color.argb(40, 255, 255, 255), Color.argb(12, 255, 255, 255), Color.argb(24, 205, 214, 222)),
             Color.argb(170, 244, 248, 252), Color.argb(40, 214, 222, 228), 30, 14)
