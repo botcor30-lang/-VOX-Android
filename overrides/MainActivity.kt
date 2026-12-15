@@ -125,7 +125,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val bottomWidth = minOf(dp(420), resources.displayMetrics.widthPixels - dp(24))
+        val bottomWidth = minOf(dp(420), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)))
         val moreTray = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             background = solidGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
@@ -1684,7 +1684,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(19), dp(19))
+            layoutParams = LinearLayout.LayoutParams(dp(21), dp(21))
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
