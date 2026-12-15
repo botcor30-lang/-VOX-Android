@@ -123,6 +123,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setOnClickListener { snowOverlay?.startSnowRemoval() }
             }
             addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
+            val roamingPet = PixelPetView(this@MainActivity).apply {
+                contentDescription = "Клод. Нажми, чтобы открыть настройки питомца"
+                setOnClickListener { react(); showPetSettingsDialog() }
+            }
+            activePetView = roamingPet
+            addView(roamingPet, FrameLayout.LayoutParams(dp(68), dp(68), Gravity.BOTTOM or Gravity.END).apply {
+                rightMargin = dp(12); bottomMargin = dp(10)
+            })
+            roamingPet.postDelayed(object : Runnable {
+                override fun run() {
+                    if (!roamingPet.isAttachedToWindow) return
+                    if (currentTab == "conversation") roamingPet.wanderAround()
+                    roamingPet.postDelayed(this, 4300L)
+                }
+            }, 1800L)
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -244,17 +259,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             clipToPadding = false
         }
         composerFrame.addView(composer, FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM))
-        val composerPet = PixelPetView(this).apply {
-            contentDescription = "Питомец Клод. Нажми, чтобы поиграть"
-            setOnClickListener {
-                react()
-                Toast.makeText(this@MainActivity, listOf("Клод приветствует тебя", "Клод прогуливается", "Клод доволен вниманием").random(), Toast.LENGTH_SHORT).show()
-            }
-        }
-        activePetView = composerPet
-        composerPet.setOnClickListener { composerPet.react(); Toast.makeText(this@MainActivity, listOf("Клод машет лапой","Клод рад тебя видеть","Клод подмигивает","Клод просит внимания").random(), Toast.LENGTH_SHORT).show() }
-        composerFrame.addView(composerPet, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END).apply { rightMargin=dp(78); topMargin=-dp(20) })
-        composerPet.postDelayed(object:Runnable{override fun run(){if(!composerPet.isAttachedToWindow)return;if(currentTab=="conversation")composerPet.walkAcrossPanel();composerPet.postDelayed(this,5200L)}},2600L)
         bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
 
         val dock = FrameLayout(this).apply {
@@ -442,6 +446,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         body.addView(chatHistoryScroll(recent))
         animateScreen()
+    }
+
+    private fun showPetSettingsDialog() {
+        val enabled = CheckBox(this).apply {
+            text = "Клод иногда произносит короткие фразы"
+            setTextColor(white)
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            isChecked = prefs.getBoolean("pet_speech_enabled", true)
+        }
+        val note = label("Питомец будет самостоятельно гулять по экрану. Озвучку можно отключить здесь в любой момент.", 12f, muted)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+            addView(enabled)
+            addView(note, fullLp(top = 8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Клод · настройки питомца")
+            .setView(box)
+            .setPositiveButton("Сохранить") { _, _ ->
+                prefs.edit().putBoolean("pet_speech_enabled", enabled.isChecked).apply()
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     private fun showPetPicker() {
@@ -1804,16 +1832,96 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private inner class PixelPetView(context: Context, private val mini: Boolean = false) : View(context) {
-        private val p=Paint().apply{isAntiAlias=false;style=Paint.Style.FILL}
-        private val orange=Color.rgb(224,112,67);private val dark=Color.rgb(43,35,33)
-        private var mood=0;private var frame=0f;private var walking=false;private var waving=false
-        private var animator:android.animation.ValueAnimator?=null
-        init{if(!mini)animator=android.animation.ValueAnimator.ofFloat(0f,1f).apply{duration=1800L;repeatCount=android.animation.ValueAnimator.INFINITE;repeatMode=android.animation.ValueAnimator.REVERSE;addUpdateListener{frame=it.animatedValue as Float;if(!walking&&!waving)invalidate()};start()}}
-        fun react(){mood=(mood+1)%4;waving=true;animate().cancel();animate().rotation(-14f).translationY(-dp(14).toFloat()).scaleX(1.12f).scaleY(.92f).setDuration(150L).withEndAction{animate().rotation(0f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(260L).setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).withEndAction{waving=false;invalidate()}.start()}.start();invalidate()}
-        fun walkAcrossPanel(){if(mini||width==0)return;walking=true;waving=false;val distance=(width-dp(52)).coerceAtLeast(0).toFloat();val dest=if(translationX<distance/2f)distance else 0f;animate().translationX(dest).rotation(if(dest>translationX)7f else -7f).setDuration(2200L).setInterpolator(android.view.animation.LinearInterpolator()).withEndAction{animate().rotation(0f).setDuration(180L).start();walking=false;mood=(mood+1)%4;invalidate()}.start()}
-        override fun onDetachedFromWindow(){animator?.cancel();super.onDetachedFromWindow()}
-        private fun px(c:Canvas,x:Int,y:Int,color:Int,z:Float,ox:Float,oy:Float){p.color=color;c.drawRect(ox+x*z,oy+y*z,ox+(x+1)*z,oy+(y+1)*z,p)}
-        override fun onDraw(c:Canvas){super.onDraw(c);val g=arrayOf(".......##.......","......####......","....########....","...##########...","..############..",".##############.","################","################","################","################",".##############.","..############..","...##########...","....########....","......####......",".......##.......");val z=minOf(width/16f,height/16f);if(z<=0f)return;val ox=(width-16f*z)/2f;val oy=(height-16f*z)/2f+if(!mini)kotlin.math.sin(frame*Math.PI).toFloat()*z*.7f else 0f;g.forEachIndexed{y,row->row.forEachIndexed{x,ch->if(ch=='#')px(c,x,y,orange,z,ox,oy)}};val center=arrayOf("....####....","...######...","..########..","..########..","...######...","....####....");center.forEachIndexed{y,row->row.forEachIndexed{x,ch->if(ch=='#')px(c,x+5,y+5,dark,z,ox,oy)}};val light=Color.rgb(255,224,202);px(c,6,7,light,z,ox,oy);px(c,9,7,light,z,ox,oy);if(mood==2||waving){px(c,12,4,light,z,ox,oy);px(c,13,3,light,z,ox,oy)};if(mood==3){px(c,7,10,light,z,ox,oy);px(c,8,10,light,z,ox,oy)};if(waving){px(c,13,5,orange,z,ox,oy);px(c,14,4,orange,z,ox,oy);px(c,14,3,orange,z,ox,oy)}else if(walking&&frame>.5f){px(c,4,13,dark,z,ox,oy);px(c,11,13,dark,z,ox,oy)}}
+        private val paint = Paint().apply { isAntiAlias = false; style = Paint.Style.FILL }
+        private val orange = Color.rgb(224, 112, 82)
+        private var bob = 0f
+        private var step = 0f
+        private var walking = false
+        private var waving = false
+        private val idle = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1150L; repeatCount = ValueAnimator.INFINITE; repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { bob = it.animatedValue as Float; if (!walking) invalidate() }
+        }
+        init { if (!mini) idle.start() }
+
+        fun react() {
+            waving = true
+            animate().cancel()
+            animate().rotation(-10f).translationY(-dp(13).toFloat()).scaleX(1.08f).scaleY(0.94f)
+                .setDuration(180L).withEndAction {
+                    animate().rotation(0f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setDuration(320L).setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
+                        .withEndAction { waving = false; invalidate() }.start()
+                }.start()
+            invalidate()
+        }
+
+        fun wanderAround() {
+            if (mini || width == 0 || parent !is View) return
+            val area = parent as View
+            val maxX = (area.width - width - dp(8)).coerceAtLeast(0).toFloat()
+            val maxY = (area.height - height - dp(8)).coerceAtLeast(0).toFloat()
+            val targetX = (Math.random() * maxX).toFloat()
+            val targetY = (Math.random() * maxY).toFloat()
+            walking = true
+            step = 0f
+            animate().cancel()
+            animate().x(targetX).y(targetY)
+                .rotation(if (targetX >= x) 5f else -5f)
+                .setDuration((2100L + (Math.random() * 1700L).toLong()))
+                .setInterpolator(LinearInterpolator())
+                .withEndAction {
+                    animate().rotation(0f).setDuration(180L).start()
+                    walking = false
+                    invalidate()
+                }.start()
+        }
+
+        override fun onDetachedFromWindow() { idle.cancel(); animate().cancel(); super.onDetachedFromWindow() }
+
+        private fun pixel(canvas: Canvas, x: Int, y: Int, size: Float, ox: Float, oy: Float) {
+            paint.color = orange
+            canvas.drawRect(ox + x * size, oy + y * size, ox + (x + 1) * size, oy + (y + 1) * size, paint)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            // Pixel recreation of the supplied Claude Code mark: broad top bar, stepped sides and four lower feet.
+            val rows = arrayOf(
+                "....########....",
+                "....########....",
+                "....########....",
+                "....########....",
+                "....########....",
+                "....########....",
+                "....########....",
+                "################",
+                "################",
+                "################",
+                "################",
+                "################",
+                "..############..",
+                "..############..",
+                "...##......##...",
+                "...##......##..."
+            )
+            val size = minOf(width / 16f, height / 16f)
+            if (size <= 0f) return
+            val ox = (width - 16f * size) / 2f
+            val bounce = if (!mini && !walking) kotlin.math.sin(bob * Math.PI).toFloat() * size * 0.55f else 0f
+            val oy = (height - 16f * size) / 2f + bounce
+            rows.forEachIndexed { y, row ->
+                row.forEachIndexed { x, ch -> if (ch == '#') pixel(canvas, x, y, size, ox, oy) }
+            }
+            if (walking && step > 0.5f) {
+                pixel(canvas, 3, 15, size, ox, oy)
+                pixel(canvas, 12, 15, size, ox, oy)
+            }
+            if (waving) {
+                pixel(canvas, 15, 5, size, ox, oy)
+                pixel(canvas, 15, 4, size, ox, oy)
+            }
+        }
     }
 
     private inner class NavGlyphView(context: Context, private val glyph: String) : View(context) {
