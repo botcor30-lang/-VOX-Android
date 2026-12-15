@@ -648,14 +648,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun chainWorkspaceTabButton(title: String, key: String): TextView = label(
-        title, 11f, if (chainWorkspaceTab == key) Color.rgb(7, 18, 14) else muted, true
-    ).apply {
-        gravity = Gravity.CENTER
-        setPadding(dp(13), dp(10), dp(13), dp(10))
-        background = chainSurfaceDrawable(18)
-        if (chainWorkspaceTab == key) setTextColor(chainAccent()) else setTextColor(muted)
-        setOnClickListener { chainWorkspaceTab = key; showActionChains() }
+    private fun chainWorkspaceTabButton(title: String, key: String): TextView {
+        val selected = chainWorkspaceTab == key || (key.startsWith("library_") && chainWorkspaceTab == "library" && chainLibraryCategory == key.removePrefix("library_"))
+        return label(title, 11f, if (selected) Color.rgb(7, 18, 14) else muted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = chainSurfaceDrawable(18)
+            if (selected) setTextColor(chainAccent()) else setTextColor(muted)
+            setOnClickListener {
+                if (key.startsWith("library_")) {
+                    chainLibraryCategory = key.removePrefix("library_")
+                    chainWorkspaceTab = "library"
+                } else chainWorkspaceTab = key
+                showActionChains()
+            }
+        }
     }
 
     private fun showChainWorkspacePopup() {
@@ -1156,7 +1163,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 body.addView(label("Это встроенные возможности Android и VOX. Внешние аккаунты не подключаются автоматически.", 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
             }
-            "assistant" -> {
+            chainWorkspaceTab == "assistant" -> {
                 body.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     background = chainSurfaceDrawable(20)
@@ -2338,6 +2345,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("youtube") || command.contains("ютуб") -> launchByName("youtube")
             command.contains("браузер") || command.contains("chrome") || command.contains("интернет") -> launchByName("chrome")
             command.contains("калькулятор") -> launchByName("калькулятор")
+            command.contains("открой игры") || command.contains("запусти игры") || command.contains("открой игру") -> launchByName("игр")
             command.contains("открой камеру") || command.contains("запусти камеру") || command == "камера" -> {
                 try { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)); setStatus("Открываю камеру") }
                 catch (_: Exception) { launchByName("камера") }
