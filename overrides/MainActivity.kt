@@ -3319,7 +3319,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             elevation = dp(18).toFloat()
         }
-        stage.addView(upperCover, FrameLayout.LayoutParams(-1, dp(98), Gravity.TOP))
+        stage.addView(upperCover, FrameLayout.LayoutParams(-1, dp(122), Gravity.TOP))
 
         // Мягкие цветовые сферы и блики вместо плоской заливки.
         val glow = View(this).apply {
