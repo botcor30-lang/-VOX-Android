@@ -3300,6 +3300,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             topMargin = cardTop
         })
 
+        // Верхняя крышка банкомата скрывает карту над щелью.
+        // Карта проходит под крышкой и становится видна только ниже отверстия.
+        val upperCover = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.rgb(Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center)),
+                    Color.rgb(Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
+                )
+            ).apply {
+                cornerRadii = floatArrayOf(
+                    dp(26).toFloat(), dp(26).toFloat(),
+                    dp(26).toFloat(), dp(26).toFloat(),
+                    0f, 0f, 0f, 0f
+                )
+                setStroke(dp(1), Color.argb(42, 255, 255, 255))
+            }
+            elevation = dp(18).toFloat()
+        }
+        stage.addView(upperCover, FrameLayout.LayoutParams(-1, dp(98), Gravity.TOP))
+
         // Мягкие цветовые сферы и блики вместо плоской заливки.
         val glow = View(this).apply {
             background = android.graphics.drawable.GradientDrawable(
