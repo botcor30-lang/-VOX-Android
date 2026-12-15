@@ -60,6 +60,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var transcriptView: TextView? = null
     private var currentTab = "home"
     private var chainWorkspaceTab = "workflows"
+    private var chainLibraryCategory = "study"
     private var pendingUpdateUri: Uri? = null
     private var statusText = "Готов к работе"
     private var isListening = false
@@ -679,6 +680,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(View(this@MainActivity).apply { setBackgroundColor(Color.rgb(59, 77, 72)) },
                 LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(13); bottomMargin = dp(13) })
             listOf(Triple("Сценарии", "workflows", "Список цепочек и запуск автоматизаций"),
+                Triple("Библиотека", "library", "Готовые цепочки для учёбы, игр, работы и телефона"),
                 Triple("Интеграции", "integrations", "Приложения и системные действия"),
                 Triple("AI-центр", "assistant", "Локальный помощник и запросы")).forEach { item ->
                 addView(LinearLayout(this@MainActivity).apply {
@@ -974,6 +976,126 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+
+    private data class ChainLibraryTemplate(val category: String, val title: String, val description: String, val steps: List<String>)
+
+    private fun chainLibraryTemplates(): List<ChainLibraryTemplate> = listOf(
+        ChainLibraryTemplate("study", "Фокус на учёбе", "Тихий режим, таймер и учебные материалы", listOf("открой календарь", "таймер: 25 минут")),
+        ChainLibraryTemplate("study", "Перерыв", "Таймер короткого отдыха", listOf("таймер: 15 минут")),
+        ChainLibraryTemplate("study", "Подготовка к контрольной", "Открывает планы и помогает начать подготовку", listOf("проверка планов", "открой заметки")),
+        ChainLibraryTemplate("games", "Игровой запуск", "Открывает выбранную игру или игровой лаунчер", listOf("открой игры")),
+        ChainLibraryTemplate("games", "Игровой звук", "Переход к настройкам звука перед игрой", listOf("открой настройки звука")),
+        ChainLibraryTemplate("games", "После игры", "Возвращает к обычным задачам", listOf("открой календарь")),
+        ChainLibraryTemplate("work", "Начать работу", "Открывает рабочие инструменты и планы", listOf("проверка планов", "открой календарь")),
+        ChainLibraryTemplate("work", "Рабочий перерыв", "Короткая пауза между задачами", listOf("таймер: 10 минут")),
+        ChainLibraryTemplate("work", "Завершить работу", "Проверяет оставшиеся задачи", listOf("проверка планов")),
+        ChainLibraryTemplate("phone", "Подключения", "Открывает настройки Bluetooth", listOf("открой Bluetooth")),
+        ChainLibraryTemplate("phone", "Экран и яркость", "Открывает настройки экрана", listOf("открой настройки экрана")),
+        ChainLibraryTemplate("phone", "Звук телефона", "Открывает системные настройки звука", listOf("открой настройки звука"))
+    )
+
+    private fun chainCategoryTitle(category: String): String = when (category) {
+        "study" -> "Учёба"
+        "games" -> "Игры"
+        "work" -> "Работа"
+        "phone" -> "Управление телефоном"
+        else -> "Мои цепочки"
+    }
+
+    private fun addLibraryTemplate(template: ChainLibraryTemplate) {
+        val all = loadActionChains()
+        val exists = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.any {
+            it.optString("template_key") == template.category + ":" + template.title
+        }
+        if (exists) {
+            Toast.makeText(this, "Эта цепочка уже добавлена", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val now = System.currentTimeMillis()
+        all.put(JSONObject()
+            .put("id", now.toString())
+            .put("title", template.title)
+            .put("category", template.category)
+            .put("template_key", template.category + ":" + template.title)
+            .put("steps", JSONArray(template.steps))
+            .put("created", now)
+            .put("updated", now))
+        saveActionChains(all)
+        Toast.makeText(this, "Добавлено в профиль «" + chainCategoryTitle(template.category) + "»", Toast.LENGTH_SHORT).show()
+        chainWorkspaceTab = "workflows"
+        showActionChains()
+    }
+
+    private fun activateChainProfile(category: String) {
+        val chains = (0 until loadActionChains().length()).mapNotNull { loadActionChains().optJSONObject(it) }
+            .filter { it.optString("category", "custom") == category }
+        val commands = chains.flatMap { chain ->
+            val steps = chain.optJSONArray("steps") ?: JSONArray()
+            (0 until steps.length()).map { steps.optString(it).trim() }.filter { it.isNotBlank() }
+        }
+        if (commands.isEmpty()) {
+            val message = "В профиле «" + chainCategoryTitle(category) + "» пока нет цепочек. Добавь их из библиотеки."
+            setStatus(message)
+            speak(message)
+            appendChatMessage("assistant", message)
+            if (currentTab == "conversation") showConversation()
+            return
+        }
+        if (activeChainRunToken != null) {
+            setStatus("Другая цепочка уже выполняется. Дождись её завершения.")
+            speak("Сначала нужно завершить текущую цепочку")
+            return
+        }
+        val token = System.currentTimeMillis().toString()
+        val title = "Профиль · " + chainCategoryTitle(category)
+        activeChainRunToken = token
+        activeChainCommands = commands
+        activeChainIndex = 0
+        chainWaitingForAi = false
+        prefs.edit().putString("active_chain_id", "profile_" + category).apply()
+        saveChainProgress("profile_" + category, title, commands, 0, "running", activeIndex = 0)
+        setStatus("Активирую профиль «" + chainCategoryTitle(category) + "»")
+        speak("Активирую профиль " + chainCategoryTitle(category))
+        runActionChainStep(commands, 0, token)
+    }
+
+    private fun showChainLibrary() {
+        body.addView(label("БИБЛИОТЕКА ЦЕПОЧЕК", 9f, chainAccent(), true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("Готовые наборы действий. Добавь нужные цепочки в профиль, затем активируй весь профиль одним словом.", 11f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+        val categories = listOf("study", "games", "work", "phone")
+        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        categories.forEach { key ->
+            categoryRow.addView(chainWorkspaceTabButton(chainCategoryTitle(key), "library_" + key),
+                LinearLayout.LayoutParams(0, -2, 1f).apply { if (key != categories.first()) leftMargin = dp(3); if (key != categories.last()) rightMargin = dp(3) })
+        }
+        body.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(categoryRow)
+        }, fullLp(bottom = 12))
+        val selected = chainLibraryCategory
+        val count = (0 until loadActionChains().length()).mapNotNull { loadActionChains().optJSONObject(it) }
+            .count { it.optString("category") == selected }
+        body.addView(label("ПРОФИЛЬ «" + chainCategoryTitle(selected).uppercase(Locale("ru")) + "» · ДОБАВЛЕНО: " + count, 9f, chainAccent(), true).apply {
+            setPadding(0, 0, 0, dp(9))
+        })
+        chainLibraryTemplates().filter { it.category == selected }.forEach { template ->
+            val alreadyAdded = (0 until loadActionChains().length()).mapNotNull { loadActionChains().optJSONObject(it) }
+                .any { it.optString("template_key") == template.category + ":" + template.title }
+            body.addView(card().apply {
+                background = chainSurfaceDrawable(18)
+                setPadding(dp(13), dp(12), dp(13), dp(12))
+                addView(label(template.title, 14f, white, true))
+                addView(label(template.description, 10f, muted).apply { setPadding(0, dp(5), 0, dp(9)) })
+                addView(label("ШАГИ · " + template.steps.size, 9f, chainAccent(), true).apply { setPadding(0, 0, 0, dp(8)) })
+                addView(chainActionChip(if (alreadyAdded) "УЖЕ ДОБАВЛЕНО" else "+ ДОБАВИТЬ В ПРОФИЛЬ") {
+                    if (!alreadyAdded) addLibraryTemplate(template)
+                }.apply { isEnabled = !alreadyAdded; alpha = if (alreadyAdded) 0.5f else 1f })
+            }, fullLp(bottom = 8))
+        }
+        body.addView(label("ГОЛОСОВАЯ АКТИВАЦИЯ", 9f, chainAccent(), true).apply { setPadding(0, dp(10), 0, dp(6)) })
+        body.addView(label("Скажи просто: «учёба», «игра», «работа» или «управление телефоном». VOX выполнит все добавленные цепочки выбранного профиля по порядку.", 11f, muted))
+    }
+
     private fun showActionChains() {
         currentTab = "action_chains"
         chainActivityAnimator?.cancel()
@@ -993,13 +1115,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            addView(chainWorkspaceTabButton("Сценарии", "workflows"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+            addView(chainWorkspaceTabButton("Сценарии", "workflows"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(3) })
+            addView(chainWorkspaceTabButton("Библиотека", "library"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
             addView(chainWorkspaceTabButton("Интеграции", "integrations"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
-            addView(chainWorkspaceTabButton("AI-центр", "assistant"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+            addView(chainWorkspaceTabButton("AI", "assistant"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
         }, fullLp(bottom = 15))
 
-        when (chainWorkspaceTab) {
-            "integrations" -> {
+        when {
+            chainWorkspaceTab == "library" -> showChainLibrary()
+            chainWorkspaceTab.startsWith("library_") -> {
+                chainLibraryCategory = chainWorkspaceTab.removePrefix("library_")
+                chainWorkspaceTab = "library"
+                showChainLibrary()
+            }
+            chainWorkspaceTab == "integrations" -> {
                 body.addView(label("ВСТРОЕННЫЕ ИНСТРУМЕНТЫ", 9f, green, true).apply { setPadding(0, 0, 0, dp(9)) })
                 val rows = listOf(
                     listOf(Triple("✈", "Telegram", "Открытие приложения и подготовка сообщений"), Triple("◷", "Календарь", "Переход к календарю устройства")),
@@ -1236,6 +1365,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val all = loadActionChains()
                 val id = existing?.optString("id")?.takeIf { it.isNotBlank() } ?: System.currentTimeMillis().toString()
                 val updated = JSONObject().put("id", id).put("title", title)
+                    .put("category", existing?.optString("category", "custom") ?: "custom")
+                    .put("template_key", existing?.optString("template_key", "") ?: "")
                     .put("steps", JSONArray(steps))
                     .put("created", existing?.optLong("created", System.currentTimeMillis()) ?: System.currentTimeMillis())
                     .put("updated", System.currentTimeMillis())
@@ -2107,6 +2238,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
+        when (command) {
+            "учёба", "учеба" -> { activateChainProfile("study"); return }
+            "игра", "игры" -> { activateChainProfile("games"); return }
+            "работа" -> { activateChainProfile("work"); return }
+            "управление телефоном", "управляй телефоном" -> { activateChainProfile("phone"); return }
+        }
         if (command.contains("проверка системы") || command.contains("проверь систему") ||
             command.contains("диагностика системы")) {
             runSystemCheck()
