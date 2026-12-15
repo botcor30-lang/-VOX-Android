@@ -103,6 +103,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val enabled = prefs.getBoolean("snow_enabled", false)
         snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
         snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
+        activePetView?.visibility = if (currentTab == "conversation" && prefs.getString("vox_active_pet", "claude") == "claude") View.VISIBLE else View.GONE
         snowOverlay?.invalidate()
     }
 
