@@ -3295,31 +3295,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val cardHeight = dp(188)
         val cardLeft = (resources.displayMetrics.widthPixels - cardWidth) / 2
         val cardTop = dp(255) - cardHeight / 2
-        stage.addView(card, FrameLayout.LayoutParams(cardWidth, cardHeight).apply {
-            leftMargin = cardLeft.coerceAtLeast(dp(8))
-            topMargin = cardTop
-        })
-
-        // Верхняя крышка банкомата скрывает карту над щелью.
-        // Карта проходит под крышкой и становится видна только ниже отверстия.
-        val upperCover = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    Color.rgb(Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center)),
-                    Color.rgb(Color.red(palette.edge), Color.green(palette.edge), Color.blue(palette.edge))
-                )
-            ).apply {
-                cornerRadii = floatArrayOf(
-                    dp(26).toFloat(), dp(26).toFloat(),
-                    dp(26).toFloat(), dp(26).toFloat(),
-                    0f, 0f, 0f, 0f
-                )
-                setStroke(dp(1), Color.argb(42, 255, 255, 255))
-            }
-            elevation = dp(18).toFloat()
+        // Отдельное окно ограничивает видимую часть карты снизу от щели.
+        // Никакой крышки поверх интерфейса нет: карта уходит за границу окна прямо в слот.
+        val cardViewport = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        stage.addView(upperCover, FrameLayout.LayoutParams(-1, dp(122), Gravity.TOP))
+        stage.addView(cardViewport, FrameLayout.LayoutParams(-1, dp(390), Gravity.TOP).apply {
+            topMargin = dp(120)
+        })
+        cardViewport.addView(card, FrameLayout.LayoutParams(cardWidth, cardHeight).apply {
+            leftMargin = cardLeft.coerceAtLeast(dp(8))
+            topMargin = cardTop - dp(120)
+        })
 
         // Мягкие цветовые сферы и блики вместо плоской заливки.
         val glow = View(this).apply {
@@ -3455,35 +3444,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         card.translationY = -dp(340).toFloat()
         var step = 0
         var autoReturning = false
-        card.setOnClickListener {
-            if (autoReturning) return@setOnClickListener
-            when (step) {
-                0 -> {
-                    step = 1
-                    card.animate().cancel()
-                    card.animate().translationY(0f).setDuration(1050L)
-                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
-                }
-                1 -> {
-                    step = 2
-                    card.animate().cancel()
-                    card.animate().rotation(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1050L)
-                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
-                }
-                else -> {
-                    step = 0
-                    autoReturning = true
-                    card.animate().cancel()
-                    card.animate().rotation(portraitRotation).scaleX(1f).scaleY(1f).setDuration(1050L)
-                        .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                        .withEndAction {
-                            card.animate().translationY(-dp(340).toFloat()).setDuration(1100L)
-                                .setInterpolator(android.view.animation.PathInterpolator(0.62f, 0f, 0.82f, 0.25f))
-                                .withEndAction { autoReturning = false }.start()
-                        }.start()
+        val advanceCard: () -> Unit = {
+            if (!autoReturning) {
+                when (step) {
+                    0 -> {
+                        step = 1
+                        card.animate().cancel()
+                        card.animate().translationY(0f).setDuration(1050L)
+                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
+                    }
+                    1 -> {
+                        step = 2
+                        card.animate().cancel()
+                        card.animate().rotation(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1050L)
+                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
+                    }
+                    else -> {
+                        step = 0
+                        autoReturning = true
+                        card.animate().cancel()
+                        card.animate().rotation(portraitRotation).scaleX(1f).scaleY(1f).setDuration(1050L)
+                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                            .withEndAction {
+                                card.animate().translationY(-dp(340).toFloat()).setDuration(1100L)
+                                    .setInterpolator(android.view.animation.PathInterpolator(0.62f, 0f, 0.82f, 0.25f))
+                                    .withEndAction { autoReturning = false }.start()
+                            }.start()
+                    }
                 }
             }
         }
+        // Нажатие по свободной области вкладки тоже управляет картой.
+        stage.setOnClickListener { advanceCard() }
+        card.setOnClickListener { advanceCard() }
 
         // Компактная стеклянная кнопка не участвует в переключении состояний карты.
         val editButton = TextView(this).apply {
