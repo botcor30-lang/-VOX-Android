@@ -650,10 +650,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun chainWorkspaceTabButton(title: String, key: String): TextView {
         val selected = chainWorkspaceTab == key || (key.startsWith("library_") && chainWorkspaceTab == "library" && chainLibraryCategory == key.removePrefix("library_"))
-        return label(title, 11f, if (selected) Color.rgb(7, 18, 14) else muted, true).apply {
+        return label(title, 10.5f, if (selected) Color.rgb(7, 18, 14) else muted, true).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(13), dp(10), dp(13), dp(10))
-            background = chainSurfaceDrawable(18)
+            includeFontPadding = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            minHeight = dp(44)
+            setPadding(dp(6), dp(8), dp(6), dp(8))
+            background = chainSurfaceDrawable(16)
             if (selected) setTextColor(chainAccent()) else setTextColor(muted)
             setOnClickListener {
                 if (key.startsWith("library_")) {
@@ -771,11 +775,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
     }
 
-    private fun chainActionChip(text: String, action: () -> Unit) = label(text, 12f, white, true).apply {
+    private fun chainActionChip(text: String, action: () -> Unit) = label(text, 10.5f, white, true).apply {
         gravity = Gravity.CENTER
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        minHeight = dp(44)
         background = chainSurfaceDrawable(16)
         elevation = 0f
-        setPadding(dp(11), dp(10), dp(11), dp(10))
+        setPadding(dp(8), dp(9), dp(8), dp(9))
         setTextColor(chainAccent())
         isClickable = true
         isFocusable = true
@@ -1300,7 +1308,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
-        animateScreen()
+        animateChainWorkspace()
     }
 
     private fun buildChainEditor(existing: JSONObject? = null) {
@@ -1822,6 +1830,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
+    private fun animateChainWorkspace() {
+        hideKeyboard()
+        body.animate().cancel()
+        body.alpha = 0f
+        body.translationY = dp(7).toFloat()
+        body.scaleX = 0.992f
+        body.scaleY = 0.992f
+        body.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(320L)
+            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+            .start()
+    }
+
     private fun navItem(glyph: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
@@ -2078,11 +2103,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setPadding(dp(16), dp(16), dp(16), dp(16))
     }
 
-    private fun actionChip(text: String, action: () -> Unit) = label(text, 13f, white, true).apply {
+    private fun actionChip(text: String, action: () -> Unit) = label(text, 11f, white, true).apply {
         gravity = Gravity.CENTER
+        includeFontPadding = false
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        minHeight = dp(44)
         background = glass(16)
         elevation = 0f
-        setPadding(dp(10), dp(10), dp(10), dp(10))
+        setPadding(dp(8), dp(9), dp(8), dp(9))
         setTextColor(accent)
         isClickable = true
         isFocusable = true
