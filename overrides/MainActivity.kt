@@ -3262,21 +3262,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, dp(18))
         })
 
-        val cardHeightCollapsed = dp(174)
-        val cardHeightExpanded = dp(244)
+        // Three-position member card: recessed slit -> partially emerged -> fully open.
+        val cardHeightSlit = dp(58)
+        val cardHeightHalf = dp(166)
+        val cardHeightFull = dp(278)
+        val glassTint = android.graphics.Color.argb(
+            238,
+            (android.graphics.Color.red(accent) * 0.17f).toInt().coerceIn(0, 255),
+            (android.graphics.Color.green(accent) * 0.17f).toInt().coerceIn(0, 255),
+            (android.graphics.Color.blue(accent) * 0.17f).toInt().coerceIn(0, 255)
+        )
+        val glassHighlight = android.graphics.Color.argb(34, 255, 255, 255)
         val memberCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(16))
+            gravity = Gravity.TOP
+            clipChildren = true
+            clipToPadding = true
+            setPadding(dp(18), dp(15), dp(18), dp(16))
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF24272B.toInt(), 0xFF17191D.toInt(), 0xFF101215.toInt())
+                intArrayOf(
+                    android.graphics.Color.argb(248, android.graphics.Color.red(glassTint), android.graphics.Color.green(glassTint), android.graphics.Color.blue(glassTint)),
+                    android.graphics.Color.argb(242, 20, 23, 27),
+                    android.graphics.Color.argb(246, 13, 16, 19)
+                )
             ).apply {
                 cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), 0x55FFFFFF.toInt())
+                setStroke(dp(1), android.graphics.Color.argb(95, 255, 255, 255))
             }
-            elevation = dp(5).toFloat()
-            layoutParams = fullLp(bottom = 12).apply { height = cardHeightCollapsed }
+            foreground = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setStroke(dp(1), glassHighlight)
+            }
+            elevation = dp(7).toFloat()
+            layoutParams = fullLp(bottom = 12).apply { height = cardHeightSlit }
             isClickable = true
             isFocusable = true
         }
@@ -3285,11 +3304,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val brand = label("VOX", 17f, white, true).apply {
+        topLine.addView(label("VOX", 17f, white, true).apply {
             letterSpacing = 0.18f
-        }
-        topLine.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        topLine.addView(label("MEMBER CARD", 9f, 0xFFB8C0C8.toInt(), true))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        topLine.addView(label("MEMBER CARD  ·  $joinYear", 9f, 0xFFD4DCE3.toInt(), true))
         memberCard.addView(topLine)
 
         val memberTitle = label("ПОЛЬЗОВАТЕЛЬ VOX", 9f, 0xFF9BA3AC.toInt(), true).apply {
@@ -3297,10 +3315,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             letterSpacing = 0.12f
         }
         memberCard.addView(memberTitle)
-        memberCard.addView(label(profileId, 20f, white, true).apply {
+
+        val idLabel = label(profileId, 20f, white, true).apply {
             typeface = Typeface.create("monospace", Typeface.BOLD)
             letterSpacing = 0.05f
-        })
+        }
+        memberCard.addView(idLabel)
 
         val bottomLine = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -3318,28 +3338,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             visibility = View.GONE
             setPadding(0, dp(15), 0, 0)
         }
-        val divider = View(this).apply { setBackgroundColor(0x44FFFFFF) }
-        expandedInfo.addView(divider, LinearLayout.LayoutParams(-1, dp(1)))
+        expandedInfo.addView(View(this).apply {
+            setBackgroundColor(0x44FFFFFF)
+        }, LinearLayout.LayoutParams(-1, dp(1)))
         expandedInfo.addView(label(usageText, 12f, 0xFFE2E6EA.toInt(), true).apply {
             setPadding(0, dp(12), 0, dp(5))
         })
         expandedInfo.addView(label("Профиль создан $joinYear · данные хранятся на этом устройстве", 10f, 0xFF9BA3AC.toInt()))
         memberCard.addView(expandedInfo)
 
-        var expanded = false
+        var cardStage = 0 // 0 = slit, 1 = half, 2 = fully open
         var cardAnimator: android.animation.ValueAnimator? = null
+        var infoAnimator: android.view.ViewPropertyAnimator? = null
         memberCard.setOnClickListener {
-            expanded = !expanded
+            cardStage = (cardStage + 1) % 3
             cardAnimator?.cancel()
-            if (expanded) {
+            infoAnimator?.cancel()
+
+            val targetHeight = when (cardStage) {
+                1 -> cardHeightHalf
+                2 -> cardHeightFull
+                else -> cardHeightSlit
+            }
+            val showDetails = cardStage == 2
+            if (showDetails) {
                 expandedInfo.visibility = View.VISIBLE
                 expandedInfo.alpha = 0f
             }
-            val from = memberCard.layoutParams.height
-            val target = if (expanded) cardHeightExpanded else cardHeightCollapsed
-            cardAnimator = android.animation.ValueAnimator.ofInt(from, target).apply {
-                duration = 360L
-                interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+            val fromHeight = memberCard.height.takeIf { it > 0 } ?: cardHeightSlit
+            cardAnimator = android.animation.ValueAnimator.ofInt(fromHeight, targetHeight).apply {
+                duration = 520L
+                interpolator = android.view.animation.PathInterpolator(0.18f, 0.82f, 0.22f, 1f)
                 addUpdateListener { animator ->
                     memberCard.layoutParams = memberCard.layoutParams.apply {
                         height = animator.animatedValue as Int
@@ -3347,14 +3376,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 start()
             }
-            expandedInfo.animate().alpha(if (expanded) 1f else 0f).setDuration(220L).withEndAction {
-                if (!expanded) expandedInfo.visibility = View.GONE
-            }.start()
-            memberCard.animate().scaleX(if (expanded) 1f else 0.985f)
-                .translationY(if (expanded) -dp(2).toFloat() else 0f)
-                .setDuration(260L).start()
+            infoAnimator = expandedInfo.animate().alpha(if (showDetails) 1f else 0f)
+                .setDuration(if (showDetails) 360L else 160L)
+            if (!showDetails) {
+                infoAnimator?.withEndAction { expandedInfo.visibility = View.GONE }
+            }
+            memberCard.animate()
+                .translationY(if (cardStage == 0) 0f else -dp(2).toFloat())
+                .scaleX(if (cardStage == 0) 0.99f else 1f)
+                .setDuration(320L)
+                .start()
         }
-        body.addView(memberCard, fullLp(bottom = 12).apply { height = cardHeightCollapsed })
+        body.addView(memberCard, fullLp(bottom = 12).apply { height = cardHeightSlit })
+
+        body.addView(label("НАЖМИ НА КАРТУ, ЧТОБЫ ВЫДВИНУТЬ ЕЁ", 9f, muted, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(14))
+        }, fullLp(bottom = 2))
 
         val copyButton = actionChip("КОПИРОВАТЬ ID") {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
