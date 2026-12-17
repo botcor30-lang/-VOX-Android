@@ -2361,6 +2361,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         when {
+            command.contains("прочитай последние уведомления") || command.contains("прочитай последнее сообщение") ||
+                command.contains("последние уведомления") ->
+                readRecentNotifications()
             command.contains("напомни") || command.contains("напомнить") ->
                 setVoiceReminder(raw)
             command.contains("запиши заметку") || command.contains("создай заметку") || command.contains("сохрани заметку") ->
@@ -2978,6 +2981,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             startActivity(Intent.createChooser(intent, if (video) "Выбери видео" else "Выбери фотографию"))
             setStatus(if (video) "Открываю выбор видео" else "Открываю выбор фотографий")
         } catch (_: Exception) { setStatus("Галерея недоступна") }
+    }
+
+
+    private fun readRecentNotifications() {
+        val enabled = android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            ?.contains(packageName) == true
+        if (!enabled) {
+            try {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                setStatus("Разреши VOX доступ к уведомлениям, затем повтори команду")
+            } catch (_: Exception) { setStatus("Настройки доступа к уведомлениям недоступны") }
+            return
+        }
+        val items = try { JSONArray(prefs.getString("vox_recent_notifications", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val recent = (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .takeLast(5).map { "${it.optString("title")}: ${it.optString("text")}" }
+        val answer = if (recent.isEmpty()) "Новых уведомлений пока нет." else recent.joinToString(". ")
+        setStatus(answer)
+        speak(answer)
     }
 
     private fun searchYandex(raw: String) {
