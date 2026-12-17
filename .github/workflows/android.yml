@@ -32,6 +32,7 @@ jobs:
           cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
+          cp overrides/VoxNotificationListener.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxNotificationListener.kt
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
@@ -242,6 +243,15 @@ jobs:
               next(x for x in app.findall("service") if x.get(android+"name") == ".FloatingService").set(android+"foregroundServiceType", "dataSync")
           if not any(x.get(android+"name") == ".ScheduledActionReceiver" for x in app.findall("receiver")):
               ET.SubElement(app, "receiver", {android+"name": ".ScheduledActionReceiver", android+"exported": "false"})
+          if not any(x.get(android+"name") == ".VoxNotificationListener" for x in app.findall("service")):
+              listener = ET.SubElement(app, "service", {
+                  android+"name": ".VoxNotificationListener",
+                  android+"label": "VOX · Чтение уведомлений",
+                  android+"permission": "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+                  android+"exported": "true"
+              })
+              intent_filter = ET.SubElement(listener, "intent-filter")
+              ET.SubElement(intent_filter, "action", {android+"name": "android.service.notification.NotificationListenerService"})
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
 
           res = manifest.parent / "res"
