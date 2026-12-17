@@ -2389,7 +2389,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("найди песню") || command.contains("найди музыку") || command.contains("включи песню") ||
                 command.contains("включи музыку") || command.contains("поставь музыку") || command.contains("найди трек") ->
                 searchMusicFromVoice(raw)
-            command.contains("найди фильм") || command.contains("найди сериал") || command.contains("где посмотреть фильм") ->
+            command.contains("фильм") || command.contains("сериал") || command.contains("кино") ->
                 openMovieSearch(raw)
             command.contains("открой сайт") || command.contains("перейди на сайт") || command.contains("открой страницу") ->
                 openWebUrlFromVoice(raw)
@@ -2461,8 +2461,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("мои команд") || command.contains("истори") -> { showCommands(); setStatus("Твои команды на этом телефоне") }
             command.startsWith("открой ") || command.startsWith("запусти ") || command.startsWith("включи ") -> {
                 val appName = raw.replace(Regex("(?i)^\\s*(открой|запусти|включи)\\s+"), "").trim()
-                if (appName.isNotBlank()) launchByName(appName)
-                else { setStatus("Какое приложение открыть?"); speak("Какое приложение открыть?") }
+                if (appName.isNotBlank()) {
+                    if (appName.contains(".") || listOf("github", "гитхаб", "google", "гугл", "wikipedia", "википедия", "chatgpt", "чатгпт", "openai", "reddit", "tiktok", "тикток", "instagram", "инстаграм", "vk", "вк", "яндекс").any { appName.lowercase(Locale.ROOT).contains(it) }) {
+                        openWebUrlFromVoice("открой сайт $appName")
+                    } else launchByName(appName)
+                } else { setStatus("Какое приложение открыть?"); speak("Какое приложение открыть?") }
             }
             else -> {
                 runLocalAi(raw)
@@ -2785,9 +2788,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val candidate = raw.replace(Regex("(?i)\\b(открой|перейди|зайди|запусти|сайт|страницу)\\b"), "")
             .trim().trim(',', '.', ' ')
         if (candidate.isBlank()) { setStatus("Назови сайт или адрес"); speak("Какой сайт открыть?"); return }
-        val url = if (candidate.startsWith("http://") || candidate.startsWith("https://")) candidate
-                  else if (candidate.contains(".") && !candidate.contains(" ")) "https://$candidate"
-                  else "https://www.google.com/search?q=" + Uri.encode(candidate)
+        val knownSites = mapOf(
+            "github" to "github.com", "гитхаб" to "github.com",
+            "youtube" to "youtube.com", "ютуб" to "youtube.com",
+            "google" to "google.com", "гугл" to "google.com",
+            "wikipedia" to "wikipedia.org", "википедия" to "wikipedia.org",
+            "openai" to "openai.com", "чатгпт" to "chatgpt.com", "chatgpt" to "chatgpt.com",
+            "reddit" to "reddit.com", "tiktok" to "tiktok.com", "тикток" to "tiktok.com",
+            "instagram" to "instagram.com", "инстаграм" to "instagram.com",
+            "vk" to "vk.com", "вк" to "vk.com", "яндекс" to "ya.ru"
+        )
+        val normalized = knownSites[candidate.lowercase(Locale.ROOT)] ?: candidate
+        val url = if (normalized.startsWith("http://") || normalized.startsWith("https://")) normalized
+                  else if (normalized.contains(".") && !normalized.contains(" ")) "https://$normalized"
+                  else "https://www.google.com/search?q=" + Uri.encode(normalized)
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
             setStatus("Открываю: $candidate")
