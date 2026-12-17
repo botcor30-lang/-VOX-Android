@@ -2828,7 +2828,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun searchMusicFromVoice(raw: String) {
-        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|поставь|воспроизведи|найди мне|музыку|песню|песни|трек|треков|послушать|на\s+ютубе|на\s+youtube)\\b"), " ")
+        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|поставь|воспроизведи|найди мне|музыку|песню|песни|трек|треков|послушать|на\\s+ютубе|на\\s+youtube)\\b"), " ")
             .replace(Regex("\\s+"), " ").trim(' ', ',', '.', '—', '-')
         val target = if (query.isBlank()) "популярная музыка" else query
         val url = "https://music.youtube.com/search?q=" + Uri.encode(target)
