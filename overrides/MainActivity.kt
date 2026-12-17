@@ -2361,6 +2361,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         when {
+            command.contains("напомни") || command.contains("напомнить") ->
+                setVoiceReminder(raw)
+            command.contains("запиши заметку") || command.contains("создай заметку") || command.contains("сохрани заметку") ->
+                saveVoiceNote(raw)
+            command.contains("найди заметку") || command.contains("покажи заметки") || command.contains("прочитай заметки") ->
+                findVoiceNote(raw)
+            (command.contains("найди фотографию") || command.contains("найди фото") || command.contains("открой последний скриншот")) ->
+                openMediaPicker(false)
+            command.contains("найди видео") || command.contains("покажи видео") ->
+                openMediaPicker(true)
+            command.contains("погода") || command.contains("новости") || command.contains("ближайшая аптека") || command.contains("скорость интернета") ->
+                searchYandex(raw)
+            command.contains("переведи") && (command.contains("англий") || command.contains("текст")) -> {
+                val textToTranslate = raw.replace(Regex("(?i)\\b(переведи|текст|на|английский|английском)\\b"), " ").trim()
+                val url = "https://translate.yandex.com/?text=" + Uri.encode(textToTranslate) + "&source_lang=ru&target_lang=en"
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                setStatus("Открываю переводчик")
+            }
             (command.contains("telegram") || command.contains("телеграм") || command.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(command)) &&
                 (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
                 prepareTelegramMessage(raw)
@@ -2900,6 +2918,66 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
             setStatus("Ищу фильм и варианты легального просмотра: $query")
         } catch (_: Exception) { setStatus("Не удалось выполнить поиск фильма") }
+    }
+
+
+    private fun saveVoiceNote(raw: String) {
+        val text = raw.replace(Regex("(?i)^\\s*(?:vox|вокс)?\\s*(?:запиши|создай|сохрани|запомни)\\s*(?:новую)?\\s*заметку?\\s*[:,—-]?\\s*"), "").trim()
+        if (text.isBlank()) { setStatus("Продиктуй текст заметки"); speak("Что записать?"); return }
+        val notes = try { JSONArray(prefs.getString("vox_voice_notes", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        notes.put(JSONObject().put("text", text).put("time", System.currentTimeMillis()))
+        prefs.edit().putString("vox_voice_notes", notes.toString()).apply()
+        setStatus("Заметка сохранена")
+        speak("Сохранил заметку")
+    }
+
+    private fun findVoiceNote(raw: String) {
+        val query = raw.replace(Regex("(?i)\\b(найди|покажи|прочитай|мою|мои|заметку|заметки|про|о)\\b"), " ").trim()
+        val notes = try { JSONArray(prefs.getString("vox_voice_notes", "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        val found = (0 until notes.length()).mapNotNull { notes.optJSONObject(it)?.optString("text") }
+            .filter { query.isBlank() || it.contains(query, ignoreCase = true) }
+        val answer = if (found.isEmpty()) "Подходящих заметок пока нет." else found.takeLast(5).joinToString(". ")
+        setStatus(answer)
+        speak(answer)
+    }
+
+    private fun setVoiceReminder(raw: String) {
+        val hours = Regex("(\\d+)\\s*(?:час|часа|часов)").find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val minutes = Regex("(\\d+)\\s*(?:минут|мин)").find(raw)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+        val payload = raw.replace(Regex("(?i)^.*?(?:напомни|напомнить)(?:\\s+мне)?\\s*"), "")
+            .replace(Regex("(?i)через\\s+\\d+\\s*(?:часа?|часов|минуты?|мин)"), "").trim(' ', ',', '.', '—')
+        try {
+            if (hours + minutes > 0) {
+                val seconds = hours * 3600 + minutes * 60
+                startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, payload.ifBlank { "Напоминание от VOX" }))
+                setStatus("Передал напоминание системным часам")
+            } else {
+                val cal = java.util.Calendar.getInstance()
+                if (raw.contains("завтра")) cal.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 9)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                startActivity(Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, cal.get(java.util.Calendar.HOUR_OF_DAY))
+                    .putExtra(AlarmClock.EXTRA_MINUTES, cal.get(java.util.Calendar.MINUTE))
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, payload.ifBlank { "Напоминание от VOX" })
+                    .putExtra(AlarmClock.EXTRA_SKIP_UI, false))
+                setStatus("Подготовил будильник-напоминание на 09:00")
+            }
+        } catch (_: Exception) { setStatus("Не удалось передать напоминание часам") }
+    }
+
+    private fun openMediaPicker(video: Boolean) {
+        try {
+            val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = if (video) "video/*" else "image/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }
+            startActivity(Intent.createChooser(intent, if (video) "Выбери видео" else "Выбери фотографию"))
+            setStatus(if (video) "Открываю выбор видео" else "Открываю выбор фотографий")
+        } catch (_: Exception) { setStatus("Галерея недоступна") }
     }
 
     private fun searchYandex(raw: String) {
