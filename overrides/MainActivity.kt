@@ -2364,7 +2364,42 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             (command.contains("telegram") || command.contains("телеграм") || command.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(command)) &&
                 (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
                 prepareTelegramMessage(raw)
-            command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
+            (command.contains("смс") || command.contains("sms") || (command.contains("напиши") && !command.contains("telegram") && !command.contains("телеграм"))) &&
+                (command.contains("маме") || command.contains("папе") || command.contains("что")) -> smsContactFromVoice(raw)
+            command.contains("позвони") || command.contains("набери номер") ->
+                callContactFromVoice(raw)
+            command.contains("следующий трек") || command.contains("следующая песня") ->
+                sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT, "Следующий трек")
+            command.contains("предыдущий трек") || command.contains("предыдущая песня") ->
+                sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Предыдущий трек")
+            command.contains("пауза") && (command.contains("музык") || command.contains("плеер") || command.contains("трек")) ->
+                sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE, "Пауза")
+            command.contains("продолжи музыку") || command.contains("возобнови музыку") ->
+                sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY, "Продолжаю воспроизведение")
+            command.contains("громче") -> {
+                val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_RAISE, android.media.AudioManager.FLAG_SHOW_UI)
+                setStatus("Делаю громче")
+            }
+            command.contains("тише") -> {
+                val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                audio.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_LOWER, android.media.AudioManager.FLAG_SHOW_UI)
+                setStatus("Делаю тише")
+            }
+            command.contains("найди песню") || command.contains("найди музыку") || command.contains("включи песню") ||
+                command.contains("включи музыку") || command.contains("поставь музыку") || command.contains("найди трек") ->
+                searchMusicFromVoice(raw)
+            command.contains("найди фильм") || command.contains("найди сериал") || command.contains("где посмотреть фильм") ->
+                openMovieSearch(raw)
+            command.contains("открой сайт") || command.contains("перейди на сайт") || command.contains("открой страницу") ->
+                openWebUrlFromVoice(raw)
+            command.contains("youtube") || command.contains("ютуб") -> {
+                val query = raw.replace(Regex("(?i)\\b(открой|запусти|youtube|ютуб|с запросом|найди видео|видео)\\b"), " ").trim()
+                if (query.isNotBlank()) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)))); setStatus("Ищу на YouTube: $query") }
+                    catch (_: Exception) { launchByName("youtube") }
+                } else launchByName("youtube")
+            }
             command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
                 searchYandex(raw)
             command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
@@ -2416,7 +2451,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("открой почту") || command.contains("почту") || command.contains("gmail") -> launchByName("gmail")
             command.contains("открой галерею") || command.contains("открой фото") || command.contains("фотографии") -> launchByName("фото")
             command.contains("открой заметки") || command.contains("запусти заметки") -> launchByName("замет")
-            command.contains("открой музыку") || command.contains("включи музыку") -> launchByName("музык")
+            command.contains("открой музыку") -> launchByName("музык")
             command.contains("позвони") || command.contains("набери номер") -> {
                 val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
                 if (number != null) try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))); setStatus("Открываю набор номера") }
@@ -2742,6 +2777,115 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
             .show()
+    }
+
+
+    // Дополнительные голосовые действия. UI не затрагивается.
+    private fun openWebUrlFromVoice(raw: String) {
+        val candidate = raw.replace(Regex("(?i)\\b(открой|перейди|зайди|запусти|сайт|страницу)\\b"), "")
+            .trim().trim(',', '.', ' ')
+        if (candidate.isBlank()) { setStatus("Назови сайт или адрес"); speak("Какой сайт открыть?"); return }
+        val url = if (candidate.startsWith("http://") || candidate.startsWith("https://")) candidate
+                  else if (candidate.contains(".") && !candidate.contains(" ")) "https://$candidate"
+                  else "https://www.google.com/search?q=" + Uri.encode(candidate)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            setStatus("Открываю: $candidate")
+            addHistory(raw, "Открыт сайт или поиск")
+        } catch (_: Exception) { setStatus("Не удалось открыть сайт") }
+    }
+
+    private fun searchMusicFromVoice(raw: String) {
+        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|поставь|воспроизведи|найди мне|музыку|песню|песни|трек|треков|послушать|на\s+ютубе|на\s+youtube)\\b"), " ")
+            .replace(Regex("\\s+"), " ").trim(' ', ',', '.', '—', '-')
+        val target = if (query.isBlank()) "популярная музыка" else query
+        val url = "https://music.youtube.com/search?q=" + Uri.encode(target)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            setStatus("Ищу музыку: $target")
+            speak("Ищу музыку")
+            addHistory(raw, "Открыт поиск музыки")
+        } catch (_: Exception) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(target)))); setStatus("Ищу музыку на YouTube") }
+            catch (_: Exception) { setStatus("Не удалось открыть поиск музыки") }
+        }
+    }
+
+    private fun sendMediaKey(keyCode: Int, label: String) {
+        try {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            val down = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, keyCode)
+            val up = android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, keyCode)
+            audio.dispatchMediaKeyEvent(down)
+            audio.dispatchMediaKeyEvent(up)
+            setStatus(label)
+            speak(label)
+        } catch (_: Exception) { setStatus("Плеер не поддерживает эту команду") }
+    }
+
+    private fun findContactNumber(name: String): String? {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        return try {
+            val uri = android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI
+            val projection = arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val selection = android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?"
+            val cursor = contentResolver.query(uri, projection, selection, arrayOf("%$name%"), null)
+            cursor?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (_: Exception) { null }
+    }
+
+    private fun callContactFromVoice(raw: String) {
+        val name = raw.replace(Regex("(?i)^.*?(позвони|набери)\\s+"), "").trim().trim(',', '.', ' ')
+        val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
+        if (number != null) {
+            try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))); setStatus("Открываю набор номера") }
+            catch (_: Exception) { setStatus("Не удалось открыть телефон") }
+            return
+        }
+        if (name.isBlank()) { setStatus("Назови имя контакта"); speak("Кому позвонить?"); return }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("vox_pending_contact_command", raw).apply()
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 812)
+            setStatus("Разреши доступ к контактам, чтобы найти номер")
+            return
+        }
+        val found = findContactNumber(name)
+        if (found.isNullOrBlank()) { setStatus("Контакт «$name» не найден"); speak("Контакт не найден"); return }
+        try {
+            startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(found))))
+            setStatus("Открываю звонок: $name")
+        } catch (_: Exception) { setStatus("Не удалось открыть набор номера") }
+    }
+
+    private fun smsContactFromVoice(raw: String) {
+        val match = Regex("(?i)(?:напиши|отправь сообщение)\\s+(.+?)\\s*(?:,?\\s+(?:что|текст)\\s+)(.+)").find(raw)
+        if (match == null) { setStatus("Скажи: «напиши имя, что текст сообщения»"); speak("Кому и что написать?"); return }
+        val name = match.groupValues[1].trim()
+        val body = match.groupValues[2].trim()
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("vox_pending_contact_command", raw).apply()
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 812)
+            setStatus("Разреши доступ к контактам, чтобы найти номер")
+            return
+        }
+        val number = findContactNumber(name)
+        if (number.isNullOrBlank()) { setStatus("Контакт «$name» не найден"); return }
+        try {
+            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number)))
+            intent.putExtra("sms_body", body)
+            startActivity(intent)
+            setStatus("Подготовил SMS для $name. Проверь и нажми «Отправить».")
+        } catch (_: Exception) { setStatus("Не удалось открыть SMS") }
+    }
+
+    private fun openMovieSearch(raw: String) {
+        val query = raw.replace(Regex("(?i)\\b(найди|найти|включи|посмотри|открой|фильм|кино|сериал|где смотреть)\\b"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val q = if (query.isBlank()) "фильмы онлайн легальные сервисы" else "$query где смотреть легально"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
+            setStatus("Ищу фильм и варианты легального просмотра: $query")
+        } catch (_: Exception) { setStatus("Не удалось выполнить поиск фильма") }
     }
 
     private fun searchYandex(raw: String) {
@@ -5057,6 +5201,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setStatus("Микрофон разрешён. Можно говорить.")
                 startListening()
             } else setStatus("Без микрофона голосовые команды недоступны")
+        } else if (requestCode == 812) {
+            val pending = prefs.getString("vox_pending_contact_command", null)
+            prefs.edit().remove("vox_pending_contact_command").apply()
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED && !pending.isNullOrBlank()) {
+                execute(pending)
+            } else setStatus("Доступ к контактам не предоставлен")
         }
     }
 
