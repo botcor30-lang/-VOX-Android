@@ -138,8 +138,7 @@ jobs:
 
               private fun searchYandex(raw: String) {''', "telegram-share-helper")
 
-          once('''            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
-                          searchYandex(raw)''', '''            command.contains("позвони") || command.contains("набери номер") -> {
+          once('''__VOX_LEGACY_ROUTER_PATCH_DISABLED__''', '''            command.contains("позвони") || command.contains("набери номер") -> {
                           val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
                           if (number != null) {
                               try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))) ; setStatus("Открываю набор номера") }
@@ -230,7 +229,7 @@ jobs:
               launcher_query = ET.SubElement(queries, "intent")
               ET.SubElement(launcher_query, "action", {android+"name": "android.intent.action.MAIN"})
               ET.SubElement(launcher_query, "category", {android+"name": "android.intent.category.LAUNCHER"})
-          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
+          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.READ_CONTACTS"]:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
           app = mroot.find("application")
