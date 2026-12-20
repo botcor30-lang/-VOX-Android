@@ -46,6 +46,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
+    private val commandRouter by lazy {
+        VoxCommandRouter(this, object : IslandHost {
+            override fun setThinking(active: Boolean) { }
+            override fun showIslandBanner(title: String, subtitle: String?, durationMs: Long) {
+                setStatus(if (subtitle.isNullOrBlank()) title else "$title: $subtitle")
+            }
+            override fun scheduleIslandAlarm(triggerAtMillis: Long, label: String) {
+                val cal = java.util.Calendar.getInstance().apply { timeInMillis = triggerAtMillis }
+                val intent = Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, cal.get(java.util.Calendar.HOUR_OF_DAY))
+                    .putExtra(AlarmClock.EXTRA_MINUTES, cal.get(java.util.Calendar.MINUTE))
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+            }
+            override fun cancelPendingActions() { }
+        })
+    }
+
     private val bg = Color.rgb(10, 11, 12)
     private val surface = Color.rgb(22, 24, 26)
     private val surface2 = Color.rgb(29, 32, 34)
@@ -2274,6 +2293,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
+        val routed = try { runBlocking { commandRouter.execute(raw) } } catch (_: Exception) { emptyList() }
+        if (routed.isNotEmpty() && routed.none { it is CommandResult.NeedsAiOrSearch }) {
+            val messages = routed.mapNotNull {
+                when (it) {
+                    is CommandResult.Ok -> it.message
+                    is CommandResult.Cancelled -> it.message
+                    is CommandResult.NeedsAiOrSearch -> null
+                }
+            }
+            if (messages.isNotEmpty()) {
+                setStatus(messages.joinToString(". "))
+                speak(messages.joinToString(". "))
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
+            }
+            return
+        }
         when (command) {
             "учёба", "учеба" -> { activateChainProfile("study"); return }
             "игра", "игры" -> { activateChainProfile("games"); return }

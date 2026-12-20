@@ -33,6 +33,9 @@ jobs:
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
           cp overrides/VoxNotificationListener.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxNotificationListener.kt
+          cp overrides/VoxCommandRouter.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxCommandRouter.kt
+          cp overrides/IslandPrefs.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/IslandPrefs.kt
+          cp overrides/GoogleAiBorderView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/GoogleAiBorderView.kt
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
