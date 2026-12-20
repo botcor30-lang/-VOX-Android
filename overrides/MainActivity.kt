@@ -2132,7 +2132,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun splitMultiCommands(raw: String): List<String> {
         val text = raw.trim()
-        val explicit = Regex("(?i)\s+(?:и потом|а потом|потом|затем)\s+").split(text)
+        val explicit = Regex("(?i)\\s+(?:и потом|а потом|потом|затем)\\s+").split(text)
             .map { it.trim().trimEnd('.', '!', '?') }
             .filter { it.isNotBlank() }
         return if (explicit.size > 1) explicit else listOf(text)
@@ -2168,14 +2168,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun evaluateSimpleCalc(raw: String): String? {
-        val pct = Regex("(?i)(\d+(?:[.,]\d+)?)\s*%\s*(?:от|of)\s*(\d+(?:[.,]\d+)?)").find(raw)
+        val pct = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s*%\\s*(?:от|of)\\s*(\\d+(?:[.,]\\d+)?)").find(raw)
         if (pct != null) {
             val p = pct.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
             val b = pct.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
             val res = b * p / 100.0
             return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
         }
-        val expr = Regex("(?i)(\d+(?:[.,]\d+)?)\s*([+\-*/×÷])\s*(\d+(?:[.,]\d+)?)").find(raw) ?: return null
+        val expr = Regex("(?i)(\\d+(?:[.,]\\d+)?)\\s*([+\\-*/×÷])\\s*(\\d+(?:[.,]\\d+)?)").find(raw) ?: return null
         val a = expr.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
         val op = expr.groupValues[2]
         val b = expr.groupValues[3].replace(',', '.').toDoubleOrNull() ?: return null
@@ -2247,7 +2247,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             setStatus("Звук выключен"); return true
         }
-        Regex("громкост[ьи]?\s*(?:на\s*)?(\d{1,3})\s*%?").find(c)?.let { m ->
+        Regex("громкост[ьи]?\\s*(?:на\\s*)?(\\d{1,3})\\s*%?").find(c)?.let { m ->
             val pct = m.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: 50
             val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -2334,7 +2334,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return true
         }
         // Voice calculator
-        if (c.contains("сколько будет") || c.contains("посчитай") || Regex("\d+\s*%\s*от\s*\d+").containsMatchIn(c)) {
+        if (c.contains("сколько будет") || c.contains("посчитай") || Regex("\\d+\\s*%\\s*от\\s*\\d+").containsMatchIn(c)) {
             evaluateSimpleCalc(raw)?.let { result ->
                 val msg = "Результат: $result"
                 setStatus(msg); speak(result)
