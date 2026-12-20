@@ -1633,7 +1633,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
                 prepareTelegramMessage(raw)
             command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
-            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
+            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ||
+                command.startsWith("что такое ") || command.startsWith("кто такой ") || command.startsWith("кто такая ") ||
+                command.startsWith("сколько стоит ") || command.startsWith("сколько сейчас стоит ") ||
+                command.startsWith("как ") || command.startsWith("почему ") || command.startsWith("когда ") ||
+                command.startsWith("какие ") || command.startsWith("какая ") || command.startsWith("какой ") ||
+                command.startsWith("где находится ") || command.startsWith("новости ") || command.startsWith("что произошло ") ->
                 searchYandex(raw)
             command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
                 openYandex()
@@ -2012,8 +2017,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun searchYandex(raw: String) {
-        val query = raw.replace(Regex("(?i)\\b(найди|поищи|поиск|загугли|в яндексе|через яндекс)\\b"), "")
-            .trim().trim(',', '.', ' ')
+        // Preserve the complete spoken request, including its search-intent wording.
+        val query = raw.trim()
         if (query.isBlank()) {
             setStatus("Скажи, что именно найти")
             return
