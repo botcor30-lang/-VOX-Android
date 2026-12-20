@@ -3924,75 +3924,93 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showIslandCustomization() {
         val store = IslandPrefs(this)
         val current = store.load()
-        val options = listOf(
-            IslandStyle.APPLE_GLASS,
-            IslandStyle.FROSTED_GLASS,
-            IslandStyle.GRAPHITE,
-            IslandStyle.CLASSIC_BLACK,
-            IslandStyle.LIGHT_MINIMAL,
-            IslandStyle.NEON
-        )
-        val names = listOf(
-            "Стандартное стекло",
-            "Прозрачное матовое стекло",
-            "Графит",
-            "Чёрное",
-            "Светлое",
-            "Неоновое"
-        )
+        val options = listOf(IslandStyle.APPLE_GLASS, IslandStyle.FROSTED_GLASS, IslandStyle.GRAPHITE, IslandStyle.CLASSIC_BLACK, IslandStyle.LIGHT_MINIMAL, IslandStyle.NEON)
+        val names = listOf("Стандартное", "Матовое стекло", "Графит", "Чёрное", "Светлое", "Контур")
+        var selected = current.style
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
+            setPadding(dp(20), dp(20), dp(20), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(34,39,44), Color.rgb(12,15,19))).apply {
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.argb(95,220,235,244))
+            }
         }
-        panel.addView(label("СТИЛЬ ОКНА", 10f, muted, true))
-        val spinner = android.widget.Spinner(this)
-        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, names).apply {
-            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        panel.addView(label("ПЛАВАЮЩЕЕ ОКНО", 10f, accent, true), fullLp(bottom = 5))
+        panel.addView(label("Внешний вид VOX", 22f, white, true), fullLp(bottom = 5))
+        panel.addView(label("Настрой внешний вид островка. Изменения применятся после сохранения.", 12f, muted), fullLp(bottom = 16))
+        panel.addView(label("СТИЛЬ", 10f, muted, true), fullLp(bottom = 8))
+        val styleViews = mutableListOf<Pair<TextView, IslandStyle>>()
+        val styleGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (rowStart in options.indices step 2) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for (index in rowStart until minOf(rowStart + 2, options.size)) {
+                val style = options[index]
+                val chip = label(names[index], 13f, white, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(8), dp(13), dp(8), dp(13))
+                    setOnClickListener {
+                        selected = style
+                        styleViews.forEach { (view, item) ->
+                            val chosen = item == selected
+                            view.background = GradientDrawable().apply {
+                                cornerRadius = dp(13).toFloat()
+                                setColor(if (chosen) Color.argb(65,150,205,220) else Color.argb(20,255,255,255))
+                                setStroke(dp(1), if (chosen) Color.argb(190,170,220,235) else Color.argb(40,255,255,255))
+                            }
+                        }
+                    }
+                }
+                chip.background = GradientDrawable().apply {
+                    cornerRadius = dp(13).toFloat()
+                    setColor(if (style == selected) Color.argb(65,150,205,220) else Color.argb(20,255,255,255))
+                    setStroke(dp(1), if (style == selected) Color.argb(190,170,220,235) else Color.argb(40,255,255,255))
+                }
+                styleViews.add(chip to style)
+                row.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    if (index == rowStart) rightMargin = dp(5) else leftMargin = dp(5)
+                })
+            }
+            styleGrid.addView(row, fullLp(bottom = 7))
         }
-        spinner.adapter = adapter
-        spinner.setSelection(options.indexOf(current.style).coerceAtLeast(0))
-        panel.addView(spinner, fullLp(top = 5, bottom = 16))
-
+        panel.addView(styleGrid, fullLp(bottom = 12))
+        panel.addView(label("ПРОЗРАЧНОСТЬ СТЕКЛА", 10f, muted, true), fullLp(bottom = 4))
+        val transparency = ((230 - current.glassOpacity.coerceIn(90,230)) * 100 / 140).coerceIn(0,100)
+        val opacityLabel = label("Прозрачность: " + transparency + "%", 13f, white, true)
+        panel.addView(opacityLabel, fullLp(bottom = 2))
+        val opacity = android.widget.SeekBar(this).apply {
+            max = 140
+            progress = (230 - current.glassOpacity).coerceIn(0,140)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    opacityLabel.text = "Прозрачность: " + (progress * 100 / 140) + "%"
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            })
+        }
+        panel.addView(opacity, fullLp(bottom = 10))
         val pixelSwitch = android.widget.Switch(this).apply {
             text = "Радужный пиксель по кругу"
             textSize = 14f
             setTextColor(white)
             isChecked = current.pixelOrbitEnabled
         }
-        panel.addView(pixelSwitch, fullLp(bottom = 14))
-
-        val opacityLabel = label("Прозрачность стекла: " + current.glassOpacity, 12f, white)
-        panel.addView(opacityLabel, fullLp(bottom = 4))
-        val opacity = android.widget.SeekBar(this).apply {
-            max = 140
-            progress = (current.glassOpacity - 90).coerceIn(0, 140)
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                    opacityLabel.text = "Прозрачность стекла: " + (progress + 90)
-                }
-                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
-            })
-        }
-        panel.addView(opacity, fullLp(bottom = 8))
-
-        AlertDialog.Builder(this)
-            .setTitle("Плавающее окно VOX")
-            .setView(panel)
+        panel.addView(pixelSwitch, fullLp(bottom = 6))
+        panel.addView(label("Радужная окантовка будет двигаться по краю окна во время прослушивания и обработки.", 11f, muted))
+        val dialog = AlertDialog.Builder(this).setView(panel)
             .setNegativeButton("Отмена", null)
-            .setPositiveButton("Применить") { _, _ ->
-                val selected = options[spinner.selectedItemPosition.coerceIn(0, options.lastIndex)]
+            .setPositiveButton("Сохранить") { _, _ ->
                 store.save(current.copy(
                     style = selected,
                     pixelOrbitEnabled = pixelSwitch.isChecked,
-                    glassOpacity = opacity.progress + 90
+                    glassOpacity = (230 - opacity.progress).coerceIn(90,230)
                 ))
-                try {
-                    startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED))
-                } catch (_: Exception) { }
-                setStatus("Настройки плавающего окна сохранены")
-            }
-            .show()
+                try { startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
+                setStatus("Внешний вид плавающего окна обновлён")
+            }.create()
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
     }
 
     private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)

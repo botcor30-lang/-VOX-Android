@@ -55,6 +55,7 @@ class FloatingService : Service() {
     private var mic: TextView? = null
     private var pixelOrbit: RainbowPixelOrbitView? = null
     private var pulse: AnimatorSet? = null
+    private var islandBorder: IslandRainbowBorderDrawable? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun black(radius: Int) = GradientDrawable().apply {
@@ -206,6 +207,8 @@ class FloatingService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = dp(12) }
         try {
+            islandBorder = IslandRainbowBorderDrawable(dp(30).toFloat())
+            root.foreground = islandBorder
             wm?.addView(root, params)
             island = root
             applyIslandAppearance()
@@ -240,11 +243,14 @@ class FloatingService : Service() {
             IslandStyle.NEON -> GradientDrawable().apply {
                 cornerRadius = dp(30).toFloat(); setColor(Color.rgb(12, 17, 22)); setStroke(dp(1), Color.rgb(119, 178, 190))
             }
-            else -> GradientDrawable().apply {
-                cornerRadius = dp(30).toFloat(); setColor(Color.argb(224, 25, 30, 35)); setStroke(dp(1), Color.rgb(75, 88, 98))
-            }
+            else -> GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
+                Color.argb(config.glassOpacity.coerceIn(90, 230), 55, 65, 72),
+                Color.argb((config.glassOpacity - 18).coerceIn(70, 212), 18, 24, 30)
+            )).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(150, 218, 231, 238)) }
         }
         root.background = bg
+        islandBorder?.setEnabled(config.pixelOrbitEnabled)
+        islandBorder?.setActive(listening || stateLabel?.text?.toString() == "ДУМАЮ")
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
         val p = params
         if (p != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -330,6 +336,22 @@ class FloatingService : Service() {
 
     private fun setState(value: String) {
         stateLabel?.text = value
+        islandBorder?.setActive(value == "СЛУШАЮ" || value == "ГОВОРИ" || value == "ОБРАБОТКА" || value == "ДУМАЮ" || value == "ВЫПОЛНЯЮ")
+    }
+
+    private inner class IslandRainbowBorderDrawable(private val radius: Float) : android.graphics.drawable.Drawable() {
+        private val colors = intArrayOf(Color.rgb(66,210,255),Color.rgb(86,115,255),Color.rgb(177,91,255),Color.rgb(255,104,173),Color.rgb(255,190,91),Color.rgb(112,224,153),Color.rgb(66,210,255))
+        private val paint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(2).toFloat() }
+        private val glow = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(6).toFloat(); alpha=145; maskFilter=android.graphics.BlurMaskFilter(dp(5).toFloat(),android.graphics.BlurMaskFilter.Blur.NORMAL) }
+        private val rect=android.graphics.RectF(); private val matrix=android.graphics.Matrix(); private val gradient=android.graphics.SweepGradient(0f,0f,colors,null)
+        private var angle=0f; private var active=false; private var enabled=true
+        private val animator=ValueAnimator.ofFloat(0f,360f).apply { duration=2600L; repeatCount=ValueAnimator.INFINITE; interpolator=android.view.animation.LinearInterpolator(); addUpdateListener { angle=it.animatedValue as Float; invalidateSelf() } }
+        fun setEnabled(v:Boolean) { enabled=v; if(!v)setActive(false) }
+        fun setActive(v:Boolean) { val next=v && enabled; if(active==next)return; active=next; if(next)animator.start() else animator.cancel(); invalidateSelf() }
+        override fun draw(canvas:android.graphics.Canvas) { if(!active || bounds.isEmpty)return; rect.set(bounds.left+dp(2),bounds.top+dp(2),bounds.right-dp(2),bounds.bottom-dp(2)); val path=android.graphics.Path().apply { addRoundRect(rect,radius,radius,android.graphics.Path.Direction.CW) }; matrix.setRotate(angle,rect.centerX(),rect.centerY()); gradient.setLocalMatrix(matrix); paint.shader=gradient; glow.shader=gradient; canvas.drawPath(path,glow); canvas.drawPath(path,paint) }
+        override fun setAlpha(a:Int) { paint.alpha=a; glow.alpha=a; invalidateSelf() }
+        override fun setColorFilter(filter:android.graphics.ColorFilter?) { paint.colorFilter=filter; glow.colorFilter=filter; invalidateSelf() }
+        override fun getOpacity()=PixelFormat.TRANSLUCENT
     }
 
     private fun animateMic(active: Boolean) {
@@ -596,6 +618,7 @@ class FloatingService : Service() {
 
     override fun onDestroy() {
         pixelOrbit?.setActive(false)
+        islandBorder?.setActive(false)
         stopListening()
         island?.let { view ->
             view.animate().alpha(0f).scaleX(.9f).scaleY(.9f).setDuration(120).withEndAction {
