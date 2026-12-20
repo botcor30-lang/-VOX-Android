@@ -35,20 +35,6 @@ jobs:
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
-      - name: Bundle previous signed APK for first-run rollback
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$PROJECT_ROOT/app/src/main/assets/rollback"
-          curl -fsSL \
-            -H "Accept: application/vnd.github+json" \
-            -H "Authorization: Bearer $GH_TOKEN" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/15955734199/zip" \
-            -o "$RUNNER_TEMP/vox-previous.zip"
-          unzip -p "$RUNNER_TEMP/vox-previous.zip" VOX.apk > "$PROJECT_ROOT/app/src/main/assets/rollback/vox_previous.apk"
-          test -s "$PROJECT_ROOT/app/src/main/assets/rollback/vox_previous.apk"
       - name: Add VOX island, expanded commands and app icon
         run: |
           python3 - <<'PY'
@@ -230,7 +216,18 @@ jobs:
               launcher_query = ET.SubElement(queries, "intent")
               ET.SubElement(launcher_query, "action", {android+"name": "android.intent.action.MAIN"})
               ET.SubElement(launcher_query, "category", {android+"name": "android.intent.category.LAUNCHER"})
-          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC"]:
+          has_browser_query = any(
+              intent.find("action") is not None and
+              intent.find("action").get(android+"name") == "android.intent.action.VIEW" and
+              any(data.get(android+"scheme") == "https" for data in intent.findall("data"))
+              for intent in queries.findall("intent")
+          )
+          if not has_browser_query:
+              browser_query = ET.SubElement(queries, "intent")
+              ET.SubElement(browser_query, "action", {android+"name": "android.intent.action.VIEW"})
+              ET.SubElement(browser_query, "category", {android+"name": "android.intent.category.BROWSABLE"})
+              ET.SubElement(browser_query, "data", {android+"scheme": "https"})
+          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.ACCESS_NETWORK_STATE"]:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
           app = mroot.find("application")
