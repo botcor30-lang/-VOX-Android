@@ -1,0 +1,4401 @@
+package com.botcore.vox
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.AlarmClock
+import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import android.view.KeyEvent
+import android.media.AudioManager
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraCharacteristics
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.CalendarContract
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+
+class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private var speech: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
+    private var torchOn = false
+    private var lastAssistantReplyText = ""
+    private var lastUndoAction: (() -> String)? = null
+    private val bg = Color.rgb(10, 11, 12)
+    private val surface = Color.rgb(22, 24, 26)
+    private val surface2 = Color.rgb(29, 32, 34)
+    private val line = Color.rgb(65, 69, 72)
+    private val white = Color.rgb(240, 242, 243)
+    private val muted = Color.rgb(151, 158, 162)
+    private val accent: Int
+        get() = prefs.getInt("style_accent", Color.rgb(170, 207, 207))
+    private lateinit var body: LinearLayout
+    private lateinit var rootView: LinearLayout
+    private var statusView: TextView? = null
+    private var transcriptView: TextView? = null
+    private var currentTab = "home"
+    private var chainWorkspaceTab = "workflows"
+    private var pendingUpdateUri: Uri? = null
+    private var statusText = "Готов к работе"
+    private var isListening = false
+    private var mainOrb: TextView? = null
+    private var chatDrawer: PopupWindow? = null
+    private var showingChatId: String? = null
+    private val promptHandler = Handler(Looper.getMainLooper())
+    private var promptRunnable: Runnable? = null
+    private var hourlyPromptRunnable: Runnable? = null
+    private var homePromptView: TextView? = null
+    private var commandFieldView: EditText? = null
+    private var micButtonView: TextView? = null
+    private var sendButtonView: TextView? = null
+    private var voiceDictationActive = false
+    private var snowOverlay: SnowOverlay? = null
+    private var snowMachineButton: TextView? = null
+    private var generationProgressBar: ProgressBar? = null
+    private var generationProgressLabel: TextView? = null
+    private var aiProgressPercent: Int = -1
+    private var aiProgressStage: String = ""
+    private var aiProgressRunnable: Runnable? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        ensureBundledRollbackBackup()
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
+        tts = TextToSpeech(this, this)
+        refreshHomePrompt(force = true)
+        buildUi()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 731)
+    }
+
+    private fun updateSnowControls() {
+        val enabled = prefs.getBoolean("snow_enabled", false)
+        snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
+        snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
+        snowOverlay?.invalidate()
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
+        rootView = root
+        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
+        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        val contentFrame = FrameLayout(this).apply {
+            addView(scroll, FrameLayout.LayoutParams(-1, -1))
+            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
+            addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
+            snowMachineButton = TextView(this@MainActivity).apply {
+                text = "🚜"
+                textSize = 36f
+                gravity = Gravity.CENTER
+                visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+                elevation = 0f
+                setOnClickListener { snowOverlay?.startSnowRemoval() }
+            }
+            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(14), dp(5))
+            })
+        }
+        root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(24)
+            setPadding(dp(9), dp(7), dp(8), dp(7))
+            elevation = dp(3).toFloat()
+        }
+        val commandField = EditText(this).apply {
+            hint = "Напиши команду VOX..."
+            textSize = 14f
+            setTextColor(white)
+            setHintTextColor(muted)
+            maxLines = 3
+            minLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setPadding(dp(9), dp(8), dp(6), dp(8))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
+                    val value = text.toString().trim()
+                    if (value.isNotBlank()) { text.clear(); execute(value) }
+                    true
+                } else false
+            }
+        }
+        commandFieldView = commandField
+        composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
+        val micButton = TextView(this).apply {
+            text = "●"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(37,40,42)); setStroke(dp(1), Color.argb(65,220,235,235)) }
+            setOnClickListener { if (isListening) stopListening() else startListening() }
+        }
+        micButtonView = micButton
+        val modelButton = TextView(this).apply {
+            text = "AI"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(34, 43, 44))
+                setStroke(dp(1), Color.argb(105, Color.red(accent), Color.green(accent), Color.blue(accent)))
+            }
+            contentDescription = "Выбор локальной модели"
+            setOnClickListener {
+                val models = VoxLocalAi.catalog()
+                val current = VoxLocalAi.selectedModelId(this@MainActivity)
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Локальная модель")
+                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this@MainActivity, it.id)) " · установлена" else " · скачать" }.toTypedArray(),
+                        models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
+                        val model = models[which]
+                        VoxLocalAi.selectModel(this@MainActivity, model.id)
+                        dialog.dismiss()
+                        if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
+                            Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                        } else {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Установить " + model.name + "?")
+                                .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
+                                .setNegativeButton("Позже", null)
+                                .setPositiveButton("Установить") { _, _ ->
+                                    Thread {
+                                        try {
+                                            runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
+                                                runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
+                                            } }
+                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, "Модель установлена", Toast.LENGTH_LONG).show() }
+                                        } catch (e: Throwable) {
+                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }.start()
+                                }.show()
+                        }
+                    }
+                    .setNegativeButton("Закрыть", null)
+                    .show()
+            }
+        }
+        // Compact model selector lives inside the message composer, directly beside the microphone.
+        // No separate model dock is added above the chat history or input.
+        val buttonScale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
+        if (buttonVisible("model")) composer.addView(modelButton, LinearLayout.LayoutParams(dp((30 * buttonScale).toInt()), dp((30 * buttonScale).toInt())).apply { rightMargin = dp(5); leftMargin = dp(2) })
+        if (buttonVisible("mic")) composer.addView(micButton, LinearLayout.LayoutParams(dp((44 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+        val sendButton = TextView(this).apply {
+            text = "↑"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            setPadding(dp(8), 0, dp(4), 0)
+            setOnClickListener {
+                val value = commandField.text.toString().trim()
+                if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
+            }
+        }
+        sendButtonView = sendButton
+        sendButton.visibility = View.VISIBLE
+        commandField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshSendButton()
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        if (buttonVisible("send")) composer.addView(sendButton, LinearLayout.LayoutParams(dp((38 * buttonScale).toInt()), dp((44 * buttonScale).toInt())))
+
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = glass(22)
+            setPadding(dp(5), dp(6), dp(5), dp(6))
+            elevation = dp(4).toFloat()
+        }
+        val navActions = mapOf<String, () -> Unit>(
+            "conversation" to { showConversation() },
+            "commands" to { showCommands() },
+            "plans" to { showPlans() },
+            "smart" to { showSmartPlanner() },
+            "chains" to { showActionChains() },
+            "open" to { openAppsDialog() },
+            "create" to { createCommandDialog() },
+            "settings" to { showSettings() }
+        )
+        buttonOrder().forEach { id ->
+            if (buttonVisible(id)) {
+                val item = navButtonInfo(id)
+                if (item != null) dock.addView(navItem(item.first, item.second) { navActions[id]?.invoke() }, weightLp())
+            }
+        }
+        root.addView(dock, LinearLayout.LayoutParams(-1, dp(66)))
+        setContentView(root)
+        root.isFocusableInTouchMode = true
+        root.requestFocus()
+        showConversation()
+    }
+
+    private fun promptOptions(): List<String> = listOf(
+        "Какие планы?", "Чем займёмся?", "О чём думаешь?", "Что делаем?",
+        "С чего начнём?", "Есть идеи?", "Что у тебя на уме?",
+        "Куда направим энергию?", "Что сегодня создаём?", "Готов что-нибудь замутить?"
+    )
+
+    private fun refreshHomePrompt(force: Boolean = false) {
+        val hourKey = SimpleDateFormat("yyyyMMddHH", Locale.getDefault()).format(Date())
+        val savedHour = prefs.getString("home_prompt_hour", "") ?: ""
+        if (force || savedHour != hourKey) {
+            val previous = prefs.getString("home_prompt", "") ?: ""
+            val choices = promptOptions().filter { it != previous }
+            val next = choices.randomOrNull() ?: promptOptions().first()
+            prefs.edit().putString("home_prompt", next).putString("home_prompt_hour", hourKey).apply()
+            homePromptView?.let { view ->
+                if (view.isAttachedToWindow && currentTab == "conversation") {
+                    view.animate().alpha(0f).setDuration(180).withEndAction {
+                        view.text = next
+                        view.animate().alpha(1f).setDuration(260).start()
+                    }.start()
+                }
+            }
+        }
+    }
+
+    private fun scheduleHourlyPromptRefresh() {
+        hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        val nextHour = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.HOUR_OF_DAY, 1)
+        }.timeInMillis
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                refreshHomePrompt()
+                scheduleHourlyPromptRefresh()
+            }
+        }
+        hourlyPromptRunnable = task
+        promptHandler.postDelayed(task, (nextHour - System.currentTimeMillis()).coerceAtLeast(1000L))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshHomePrompt()
+        scheduleHourlyPromptRefresh()
+    }
+
+    private fun showHome() {
+        showConversation()
+    }
+
+    private fun showConversation() {
+        currentTab = "conversation"
+        updateSnowControls()
+        snowOverlay?.invalidate()
+        promptRunnable?.let { promptHandler.removeCallbacks(it) }
+        homePromptView = null
+        refreshHomePrompt()
+        body.removeAllViews()
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(12))
+        }
+        top.addView(label("☰", 23f, white, true).apply {
+            gravity = Gravity.CENTER
+            background = selectableGlass()
+            setPadding(dp(13), dp(8), dp(13), dp(8))
+            setOnClickListener { showChatDrawer() }
+        })
+        body.addView(top, fullLp(bottom = 8))
+
+        val prompt = label(prefs.getString("home_prompt", "Какие планы?") ?: "Какие планы?", 25f, white, true).apply {
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
+            setPadding(dp(12), dp(110), dp(12), dp(110))
+            alpha = 1f
+        }
+        homePromptView = prompt
+        body.addView(prompt, fullLp(top = 8, bottom = 8))
+        generationProgressBar = null
+        generationProgressLabel = null
+        if (aiProgressPercent >= 0) {
+            val progressBlock = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = glass(14)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+            }
+            generationProgressLabel = label("QWEN · $aiProgressPercent%", 10f, accent, true)
+            progressBlock.addView(generationProgressLabel)
+            val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = aiProgressPercent
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 52, 54))
+            }
+            generationProgressBar = bar
+            progressBlock.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
+            progressBlock.addView(label(aiProgressStage, 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            body.addView(progressBlock, fullLp(bottom = 10))
+        }
+        val recent = currentChat().optJSONArray("messages") ?: JSONArray()
+        body.addView(chatHistoryScroll(recent))
+        animateScreen()
+    }
+
+    private fun showPlans() {
+        currentTab = "plans"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Планы на сегодня", 28f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
+        val plans = plansForToday()
+        if (plans.isEmpty()) {
+            body.addView(card().apply {
+                addView(label("Пока день свободен", 15f, white, true))
+                addView(label("Продиктуй «Запиши план на сегодня: …» или отправь /план …", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+            }, fullLp(bottom = 10))
+        } else {
+            plans.forEach { plan ->
+                val id = plan.optString("id")
+                body.addView(card().apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    val done = CheckBox(this@MainActivity).apply {
+                        buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                        isChecked = plan.optBoolean("done", false)
+                        setOnCheckedChangeListener { _, checked -> updatePlanDone(id, checked) }
+                    }
+                    addView(done)
+                    addView(label(plan.optString("text"), 14f, white, !plan.optBoolean("done", false)).apply {
+                        if (plan.optBoolean("done", false)) paintFlags = paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label("×", 21f, muted).apply {
+                        setPadding(dp(10), dp(4), dp(4), dp(4))
+                        setOnClickListener { deletePlan(id); showPlans() }
+                    })
+                }, fullLp(bottom = 8))
+            }
+        }
+        body.addView(actionChip("+ ДОБАВИТЬ ПЛАН") { addPlanDialog() }, fullLp(top = 12))
+        animateScreen()
+    }
+
+
+    private fun smartTaskPriority(text: String): Int {
+        val value = text.lowercase(Locale("ru"))
+        return when {
+            listOf("срочно", "дедлайн", "сегодня", "важно", "сдать").any { value.contains(it) } -> 3
+            listOf("работ", "учёб", "проект", "экзамен", "трениров").any { value.contains(it) } -> 2
+            else -> 1
+        }
+    }
+
+    private fun smartTaskDuration(text: String): Int {
+        val value = text.lowercase(Locale("ru"))
+        return when {
+            listOf("позвон", "ответ", "сообщ", "письмо", "купить").any { value.contains(it) } -> 10
+            listOf("урок", "домашн", "учёб", "трениров", "проект", "работ", "подготов").any { value.contains(it) } -> 45
+            else -> 25
+        }
+    }
+
+    private fun buildSmartSchedule(): JSONArray {
+        val tasks = plansForToday().filter { !it.optBoolean("done", false) }
+            .sortedWith(compareByDescending<JSONObject> { smartTaskPriority(it.optString("text")) }
+                .thenBy { it.optLong("created", 0L) })
+        val cursor = java.util.Calendar.getInstance()
+        cursor.set(java.util.Calendar.SECOND, 0)
+        cursor.set(java.util.Calendar.MILLISECOND, 0)
+        val minute = cursor.get(java.util.Calendar.MINUTE)
+        if (minute % 5 != 0) cursor.add(java.util.Calendar.MINUTE, 5 - minute % 5)
+        val result = JSONArray()
+        tasks.forEachIndexed { index, task ->
+            val duration = smartTaskDuration(task.optString("text"))
+            val start = cursor.timeInMillis
+            cursor.add(java.util.Calendar.MINUTE, duration)
+            val end = cursor.timeInMillis
+            result.put(JSONObject()
+                .put("id", task.optString("id"))
+                .put("text", task.optString("text"))
+                .put("duration", duration)
+                .put("priority", smartTaskPriority(task.optString("text")))
+                .put("start", start)
+                .put("end", end))
+            if ((index + 1) % 2 == 0 && index < tasks.lastIndex) cursor.add(java.util.Calendar.MINUTE, 5)
+        }
+        prefs.edit().putString("smart_schedule", result.toString())
+            .putString("smart_schedule_date", planDate()).apply()
+        return result
+    }
+
+    private fun showSmartPlanner() {
+        currentTab = "smart_planner"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Умный планировщик", 27f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("VOX расставит задачи по приоритету и оценит время. Всё рассчитывается на телефоне.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(14))
+        })
+        val schedule = if (prefs.getString("smart_schedule_date", "") == planDate()) {
+            try { JSONArray(prefs.getString("smart_schedule", "[]") ?: "[]") } catch (_: Exception) { buildSmartSchedule() }
+        } else buildSmartSchedule()
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun renderSchedule(data: JSONArray) {
+            list.removeAllViews()
+            if (data.length() == 0) {
+                list.addView(card().apply {
+                    addView(label("Пока нечего распределять", 15f, white, true))
+                    addView(label("Добавь задачи в разделе «Планы», затем вернись сюда.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+                }, fullLp(bottom = 8))
+            } else {
+                for (i in 0 until data.length()) {
+                    val item = data.optJSONObject(i) ?: continue
+                    val start = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("start")))
+                    val end = java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(item.optLong("end")))
+                    val priority = when (item.optInt("priority")) { 3 -> "ВЫСОКИЙ ПРИОРИТЕТ"; 2 -> "СРЕДНИЙ ПРИОРИТЕТ"; else -> "ОБЫЧНАЯ ЗАДАЧА" }
+                    list.addView(card().apply {
+                        addView(label("$start – $end  ·  ${item.optInt("duration")} мин", 12f, accent, true))
+                        addView(label(item.optString("text"), 15f, white, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+                        addView(label(priority, 9f, muted, true))
+                    }, fullLp(bottom = 8))
+                }
+            }
+        }
+        renderSchedule(schedule)
+        body.addView(list, fullLp())
+        body.addView(actionChip("↻  СОСТАВИТЬ ЗАНОВО") {
+            renderSchedule(buildSmartSchedule())
+            setStatus("Расписание пересчитано локально")
+        }, fullLp(top = 12))
+        body.addView(actionChip("← К ПЛАНАМ") { showPlans() }, fullLp(top = 8))
+        animateScreen()
+    }
+
+    private var activeChainRunToken: String? = null
+    private var chainWaitingForAi: Boolean = false
+    private var chainActivityView: TextView? = null
+    private var chainActivityAnimator: android.animation.ObjectAnimator? = null
+    private var activeChainCommands: List<String> = emptyList()
+    private var activeChainIndex: Int = 0
+
+    private fun loadActionChains(): JSONArray = try {
+        JSONArray(prefs.getString("action_chains", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun saveActionChains(chains: JSONArray) {
+        prefs.edit().putString("action_chains", chains.toString()).apply()
+    }
+
+    private fun normalizedChainStep(step: String): String =
+        step.trim().replace(Regex("\\s+"), " ").lowercase(Locale("ru"))
+
+    // Принимаем любые непустые команды: выполнение идёт через тот же диспетчер,
+    // что и обычный ввод в чат VOX, а не через отдельный короткий список.
+    private fun isSupportedChainStep(step: String): Boolean = step.isNotBlank()
+
+    private fun isExternalChainStep(step: String): Boolean = false
+
+    private fun chainStepHint(step: String): String = "Команда будет обработана основным движком VOX"
+
+    private fun saveChainProgress(id: String, title: String, commands: List<String>, completed: Int, state: String, failedIndex: Int = -1, activeIndex: Int = -1, error: String = "") {
+        val data = JSONObject().put("id", id).put("title", title).put("commands", JSONArray(commands))
+            .put("completed", completed).put("commands_count", commands.size).put("state", state)
+            .put("failedIndex", failedIndex).put("activeIndex", activeIndex).put("error", error)
+            .put("activity", if (activeIndex >= 0) "Подготавливаю шаг…" else "")
+            .put("updated", System.currentTimeMillis())
+        prefs.edit().putString("chain_run_progress", data.toString()).apply()
+        if (currentTab == "action_chains") showActionChains()
+    }
+
+    private fun currentChainProgress(): JSONObject = try {
+        JSONObject(prefs.getString("chain_run_progress", "{}") ?: "{}")
+    } catch (_: Exception) { JSONObject() }
+
+    private fun notifyChainFinished(title: String, completed: Int, failed: Boolean = false) {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "vox_chain_status"
+        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
+            NotificationChannel(channelId, "VOX · Цепочки действий", NotificationManager.IMPORTANCE_DEFAULT))
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+        val pending = launch?.let { PendingIntent.getActivity(this, 732, it,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)) }
+        val heading = if (failed) "Цепочка остановлена" else "Работа VOX готова"
+        val detail = title + " · выполнено шагов: " + completed
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, channelId) else Notification.Builder(this)
+        val notification = builder.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(heading)
+            .setContentText(detail).setStyle(Notification.BigTextStyle().bigText(detail)).setAutoCancel(true)
+            .apply { if (pending != null) setContentIntent(pending) }.build()
+        try { manager.notify(733, notification) } catch (_: SecurityException) {
+            Toast.makeText(this, detail, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun markChainStepDone(index: Int) {
+        val progress = currentChainProgress()
+        val activeId = prefs.getString("active_chain_id", "") ?: ""
+        if (progress.optString("id") != activeId) return
+        saveChainProgress(activeId, progress.optString("title", "Цепочка"),
+            activeChainCommands, (index + 1).coerceAtMost(activeChainCommands.size), "running", activeIndex = -1)
+    }
+
+    private fun chainNodeTitle(step: String, index: Int): String {
+        val value = step.trim()
+        val normalized = value.lowercase(Locale("ru"))
+        return when {
+            normalized.contains("проверка системы") || normalized.contains("проверь систему") ||
+                normalized.contains("диагностика системы") -> "Проверка системы"
+            normalized.contains("проверка планов") || normalized.contains("проверь планы") ||
+                normalized.contains("мои планы") -> "Проверка планов"
+            normalized.startsWith("план:") || normalized.startsWith("запиши план:") -> "Обновление планов"
+            normalized.startsWith("скажи:") -> "Голосовое действие"
+            normalized.startsWith("открой приложение:") -> "Открытие " + value.substringAfter(":").trim().take(24)
+            else -> value.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("ru")) else it.toString() }.take(42)
+        }
+    }
+
+    private fun chainActivityHint(step: String): String {
+        val value = step.lowercase(Locale("ru"))
+        return when {
+            value.contains("проверка системы") || value.contains("проверь систему") ||
+                value.contains("диагностика системы") -> "Проверяю состояние устройства…"
+            value.contains("проверка планов") || value.contains("проверь планы") ||
+                value.contains("мои планы") -> "Собираю и сверяю планы…"
+            value.startsWith("план:") || value.startsWith("запиши план:") -> "Обновляю список задач…"
+            value.startsWith("открой") -> "Подготавливаю запуск приложения…"
+            value.startsWith("скажи:") -> "Готовлю голосовое действие…"
+            else -> "Выполняю команду VOX…"
+        }
+    }
+
+    private fun chainWorkspaceTabButton(title: String, key: String): TextView = label(
+        title, 11f, if (chainWorkspaceTab == key) Color.rgb(7, 18, 14) else muted, true
+    ).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(13), dp(10), dp(13), dp(10))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(18).toFloat()
+            setColor(if (chainWorkspaceTab == key) Color.rgb(112, 235, 157) else Color.rgb(25, 35, 31))
+            if (chainWorkspaceTab != key) setStroke(dp(1), Color.rgb(52, 78, 65))
+        }
+        setOnClickListener { chainWorkspaceTab = key; showActionChains() }
+    }
+
+    private fun chainIntegrationCard(icon: String, title: String, detail: String, action: (() -> Unit)): LinearLayout =
+        card().apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(17).toFloat()
+                setColor(Color.rgb(18, 29, 24))
+                setStroke(dp(1), Color.rgb(43, 74, 57))
+            }
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(label(icon, 23f, Color.rgb(112, 235, 157), true), LinearLayout.LayoutParams(dp(34), dp(34)))
+                addView(label(title, 14f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+            })
+            addView(label(detail, 10f, muted).apply { setPadding(0, dp(8), 0, dp(10)) })
+            addView(actionChip("ОТКРЫТЬ") { action.invoke() }, fullLp())
+        }
+
+    private fun showActionChains() {
+        currentTab = "action_chains"
+        chainActivityAnimator?.cancel()
+        chainActivityAnimator = null
+        chainActivityView = null
+        updateSnowControls()
+        body.removeAllViews()
+        val green = Color.rgb(112, 235, 157)
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(label("✳ VOX WORKSPACE", 12f, green, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(label("● LOCAL", 9f, green, true))
+        }, fullLp(top = 8, bottom = 12))
+        body.addView(label("Автоматизация", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Связывай приложения, команды и задачи в единые рабочие процессы.", 11f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(chainWorkspaceTabButton("Сценарии", "workflows"), LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+            addView(chainWorkspaceTabButton("Интеграции", "integrations"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(2); rightMargin = dp(2) })
+            addView(chainWorkspaceTabButton("AI-центр", "assistant"), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+        }, fullLp(bottom = 15))
+
+        when (chainWorkspaceTab) {
+            "integrations" -> {
+                body.addView(label("ВСТРОЕННЫЕ ИНСТРУМЕНТЫ", 9f, green, true).apply { setPadding(0, 0, 0, dp(9)) })
+                val rows = listOf(
+                    listOf(Triple("✈", "Telegram", "Открытие приложения и подготовка сообщений"), Triple("◷", "Календарь", "Переход к календарю устройства")),
+                    listOf(Triple("▤", "Планы и задачи", "Локальные планы VOX и напоминания"), Triple("⌕", "Поиск", "Поиск информации через браузер")),
+                    listOf(Triple("▣", "Файлы", "Выбор и открытие файлов на телефоне"), Triple("◉", "Локальный AI", "Обработка запросов на устройстве")),
+                    listOf(Triple("⌁", "Wi-Fi", "Переход к системным настройкам"), Triple("♫", "Музыка", "Открытие мультимедиа"))
+                )
+                rows.forEach { pair ->
+                    val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    pair.forEachIndexed { index, item ->
+                        val action: () -> Unit = when (item.second) {
+                            "Telegram" -> ({ execute("открой Telegram") })
+                            "Календарь" -> ({ execute("открой календарь") })
+                            "Планы и задачи" -> ({ showPlans() })
+                            "Поиск" -> ({ execute("найди информацию в интернете") })
+                            "Файлы" -> ({ execute("открой файлы") })
+                            "Локальный AI" -> ({ chainWorkspaceTab = "assistant"; showActionChains() })
+                            "Wi-Fi" -> ({ openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi") })
+                            else -> ({ execute("открой музыку") })
+                        }
+                        row.addView(chainIntegrationCard(item.first, item.second, item.third, action),
+                            LinearLayout.LayoutParams(0, -2, 1f).apply { if (index == 0) rightMargin = dp(5) else leftMargin = dp(5) })
+                    }
+                    body.addView(row, fullLp(bottom = 9))
+                }
+                body.addView(label("Это встроенные возможности Android и VOX. Внешние аккаунты не подключаются автоматически.", 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            }
+            "assistant" -> {
+                body.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(20).toFloat()
+                        setColor(Color.rgb(14, 24, 20))
+                        setStroke(dp(1), Color.rgb(47, 91, 64))
+                    }
+                    setPadding(dp(14), dp(14), dp(14), dp(14))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(label("◉", 22f, green, true), LinearLayout.LayoutParams(dp(34), dp(34)))
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(label("AI COMMAND CENTER", 11f, white, true))
+                            addView(label("Локальный помощник VOX", 9f, muted).apply { setPadding(0, dp(3), 0, 0) })
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(label("● READY", 9f, green, true))
+                    })
+                    addView(label("Задавай вопросы и запускай команды через общий движок VOX.", 11f, muted).apply { setPadding(0, dp(13), 0, dp(10)) })
+                    val messages = currentChat().optJSONArray("messages") ?: JSONArray()
+                    val from = (messages.length() - 6).coerceAtLeast(0)
+                    for (i in from until messages.length()) {
+                        val msg = messages.optJSONObject(i) ?: continue
+                        val isUser = msg.optString("role") == "user"
+                        addView(TextView(this@MainActivity).apply {
+                            text = msg.optString("text")
+                            textSize = 11f
+                            setTextColor(white)
+                            setPadding(dp(11), dp(9), dp(11), dp(9))
+                            background = GradientDrawable().apply {
+                                cornerRadius = dp(14).toFloat()
+                                setColor(if (isUser) Color.rgb(27, 65, 45) else Color.rgb(34, 43, 39))
+                            }
+                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7); leftMargin = if (isUser) dp(32) else 0; rightMargin = if (isUser) 0 else dp(32) })
+                    }
+                    addView(label("БЫСТРЫЕ ЗАПРОСЫ", 9f, green, true).apply { setPadding(0, dp(9), 0, dp(7)) })
+                    listOf("Суммируй мои планы", "Помоги разобрать задачи", "Придумай сценарий автоматизации").forEach { prompt ->
+                        addView(actionChip(prompt) { execute(prompt) }, fullLp(bottom = 6))
+                    }
+                    addView(label("Ввод команды находится внизу приложения.", 9f, muted).apply { setPadding(0, dp(5), 0, 0) })
+                }, fullLp())
+            }
+            else -> {
+                val chains = loadActionChains()
+                val count = chains.length()
+                val progress = currentChainProgress()
+                body.addView(card().apply {
+                    background = GradientDrawable().apply {
+                        cornerRadius = dp(20).toFloat()
+                        colors = intArrayOf(Color.rgb(18, 55, 35), Color.rgb(14, 30, 24))
+                        orientation = GradientDrawable.Orientation.TL_BR
+                        setStroke(dp(1), Color.rgb(52, 111, 71))
+                    }
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(15), dp(15), dp(15), dp(15))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            addView(label("WORKFLOW AGENT", 9f, green, true))
+                            addView(label("Твои автоматизации", 21f, white, true).apply { setPadding(0, dp(5), 0, dp(4)) })
+                            addView(label("$count сценариев · локальное выполнение", 10f, muted))
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(label("✳", 34f, green, true))
+                    })
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        addView(actionChip("+ СОЗДАТЬ СЦЕНАРИЙ") { createActionChainDialog() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                        addView(actionChip("ИНТЕГРАЦИИ") { chainWorkspaceTab = "integrations"; showActionChains() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                    }, fullLp(top = 13))
+                }, fullLp(bottom = 13))
+                if (count == 0) {
+                    body.addView(card().apply {
+                        gravity = Gravity.CENTER
+                        addView(label("Создай первый workflow", 16f, white, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(5)) })
+                        addView(label("Например: проверить планы → подготовить сообщение → открыть Telegram.", 11f, muted).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(8), 0, dp(8), dp(12)) })
+                        addView(actionChip("СОЗДАТЬ ПЕРВЫЙ WORKFLOW") { createActionChainDialog() })
+                    }, fullLp(bottom = 10))
+                }
+                for (i in 0 until chains.length()) {
+                    val chain = chains.optJSONObject(i) ?: continue
+                    val id = chain.optString("id")
+                    val steps = chain.optJSONArray("steps") ?: JSONArray()
+                    val sameRun = progress.optString("id") == id
+                    val completed = if (sameRun) progress.optInt("completed", 0) else 0
+                    val activeIndex = if (sameRun && progress.optString("state") == "running") progress.optInt("activeIndex", -1) else -1
+                    val failedIndex = if (sameRun && progress.optString("state") == "failed") progress.optInt("failedIndex", -1) else -1
+                    body.addView(card().apply {
+                        background = GradientDrawable().apply {
+                            cornerRadius = dp(19).toFloat()
+                            setColor(Color.rgb(16, 25, 21))
+                            setStroke(dp(1), Color.rgb(42, 72, 54))
+                        }
+                        setPadding(dp(13), dp(13), dp(13), dp(13))
+                        addView(LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(label("✳", 21f, green, true), LinearLayout.LayoutParams(dp(35), dp(35)))
+                            addView(LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                addView(label(chain.optString("title", "Workflow"), 15f, white, true))
+                                val state = when {
+                                    sameRun && progress.optString("state") == "completed" -> "Завершено"
+                                    sameRun && progress.optString("state") == "running" -> "Выполняется"
+                                    sameRun && progress.optString("state") == "failed" -> "Ошибка выполнения"
+                                    else -> "Готов к запуску"
+                                }
+                                addView(label("${steps.length()} узлов · $state", 9f, green).apply { setPadding(0, dp(3), 0, 0) })
+                            }, LinearLayout.LayoutParams(0, -2, 1f))
+                            addView(label("⋯", 23f, muted).apply { setPadding(dp(8), dp(4), dp(4), dp(4)); setOnClickListener { editActionChainDialog(chain) } })
+                        })
+                        val flowScroll = HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(12), 0, dp(8)) }
+                        val flow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        for (j in 0 until steps.length()) {
+                            val command = steps.optString(j)
+                            val done = j < completed
+                            val failed = j == failedIndex
+                            val active = j == activeIndex
+                            val tint = if (failed) Color.rgb(255, 119, 105) else if (done || active) green else Color.rgb(117, 139, 126)
+                            val node = LinearLayout(this@MainActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = GradientDrawable().apply {
+                                    cornerRadius = dp(14).toFloat()
+                                    setColor(if (done) Color.rgb(20, 63, 39) else if (active) Color.rgb(27, 69, 44) else Color.rgb(25, 36, 30))
+                                    setStroke(dp(1), tint)
+                                }
+                                setPadding(dp(10), dp(10), dp(10), dp(10))
+                                addView(label(if (done) "✓" else if (failed) "!" else if (active) "●" else "0${j + 1}", 10f, tint, true))
+                                addView(label(chainNodeTitle(command, j), 11f, white, true).apply { setPadding(0, dp(7), 0, dp(4)) })
+                                addView(label(if (failed) progress.optString("error", "Ошибка") else if (done) "Выполнено" else if (active) progress.optString("activity", "Выполняется") else "Ожидает", 8f, tint))
+                            }
+                            flow.addView(node, LinearLayout.LayoutParams(dp(142), dp(104)))
+                            if (j < steps.length() - 1) flow.addView(label("⟶", 19f, green, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(28), dp(30)))
+                        }
+                        flowScroll.addView(flow)
+                        addView(flowScroll, fullLp())
+                        val actions = LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            addView(actionChip("▶ ЗАПУСТИТЬ") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                            addView(actionChip("ИЗМЕНИТЬ") { editActionChainDialog(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                        }
+                        addView(actions, fullLp(top = 5))
+                    }, fullLp(bottom = 10))
+                }
+            }
+        }
+        animateScreen()
+    }
+
+    private fun buildChainEditor(existing: JSONObject? = null) {
+        val titleField = EditText(this).apply {
+            hint = "Например: Утренний запуск"
+            setTextColor(white); setHintTextColor(muted); textSize = 14f
+            setSingleLine(true); background = glass(12)
+            setPadding(dp(13), dp(11), dp(13), dp(11))
+            setText(existing?.optString("title", "") ?: "")
+        }
+        val stepsField = EditText(this).apply {
+            hint = "проверка системы\nпроверка планов\nплан: проверить задачи\nскажи: доброе утро\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
+            setTextColor(white); setHintTextColor(muted); textSize = 13f
+            minLines = 5; maxLines = 9; gravity = Gravity.TOP
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = glass(12); setPadding(dp(13), dp(12), dp(13), dp(12))
+            val oldSteps = existing?.optJSONArray("steps")
+            if (oldSteps != null) {
+                setText((0 until oldSteps.length()).joinToString("\n") { oldSteps.optString(it) })
+                setSelection(text.length)
+            }
+        }
+        val helper = label(
+            "Поддерживаются все команды обычного VOX: приложения, настройки, поиск, планы, таймеры, будильники, звонки, пользовательские команды и запросы к локальному ИИ. Каждый шаг вводится с новой строки.",
+            10f, muted
+        )
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(6), dp(18), 0)
+            addView(label("НАЗВАНИЕ", 9f, accent, true).apply { setPadding(0, 0, 0, dp(5)) })
+            addView(titleField, fullLp(bottom = 12))
+            addView(label("ШАГИ СЦЕНАРИЯ", 9f, accent, true).apply { setPadding(0, 0, 0, dp(5)) })
+            addView(stepsField, fullLp(bottom = 8))
+            addView(helper, fullLp())
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "Новая цепочка" else "Изменить цепочку")
+            .setView(box).setNegativeButton("Отмена", null)
+            .setPositiveButton(if (existing == null) "СОХРАНИТЬ" else "СОХРАНИТЬ ИЗМЕНЕНИЯ", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val title = titleField.text.toString().trim().ifBlank { "Мой сценарий" }
+                val steps = stepsField.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }
+                val error = when {
+                    steps.isEmpty() -> "Добавь хотя бы один шаг"
+                    else -> null
+                }
+                if (error != null) {
+                    setStatus(error)
+                    Toast.makeText(this, error, Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val all = loadActionChains()
+                val id = existing?.optString("id")?.takeIf { it.isNotBlank() } ?: System.currentTimeMillis().toString()
+                val updated = JSONObject().put("id", id).put("title", title)
+                    .put("steps", JSONArray(steps))
+                    .put("created", existing?.optLong("created", System.currentTimeMillis()) ?: System.currentTimeMillis())
+                    .put("updated", System.currentTimeMillis())
+                if (existing == null) all.put(updated) else {
+                    var replaced = false
+                    for (i in 0 until all.length()) {
+                        if (all.optJSONObject(i)?.optString("id") == id) {
+                            all.put(i, updated); replaced = true; break
+                        }
+                    }
+                    if (!replaced) all.put(updated)
+                }
+                saveActionChains(all)
+                dialog.dismiss()
+                showActionChains()
+                setStatus(if (existing == null) "Цепочка сохранена" else "Цепочка обновлена")
+            }
+        }
+        dialog.show()
+    }
+
+    private fun createActionChainDialog() = buildChainEditor(null)
+    private fun editActionChainDialog(chain: JSONObject) = buildChainEditor(chain)
+
+    private fun runActionChain(chain: JSONObject) {
+        val steps = chain.optJSONArray("steps") ?: JSONArray()
+        val commands = (0 until steps.length()).map { steps.optString(it).trim() }.filter { it.isNotBlank() }
+        if (commands.isEmpty()) { setStatus("В цепочке нет шагов"); return }
+        if (commands.any { !isSupportedChainStep(it) }) {
+            setStatus("В цепочке есть неподдерживаемая команда. Измени сценарий.")
+            return
+        }
+        val summary = commands.mapIndexed { index, command -> (index + 1).toString() + ". " + command }.joinToString("\n")
+        AlertDialog.Builder(this).setTitle("Запустить сценарий?")
+            .setMessage(chain.optString("title", "Моя цепочка") + "\n\n" + summary + "\n\nVOX выполнит шаги последовательно.")
+            .setNegativeButton("ОТМЕНА", null)
+            .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
+                val token = System.currentTimeMillis().toString()
+                activeChainRunToken = token
+                activeChainCommands = commands
+                activeChainIndex = 0
+                chainWaitingForAi = false
+                prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
+                saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
+                setStatus(chainActivityHint(commands.first()))
+                runActionChainStep(commands, 0, token)
+            }.show()
+    }
+
+    private fun runActionChainStep(commands: List<String>, index: Int, runToken: String) {
+        if (activeChainRunToken != runToken || isFinishing || isDestroyed) return
+        if (index >= commands.size) {
+            val progress = currentChainProgress()
+            val chainId = progress.optString("id")
+            val title = progress.optString("title", "Цепочка")
+            saveChainProgress(chainId, title, commands, commands.size, "completed")
+            activeChainRunToken = null
+            chainWaitingForAi = false
+            activeChainCommands = emptyList()
+            prefs.edit().remove("active_chain_id").apply()
+            setStatus("Цепочка выполнена · " + commands.size + " шаг(а)")
+            speak("Цепочка выполнена. Работа готова.")
+            addHistory("Цепочка", "Успешно выполнено " + commands.size + " шагов")
+            notifyChainFinished(title, commands.size)
+            return
+        }
+        activeChainIndex = index
+        val raw = commands[index].trim()
+        val value = normalizedChainStep(raw)
+        val current = currentChainProgress()
+        saveChainProgress(current.optString("id"), current.optString("title", "Цепочка"), commands,
+            current.optInt("completed", 0), "running", activeIndex = index)
+        setStatus(chainActivityHint(raw))
+        try {
+            chainWaitingForAi = false
+            // Короткие алиасы для удобства, остальные команды проходят через execute(),
+            // то есть используют весь штатный набор VOX и пользовательские команды.
+            when {
+                value.startsWith("скажи:") -> {
+                    val phrase = raw.substringAfter(":").trim()
+                    if (phrase.isBlank()) throw IllegalArgumentException("После «скажи:» укажи фразу")
+                    speak(phrase)
+                    setStatus("Произношу: " + phrase)
+                }
+                value.startsWith("план:") -> execute("запиши план: " + raw.substringAfter(":").trim())
+                value.startsWith("запиши план:") -> execute(raw.replaceFirst(Regex("(?i)^запиши план:"), "запиши план:"))
+                value == "время" -> execute("который час")
+                value.startsWith("открой приложение:") -> execute("открой " + raw.substringAfter(":").trim())
+                else -> execute(raw)
+            }
+            if (chainWaitingForAi) {
+                val progress = currentChainProgress()
+                saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "running", activeIndex = index)
+                return
+            }
+            markChainStepDone(index)
+            addHistory("Цепочка · шаг " + (index + 1) + ": " + raw, statusText)
+            setStatus("Шаг ${index + 1}/${commands.size}: " + statusText)
+        } catch (error: Exception) {
+            activeChainRunToken = null
+            chainWaitingForAi = false
+            val message = error.message?.takeIf { it.isNotBlank() } ?: "неизвестная ошибка"
+            val progress = currentChainProgress()
+            saveChainProgress(progress.optString("id"), progress.optString("title", "Цепочка"), commands, index, "failed", index, error = message)
+            prefs.edit().remove("active_chain_id").apply()
+            notifyChainFinished(progress.optString("title", "Цепочка"), index, true)
+            setStatus("Цепочка остановлена на шаге " + (index + 1) + ": " + message)
+            addHistory("Цепочка · ошибка: " + raw, message)
+            Toast.makeText(this, "Шаг " + (index + 1) + " не выполнен: " + message, Toast.LENGTH_LONG).show()
+            return
+        }
+        if (index < commands.lastIndex && activeChainRunToken == runToken) {
+            promptHandler.postDelayed({ runActionChainStep(commands, index + 1, runToken) }, 900L)
+        } else if (activeChainRunToken == runToken) {
+            runActionChainStep(commands, commands.size, runToken)
+        }
+    }
+
+    private fun continueChainAfterAi() {
+        if (!chainWaitingForAi) return
+        chainWaitingForAi = false
+        val token = activeChainRunToken ?: return
+        val commands = activeChainCommands
+        val nextIndex = activeChainIndex + 1
+        if (nextIndex <= commands.lastIndex) {
+            promptHandler.postDelayed({ runActionChainStep(commands, nextIndex, token) }, 900L)
+        } else {
+            runActionChainStep(commands, commands.size, token)
+        }
+    }
+
+    private fun showHistorySearch() {
+        currentTab = "history_search"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ИСТОРИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Поиск по истории", 27f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
+        val field = EditText(this).apply {
+            hint = "Введи слово или фразу..."
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(16)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            isSingleLine = true
+        }
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun render(queryText: String) {
+            results.removeAllViews()
+            val query = queryText.trim().lowercase(Locale("ru"))
+            if (query.isBlank()) {
+                results.addView(label("Поиск охватывает все сохранённые диалоги и журнал команд.", 12f, muted))
+                return
+            }
+            val hits = mutableListOf<JSONObject>()
+            val allChats = loadChats()
+            for (i in 0 until allChats.length()) {
+                val chat = allChats.optJSONObject(i) ?: continue
+                val messages = chat.optJSONArray("messages") ?: JSONArray()
+                for (j in 0 until messages.length()) {
+                    val message = messages.optJSONObject(j) ?: continue
+                    val text = message.optString("text")
+                    if (text.lowercase(Locale("ru")).contains(query)) {
+                        hits.add(JSONObject().put("chatId", chat.optString("id"))
+                            .put("title", chat.optString("title", "Чат"))
+                            .put("text", text).put("role", message.optString("role"))
+                            .put("time", message.optLong("time", 0L)))
+                    }
+                }
+            }
+            val log = prefs.getString("history", "") ?: ""
+            log.lines().filter { it.isNotBlank() && it.lowercase(Locale("ru")).contains(query) }.forEach {
+                hits.add(JSONObject().put("chatId", "").put("title", "Журнал команд")
+                    .put("text", it).put("role", "log").put("time", 0L))
+            }
+            val ordered = hits.sortedByDescending { it.optLong("time", 0L) }.take(100)
+            if (ordered.isEmpty()) {
+                results.addView(label("Ничего не найдено.", 13f, muted))
+            } else {
+                results.addView(label("Найдено: ${hits.size}", 10f, muted, true).apply { setPadding(0, 0, 0, dp(8)) })
+                ordered.forEach { hit ->
+                    val role = when (hit.optString("role")) { "user" -> "Ты"; "assistant" -> "VOX"; else -> "Команда" }
+                    results.addView(quickCard(hit.optString("title"), "$role · ${hit.optString("text").take(180)}") {
+                        val chatId = hit.optString("chatId")
+                        if (chatId.isNotBlank()) openChat(chatId) else showHistory()
+                    }, fullLp(bottom = 5))
+                }
+            }
+        }
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { render(s?.toString() ?: "") }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        body.addView(field, fullLp(bottom = 12))
+        body.addView(results, fullLp())
+        body.addView(actionChip("← К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 12))
+        render("")
+        animateScreen()
+    }
+
+    private fun showHistory() {
+        currentTab = "history"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("АКТИВНОСТЬ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(12)) })
+        body.addView(label("История", 30f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
+        val entries = prefs.getString("history", "")?.lines()?.filter { it.isNotBlank() } ?: emptyList()
+        if (entries.isEmpty()) body.addView(label("Здесь появятся выполненные команды.", 14f, muted))
+        else entries.forEach { entry -> body.addView(quickCard(entry, "Локальная запись") {}, fullLp(bottom = 8)) }
+        body.addView(actionChip("ОЧИСТИТЬ ИСТОРИЮ") { prefs.edit().remove("history").apply(); showHistory() }, fullLp(top = 12))
+        animateScreen()
+    }
+
+    private fun animateComposerMic(active: Boolean, level: Float = 0f) {
+        val mic = micButtonView ?: return
+        if (active) {
+            val scale = (1.05f + (level.coerceIn(0f, 10f) / 10f) * .22f).coerceIn(1.05f, 1.27f)
+            mic.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+            mic.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(34, 53, 54))
+                setStroke(dp(1), accent)
+            }
+        } else {
+            mic.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+            mic.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(37,40,42))
+                setStroke(dp(1), Color.argb(65,220,235,235))
+            }
+        }
+    }
+
+    private fun putDictation(text: String) {
+        val field = commandFieldView ?: return
+        if (text.isBlank()) return
+        field.setText(text)
+        field.setSelection(field.text.length)
+    }
+
+    private fun refreshSendButton() {
+        val button = sendButtonView ?: return
+        val hasText = !commandFieldView?.text.isNullOrBlank()
+        button.visibility = View.VISIBLE
+        button.isEnabled = hasText && !voiceDictationActive && !isListening
+        button.alpha = if (button.isEnabled) 1f else 0.42f
+    }
+
+    private fun stopListening() {
+        try { speech?.stopListening(); speech?.cancel(); speech?.destroy() } catch (_: Exception) {}
+        speech = null
+        isListening = false
+        animateComposerMic(false)
+        setStatus("Прослушивание остановлено")
+        mainOrb?.text = "◉"
+    }
+
+    private fun showCommands() {
+        currentTab = "commands"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("КОМАНДЫ И ВОЗМОЖНОСТИ", 10f, accent, true).apply {
+            setPadding(0, dp(10), 0, dp(8))
+        })
+        body.addView(label("Встроенные действия", 22f, white, true).apply {
+            setPadding(0, 0, 0, dp(12))
+        })
+        val examples = listOf(
+            "«Открой ТГ / телегу / Telegram»" to "Запускает Telegram",
+            "«Открой WhatsApp / YouTube»" to "Запускает установленное приложение",
+            "«Открой Instagram / TikTok / VK»" to "Ищет приложение по названию",
+            "«Открой камеру»" to "Запускает камеру",
+            "«Открой карты» или «Маршрут до дома»" to "Открывает карты",
+            "«Открой Wi-Fi / Bluetooth»" to "Переходит в системные настройки",
+            "«Открой настройки экрана / звука»" to "Открывает нужный раздел настроек",
+            "«Открой календарь / контакты / файлы»" to "Открывает системное приложение",
+            "«Позвони +номер»" to "Открывает набор номера без автоматического звонка",
+            "«Поставь таймер на 5 минут»" to "Передаёт таймер приложению часов",
+            "«Поставь будильник на 07:30»" to "Создаёт будильник в системных часах",
+            "«Который час?» или «Какая дата?»" to "Отвечает голосом",
+            "«Найди погоду в Осло»" to "Ищет запрос в Яндексе",
+            "«Запиши план на сегодня: ...»" to "Сохраняет план на телефоне",
+            "«Какие у меня планы?»" to "Зачитывает планы на сегодня",
+            "«Проверка системы»" to "Проверяет разрешения, батарею, свободное место и локальную модель",
+            "«Проверка планов»" to "Считает выполненные и оставшиеся задачи на сегодня"
+        )
+        examples.forEach { (title, desc) -> body.addView(card().apply {
+            addView(label(title, 15f, white, true))
+            addView(label(desc, 12f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        }, fullLp(bottom = 8)) }
+
+        body.addView(label("МОИ КОМАНДЫ", 10f, muted, true).apply {
+            setPadding(0, dp(20), 0, dp(9))
+        })
+        val commands = loadCommands()
+        if (commands.length() == 0) {
+            body.addView(card().apply {
+                addView(label("Пока нет своих команд", 14f, white, true))
+                addView(label("Создай команду через кнопку «Создать» снизу. Например: «Открой рабочее» → запуск нужного приложения.", 12f, muted).apply {
+                    setPadding(0, dp(6), 0, 0)
+                })
+            }, fullLp(bottom = 10))
+        } else {
+            for (i in 0 until commands.length()) {
+                val item = commands.optJSONObject(i) ?: continue
+                body.addView(card().apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    val textCol = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                    textCol.addView(label(item.optString("phrase"), 14f, white, true))
+                    textCol.addView(label(actionDescription(item), 11f, muted).apply { setPadding(0, dp(4), 0, 0) })
+                    addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label("×", 22f, muted).apply {
+                        setPadding(dp(12), dp(4), dp(4), dp(4))
+                        setOnClickListener { deleteCommand(i); showCommands() }
+                    })
+                }, fullLp(bottom = 8))
+            }
+        }
+        body.addView(label("ПЛАВАЮЩАЯ КНОПКА", 10f, muted, true).apply {
+            setPadding(0, dp(20), 0, dp(9))
+        })
+        body.addView(card().apply {
+            addView(label("Быстрый доступ поверх приложений", 14f, white, true))
+            addView(label("Android отдельно спросит разрешение на отображение поверх других окон.", 12f, muted).apply {
+                setPadding(0, dp(5), 0, dp(12))
+            })
+            addView(actionChip("Включить плавающую кнопку") { enableFloating() }, fullLp(bottom = 7))
+            addView(actionChip("Выключить плавающую кнопку") { disableFloating() })
+        }, fullLp(bottom = 12))
+        body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
+            setPadding(0, dp(16), 0, dp(8))
+        })
+        body.addView(card().apply {
+            addView(label(prefs.getString("history", "Пока команд нет")?.ifBlank { "Пока команд нет" } ?: "Пока команд нет", 12f, muted))
+            addView(actionChip("Очистить историю") {
+                prefs.edit().remove("history").apply()
+                showCommands()
+            }.apply { setPadding(0, dp(12), 0, 0) })
+        }, fullLp(bottom = 12))
+        animateScreen()
+    }
+
+    private fun hideKeyboard() {
+        try {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(commandFieldView?.windowToken ?: window.decorView.windowToken, 0)
+            rootView.clearFocus()
+        } catch (_: Exception) {}
+    }
+
+    private fun copyChatText(text: String) {
+        if (text.isBlank()) return
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("VOX message", text))
+        setStatus("Сообщение скопировано")
+    }
+
+    private fun chatMessageCard(author: String, message: String): LinearLayout {
+        val isUser = author == "ТЫ"
+        val colors = intArrayOf(
+            Color.rgb(43, 57, 62), Color.rgb(42, 58, 48), Color.rgb(59, 48, 67),
+            Color.rgb(66, 53, 43), Color.rgb(45, 49, 56), Color.rgb(42, 62, 68)
+        )
+        val colorIndex = prefs.getInt(if (isUser) "style_user_bubble" else "style_vox_bubble", if (isUser) 0 else 4)
+            .coerceIn(0, colors.lastIndex)
+        val base = colors[colorIndex]
+        val alpha = (prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100) * 255 / 100)
+        val scale = prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140) / 100f
+        return card().apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base)))
+                setStroke(dp(1), Color.argb(45, 230, 238, 242))
+            }
+            addView(label(author, 9f, accent, true))
+            addView(label(message, 13f * scale, white).apply { setPadding(0, dp(5), 0, dp(5)) })
+            addView(label("Копировать", 10f, muted, true).apply {
+                gravity = Gravity.END
+                setPadding(dp(8), dp(5), dp(2), dp(2))
+                setOnClickListener { copyChatText(message) }
+            })
+        }
+    }
+
+    private fun chatHistoryScroll(messages: JSONArray): ScrollView {
+        val historyContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (i in 0 until messages.length()) {
+            val message = messages.optJSONObject(i) ?: continue
+            val isUser = message.optString("role") == "user"
+            historyContent.addView(
+                chatMessageCard(if (isUser) "ТЫ" else "VOX", message.optString("text")),
+                fullLp(bottom = 7)
+            )
+        }
+        return ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isVerticalScrollBarEnabled = true
+            visibility = if (historyContent.childCount == 0) View.GONE else View.VISIBLE
+            addView(historyContent, ViewGroup.LayoutParams(-1, -2))
+            layoutParams = fullLp().apply { height = dp(300) }
+            setOnTouchListener { view, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN ||
+                    event.actionMasked == android.view.MotionEvent.ACTION_MOVE) {
+                    view.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                false
+            }
+            post { if (historyContent.childCount > 0) fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    private fun updateAiProgress(percent: Int, stage: String) {
+        aiProgressPercent = percent.coerceIn(0, 100)
+        aiProgressStage = stage
+        generationProgressBar?.progress = aiProgressPercent
+        generationProgressLabel?.text = "QWEN · $aiProgressPercent%"
+        if (currentTab == "conversation" && generationProgressBar == null) showConversation()
+    }
+
+    private fun stopAiProgress() {
+        aiProgressRunnable?.let { promptHandler.removeCallbacks(it) }
+        aiProgressRunnable = null
+    }
+
+    private fun startAiGenerationEstimate() {
+        stopAiProgress()
+        val started = android.os.SystemClock.elapsedRealtime()
+        val task = object : Runnable {
+            override fun run() {
+                if (isFinishing || isDestroyed) return
+                val elapsedSeconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000L
+                // llama.cpp wrapper returns a complete response, not token events.
+                // This is an explicitly approximate elapsed-time indicator, capped until completion.
+                val estimate = (12 + (elapsedSeconds / 2L).toInt()).coerceIn(12, 90)
+                updateAiProgress(estimate, "Qwen генерирует ответ · примерный прогресс")
+                promptHandler.postDelayed(this, 1500L)
+            }
+        }
+        aiProgressRunnable = task
+        updateAiProgress(12, "Qwen генерирует ответ · примерный прогресс")
+        promptHandler.postDelayed(task, 1500L)
+    }
+
+    private fun animateScreen() {
+        hideKeyboard()
+        body.alpha = 0f
+        body.translationY = dp(10).toFloat()
+        body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun navItem(icon: String, title: String, action: () -> Unit) = LinearLayout(this).apply {
+        val scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140) / 100f
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        isClickable = true
+        isFocusable = true
+        background = selectableGlass()
+        elevation = 0f
+        setPadding(dp((2 * scale).toInt()), dp((5 * scale).toInt()), dp((2 * scale).toInt()), dp((5 * scale).toInt()))
+        addView(label(icon, 23f * scale, white, true).apply { gravity = Gravity.CENTER })
+        addView(label(title, 10f * scale, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp((4 * scale).toInt()), 0, 0) })
+        setOnClickListener { action() }
+    }
+
+    private fun quickCard(title: String, desc: String, action: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        elevation = 0f
+        setPadding(dp(10), dp(12), dp(10), dp(12))
+        isClickable = true
+        isFocusable = true
+        addView(label(title, 14f, white, true))
+        addView(label(desc, 11f, muted).apply { setPadding(0, dp(5), 0, 0) })
+        setOnClickListener { action() }
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = glass(22)
+        elevation = dp(1).toFloat()
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+    }
+
+    private fun actionChip(text: String, action: () -> Unit) = label(text, 13f, white, true).apply {
+        gravity = Gravity.CENTER
+        background = glass(16)
+        elevation = 0f
+        setPadding(dp(10), dp(10), dp(10), dp(10))
+        setTextColor(accent)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { action() }
+    }
+
+    private fun startListening() {
+        voiceDictationActive = true
+        refreshSendButton()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            voiceDictationActive = false
+            refreshSendButton()
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 100)
+            setStatus("Нужно разрешение на микрофон")
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            voiceDictationActive = false
+            refreshSendButton()
+            setStatus("На телефоне не найден сервис распознавания речи. Проверь Google Speech Services.")
+            speak("Не найден сервис распознавания речи")
+            return
+        }
+        try {
+            speech?.cancel()
+            speech?.destroy()
+            speech = SpeechRecognizer.createSpeechRecognizer(this)
+            speech?.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) { isListening = true; mainOrb?.text = "■"; animateComposerMic(true); setStatus("Слушаю… речь появится в поле ввода") }
+                override fun onBeginningOfSpeech() { isListening = true; mainOrb?.text = "■"; animateComposerMic(true); setStatus("Говори…") }
+                override fun onRmsChanged(rmsdB: Float) { if (isListening) animateComposerMic(true, rmsdB) }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() { setStatus("Завершаю распознавание…") }
+                override fun onError(error: Int) {
+                    isListening = false
+                    voiceDictationActive = false
+                    refreshSendButton()
+                    mainOrb?.text = "◉"
+                    animateComposerMic(false)
+                    val reason = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO -> "Ошибка аудио"
+                        SpeechRecognizer.ERROR_CLIENT -> "Сбой распознавания"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Нет доступа к микрофону"
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Проверь интернет или сервис распознавания"
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Не расслышал команду. Нажми микрофон и повтори"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Распознавание занято. Повтори через секунду"
+                        SpeechRecognizer.ERROR_SERVER -> "Сервис распознавания временно недоступен"
+                        else -> "Ошибка распознавания: $error"
+                    }
+                    setStatus(reason)
+                    try { speech?.destroy() } catch (_: Exception) {}
+                    speech = null
+                }
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    voiceDictationActive = false
+                    mainOrb?.text = "◉"
+                    animateComposerMic(false)
+                    val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (spoken.isNullOrBlank()) {
+                        refreshSendButton()
+                        setStatus("Не удалось разобрать речь")
+                    } else {
+                        prefs.edit().putString("last_transcript", spoken).apply()
+                        transcriptView?.text = spoken
+                        commandFieldView?.text?.clear()
+                        refreshSendButton()
+                        setStatus("Распознано. Выполняю…")
+                        execute(spoken)
+                    }
+                    try { speech?.destroy() } catch (_: Exception) {}
+                    speech = null
+                }
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!partial.isNullOrBlank()) {
+                        putDictation(partial)
+                        setStatus("Слушаю: $partial")
+                    }
+                }
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
+            }
+            isListening = true
+            animateComposerMic(true)
+            setStatus("Слушаю… говори, текст появится здесь")
+            speech?.startListening(intent)
+        } catch (_: Exception) {
+            isListening = false
+            voiceDictationActive = false
+            refreshSendButton()
+            animateComposerMic(false)
+            setStatus("Не удалось запустить микрофон")
+        }
+    }
+
+    private fun runSystemCheck() {
+        val battery = try {
+            (getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
+                .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        } catch (_: Exception) { -1 }
+        val freeMb = try {
+            val stat = android.os.StatFs(filesDir.absolutePath)
+            stat.availableBytes / (1024L * 1024L)
+        } catch (_: Exception) { -1L }
+        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val notifications = Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val modelId = VoxLocalAi.selectedModelId(this)
+        val modelInstalled = VoxLocalAi.isInstalled(this, modelId)
+        val report = buildString {
+            append("Проверка системы завершена.\n")
+            append("• VOX: приложение запущено, Android ").append(Build.VERSION.RELEASE).append("\n")
+            append("• Микрофон: ").append(if (mic) "доступ разрешён" else "нет разрешения").append("\n")
+            append("• Уведомления: ").append(if (notifications) "доступны" else "нет разрешения").append("\n")
+            append("• Батарея: ").append(if (battery >= 0) "$battery%" else "нет данных").append("\n")
+            append("• Свободное место: ").append(if (freeMb >= 0) "$freeMb МБ" else "нет данных").append("\n")
+            append("• Локальная модель: ").append(if (modelInstalled) "установлена" else "не установлена")
+                .append(" (").append(modelId).append(")")
+        }
+        setStatus("Проверка системы завершена")
+        addHistory("Проверка системы", report)
+        appendChatMessage("assistant", report)
+        speak("Проверка системы завершена")
+        if (currentTab == "conversation") showConversation()
+    }
+
+    private fun runPlansCheck() {
+        val plans = plansForToday()
+        val total = plans.size
+        var done = 0
+        val pending = mutableListOf<String>()
+        plans.forEach { plan ->
+            if (plan.optBoolean("done", false)) done++ else pending.add(plan.optString("text"))
+        }
+        val report = if (total == 0) {
+            "Проверка планов завершена. На сегодня задач пока нет."
+        } else buildString {
+            append("Проверка планов завершена.\n")
+            append("Всего задач: ").append(total).append("\n")
+            append("Выполнено: ").append(done).append("\n")
+            append("Осталось: ").append(pending.size)
+            if (pending.isNotEmpty()) {
+                append("\nБлижайшие задачи:\n")
+                pending.take(5).forEachIndexed { index, task -> append(index + 1).append(". ").append(task).append("\n") }
+            }
+        }
+        setStatus("Проверка планов завершена · осталось ${pending.size}")
+        addHistory("Проверка планов", report)
+        appendChatMessage("assistant", report)
+        speak(if (total == 0) "На сегодня задач нет" else "Проверка планов завершена. Осталось ${pending.size} задач")
+        if (currentTab == "conversation") showConversation() else if (currentTab == "plans") showPlans()
+    }
+
+    private fun execute(raw: String) {
+        val multi = splitMultiCommands(raw)
+        if (multi.size > 1) {
+            setStatus("Выполняю шагов: ${multi.size}")
+            multi.forEachIndexed { idx, part ->
+                val delay = idx * 420L
+                if (delay == 0L) execute(part)
+                else Handler(Looper.getMainLooper()).postDelayed({ execute(part) }, delay)
+            }
+            return
+        }
+        val command = raw.lowercase(Locale("ru")).trim()
+        appendChatMessage("user", raw)
+        if (command.contains("проверка системы") || command.contains("проверь систему") ||
+            command.contains("диагностика системы")) {
+            runSystemCheck()
+            return
+        }
+        if (command.contains("проверка планов") || command.contains("проверь планы") ||
+            command.contains("проверить планы") || command == "мои планы") {
+            runPlansCheck()
+            return
+        }
+        when (prefs.getString("awaiting_telegram_step", "") ?: "") {
+            "recipient" -> {
+                prefs.edit().putString("telegram_recipient", raw.trim())
+                    .putString("awaiting_telegram_step", "message").apply()
+                setStatus("Что написать для " + raw.trim() + "?")
+                speak("Что написать?")
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
+                return
+            }
+            "message" -> {
+                val recipient = prefs.getString("telegram_recipient", "") ?: ""
+                prefs.edit().remove("awaiting_telegram_step").remove("telegram_recipient").apply()
+                prepareTelegramToRecipient(recipient, raw.trim(), raw)
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
+                return
+            }
+        }
+        if (prefs.getBoolean("awaiting_plan_text", false) &&
+            command != "/план" && !command.startsWith("запиши план") && !command.startsWith("добавь план")) {
+            prefs.edit().putBoolean("awaiting_plan_text", false).apply()
+            savePlan(raw)
+            setStatus("Записал план на сегодня: $raw")
+            speak("Записал план на сегодня")
+            appendChatMessage("assistant", statusText)
+            if (currentTab == "conversation") showConversation() else if (currentTab == "plans") showPlans()
+            return
+        }
+        if (command == "/план" || command.startsWith("/план ") || command.startsWith("план на сегодня") ||
+            command.startsWith("запиши план") || command.startsWith("добавь план") || command.startsWith("запланируй")) {
+            val payload = raw.replace(Regex("(?i)^\\s*(?:/план|план на сегодня|запиши план(?: на сегодня)?|добавь план(?: на сегодня)?|запланируй)\\s*[:,—-]?\\s*"), "").trim()
+            if (payload.isBlank()) {
+                prefs.edit().putBoolean("awaiting_plan_text", true).apply()
+                setStatus("Жду текст плана. Продиктуй или напиши, что нужно сделать.")
+                speak("Что записать в план на сегодня?")
+            } else {
+                prefs.edit().putBoolean("awaiting_plan_text", false).apply()
+                savePlan(payload)
+                setStatus("Записал план на сегодня: $payload")
+                speak("Записал план на сегодня")
+                if (currentTab == "plans") showPlans()
+            }
+            appendChatMessage("assistant", statusText)
+            if (currentTab == "conversation") showConversation()
+            return
+        }
+        if ((command.contains("какие у меня") && (command.contains("план") || command.contains("сегодня"))) ||
+            command.contains("мои планы") || command.contains("план на сегодня")) {
+            val today = plansForToday()
+            val answer = if (today.isEmpty()) "На сегодня планов пока нет." else
+                "Твои планы на сегодня: " + today.mapIndexed { i, p -> "${i + 1}. ${p.optString("text")}" }.joinToString(". ")
+            setStatus(answer)
+            speak(answer)
+            appendChatMessage("assistant", answer)
+            if (currentTab == "conversation") showConversation()
+            return
+        }
+        val custom = loadCommands()
+        for (i in 0 until custom.length()) {
+            val item = custom.optJSONObject(i) ?: continue
+            val phrase = item.optString("phrase").lowercase(Locale("ru")).trim()
+            if (phrase.isNotBlank() && command.contains(phrase)) {
+                addHistory(raw, "Своя команда")
+                runCustom(item, raw)
+                appendChatMessage("assistant", statusText)
+                if (currentTab == "conversation") showConversation()
+                return
+            }
+        }
+        when {
+            (command.contains("telegram") || command.contains("телеграм") || command.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(command)) &&
+                (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
+                prepareTelegramMessage(raw)
+            command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
+            tryHandleMusicCommand(raw) -> Unit
+            tryHandleSmartCommand(command, raw) -> Unit
+            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ||
+                command.startsWith("что такое ") || command.startsWith("кто такой ") || command.startsWith("кто такая ") ||
+                command.startsWith("сколько стоит ") || command.startsWith("сколько сейчас стоит ") ||
+                command.startsWith("как ") || command.startsWith("почему ") || command.startsWith("когда ") ||
+                command.startsWith("какие ") || command.startsWith("какая ") || command.startsWith("какой ") ||
+                command.startsWith("где находится ") || command.startsWith("новости ") || command.startsWith("что произошло ") ->
+                searchYandex(raw)
+            command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
+                openYandex()
+            command.contains("telegram") || command.contains("телеграм") || command.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(command) -> launchTelegram()
+            command.contains("whatsapp") || command.contains("вотсап") -> launchByName("whatsapp")
+            command.contains("youtube") || command.contains("ютуб") -> launchByName("youtube")
+            command.contains("браузер") || command.contains("chrome") || command.contains("интернет") -> launchByName("chrome")
+            command.contains("калькулятор") -> launchByName("калькулятор")
+            command.contains("открой камеру") || command.contains("запусти камеру") || command == "камера" -> {
+                try { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)); setStatus("Открываю камеру") }
+                catch (_: Exception) { launchByName("камера") }
+            }
+            command.contains("карты") || command.contains("навигатор") || command.contains("маршрут") -> {
+                val q = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\s*(карты|навигатор|маршрут( до)?)"), "").trim()
+                try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q.ifBlank { "рядом" })))); setStatus("Открываю карты") }
+                catch (_: Exception) { searchYandex(raw) }
+            }
+            command.contains("wi-fi") || command.contains("wifi") || command.contains("вайф") -> openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi")
+            command.contains("bluetooth") || command.contains("блютуз") -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Открываю Bluetooth")
+            command.contains("мобильн") && (command.contains("интернет") || command.contains("сеть")) -> openSettings(Settings.ACTION_DATA_ROAMING_SETTINGS, "Открываю настройки мобильной сети")
+            command.contains("настройк") -> openSettings(Settings.ACTION_SETTINGS, "Открываю настройки")
+            command.contains("экран") || command.contains("яркост") -> openSettings(Settings.ACTION_DISPLAY_SETTINGS, "Открываю настройки экрана")
+            command.contains("звук") || command.contains("громкост") || command.contains("без звука") || command.contains("режим тишины") -> openSettings(Settings.ACTION_SOUND_SETTINGS, "Открываю настройки звука")
+            command.contains("батаре") || command.contains("энергосбереж") -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS, "Открываю настройки батареи")
+            command.contains("будильник") || command.contains("будиль") -> setAlarmFrom(command)
+            command.contains("таймер") -> {
+                val mins = Regex("(\\d+)\\s*(?:минут|мин)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val secs = Regex("(\\d+)\\s*(?:секунд|сек)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                if (mins + secs > 0) try { startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, mins * 60 + secs).putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")); setStatus("Открываю таймер") }
+                catch (_: Exception) { setStatus("Не удалось открыть таймер") }
+                else { setStatus("Укажи длительность таймера"); speak("На сколько минут поставить таймер?") }
+            }
+            command.contains("который час") || command.contains("сколько времени") -> speak("Сейчас " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
+            command.contains("какая дата") || command.contains("какое сегодня число") -> speak(SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(Date()))
+            command.contains("открой календарь") || command.contains("запусти календарь") -> {
+                try { startActivity(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CALENDAR")); setStatus("Открываю календарь") }
+                catch (_: Exception) { launchByName("календарь") }
+            }
+            command.contains("открой контакты") || command.contains("запусти контакты") -> {
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)); setStatus("Открываю контакты") }
+                catch (_: Exception) { setStatus("Контакты недоступны") }
+            }
+            command.contains("открой файлы") || command.contains("файловый менеджер") || command.contains("открой загрузки") -> {
+                try { startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)); setStatus("Открываю файлы") }
+                catch (_: Exception) { setStatus("Файлы недоступны") }
+            }
+            command.contains("открой почту") || command.contains("почту") || command.contains("gmail") -> launchByName("gmail")
+            command.contains("открой галерею") || command.contains("открой фото") || command.contains("фотографии") -> launchByName("фото")
+            command.contains("открой заметки") || command.contains("запусти заметки") -> launchByName("замет")
+            command.contains("позвони") || command.contains("набери номер") -> {
+                val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
+                if (number != null) try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))); setStatus("Открываю набор номера") }
+                catch (_: Exception) { setStatus("Не удалось открыть телефон") }
+                else { setStatus("Назови номер телефона"); speak("Назови номер телефона") }
+            }
+            command.contains("мои команд") || command.contains("истори") -> { showCommands(); setStatus("Твои команды на этом телефоне") }
+            command.startsWith("открой ") || command.startsWith("запусти ") || command.startsWith("включи ") -> {
+                val appName = raw.replace(Regex("(?i)^\\s*(открой|запусти|включи)\\s+"), "").trim()
+                if (appName.isNotBlank()) launchByName(appName)
+                else { setStatus("Какое приложение открыть?"); speak("Какое приложение открыть?") }
+            }
+            else -> {
+                runLocalAi(raw)
+                return
+            }
+        }
+        lastAssistantReplyText = statusText
+        addHistory(raw, statusText)
+        appendChatMessage("assistant", statusText)
+        if (currentTab == "conversation") showConversation()
+    }
+
+
+    private fun localAiPrompt(): String {
+        val messages = currentChat().optJSONArray("messages") ?: JSONArray()
+        val lastUserIndex = (messages.length() - 1 downTo 0).firstOrNull { index ->
+            messages.optJSONObject(index)?.optString("role") == "user"
+        } ?: return "Начни новый разговор и кратко поприветствуй пользователя."
+        val latest = messages.optJSONObject(lastUserIndex)?.optString("text", "")?.trim().orEmpty()
+        val previous = buildList {
+            for (i in (lastUserIndex - 1 downTo 0).take(4).reversed()) {
+                val item = messages.optJSONObject(i) ?: continue
+                val role = if (item.optString("role") == "user") "Пользователь" else "Ассистент"
+                val value = item.optString("text", "").trim()
+                if (value.isNotBlank()) add("$role: " + value.take(240))
+            }
+        }
+        return buildString {
+            append("Краткий контекст беседы (используй только если относится к вопросу):\n")
+            if (previous.isEmpty()) append("Это начало диалога.\n")
+            else previous.forEach { append(it).append("\n") }
+            append("\nПоследнее сообщение пользователя:\n")
+            append(latest)
+            append("\n\nОтветь естественно и по существу. Не повторяй сообщение пользователя.")
+        }
+    }
+
+    private fun runLocalAi(raw: String) {
+        if (activeChainRunToken != null) chainWaitingForAi = true
+        stopAiProgress()
+        updateAiProgress(3, "Подготовка локальной модели…")
+        setStatus("Локальная модель готовится к ответу…")
+        homePromptView?.text = "Локальная модель готовится к ответу…"
+        Thread {
+            try {
+                val prompt = localAiPrompt()
+                val answer = runBlocking {
+                    VoxLocalAi.answer(applicationContext, prompt) { stage ->
+                        runOnUiThread {
+                            if (!isFinishing && !isDestroyed) {
+                                setStatus(stage)
+                                if (stage.contains("думает локально", ignoreCase = true)) {
+                                    startAiGenerationEstimate()
+                                } else {
+                                    val downloadPercent = Regex("(\\d{1,3})%").find(stage)?.groupValues?.get(1)?.toIntOrNull()
+                                    if (downloadPercent != null) updateAiProgress(downloadPercent, "Загрузка модели Qwen на телефон")
+                                    else if (aiProgressPercent < 12) updateAiProgress(8, stage)
+                                }
+                            }
+                        }
+                    }
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    stopAiProgress()
+                    updateAiProgress(100, "Готово")
+                    val isCode = answer.contains("<html", ignoreCase = true) || answer.contains("markdown html", ignoreCase = true) ||
+                        answer.contains("<!doctype", ignoreCase = true)
+                    setStatus(if (isCode) "HTML / код подготовлен локальной моделью" else answer)
+                    if (isCode) speak("Код подготовлен. Посмотри результат в сообщении.") else speak(answer)
+                    addHistory(raw, answer)
+                    appendChatMessage("assistant", answer)
+                    if (currentTab == "conversation") showConversation()
+                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
+                    if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
+                    continueChainAfterAi()
+                    promptHandler.postDelayed({
+                        aiProgressPercent = -1
+                        generationProgressBar = null
+                        generationProgressLabel = null
+                        if (!isFinishing && !isDestroyed && currentTab == "conversation") showConversation()
+                    }, 1800L)
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    stopAiProgress()
+                    aiProgressPercent = -1
+                    generationProgressBar = null
+                    generationProgressLabel = null
+                    val fallback = conversationReply(raw)
+                    val message = "Локальная модель пока недоступна. Встроенный режим: $fallback"
+                    setStatus(message)
+                    speak(fallback)
+                    addHistory(raw, message)
+                    appendChatMessage("assistant", message)
+                    if (currentTab == "conversation") showConversation()
+                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
+                    continueChainAfterAi()
+                }
+            }
+        }.start()
+    }
+
+    private fun conversationReply(raw: String): String {
+        val q = raw.lowercase(Locale("ru")).trim().replace(Regex("[?!.,]+$"), "")
+        val messages = currentChat().optJSONArray("messages") ?: JSONArray()
+        fun lastText(role: String, skip: Int = 0): String {
+            var skipped = 0
+            for (i in messages.length() - 1 downTo 0) {
+                val item = messages.optJSONObject(i) ?: continue
+                if (item.optString("role") == role) {
+                    if (skipped++ < skip) continue
+                    return item.optString("text")
+                }
+            }
+            return ""
+        }
+        val previousUser = lastText("user", 1)
+        val previousAssistant = lastText("assistant")
+        val previousTopicText = (previousUser + " " + previousAssistant).lowercase(Locale("ru"))
+        fun pick(vararg variants: String): String = variants.random()
+        fun has(vararg words: String) = words.any { q.contains(it) }
+        val shortAck = q in setOf("да", "нет", "понятно", "ясно", "ок", "окей", "ладно", "хорошо", "ага", "точно", "верно")
+        val followUp = has("почему", "подробнее", "объясни", "а дальше", "и что", "как именно", "продолжай",
+            "расскажи больше", "что ты имеешь", "пример", "например", "поясни", "а если", "и потом") ||
+            (shortAck && previousAssistant.isNotBlank())
+        val topicText = if (followUp || shortAck) previousTopicText else q
+        val topic = when {
+            listOf("бот", "сайт", "прилож", "стартап", "mini app", "мини апп", "проект", "botcore", "vox", "код", "разработ").any { topicText.contains(it) } -> "проект"
+            listOf("работ", "бизнес", "клиент", "заказ", "деньги", "заработ", "продаж").any { topicText.contains(it) } -> "работа"
+            listOf("учёб", "учеб", "экзамен", "школ", "урок", "предмет").any { topicText.contains(it) } -> "учёба"
+            listOf("устал", "тяжело", "груст", "тревож", "злюсь", "пережива", "плохо", "одинок").any { topicText.contains(it) } -> "состояние"
+            listOf("иде", "придум", "создать", "творч", "дизайн").any { topicText.contains(it) } -> "идея"
+            listOf("друг", "отношен", "девуш", "парень", "семь", "родител").any { topicText.contains(it) } -> "отношения"
+            else -> "общее"
+        }
+
+        if (followUp && previousUser.isNotBlank()) {
+            val subject = previousUser.take(180)
+            return when (topic) {
+                "проект", "идея" -> pick(
+                    "Давай продолжим про «$subject». Я бы разложил это на три части: какую проблему решаем, как выглядит самый короткий путь пользователя и что можно проверить уже сегодня. Начать лучше с последнего.",
+                    "Если углубиться в «$subject», главный вопрос не в количестве функций, а в том, возвращается ли человек после первого использования. Для проверки нужен один законченный сценарий и несколько реальных пользователей.",
+                    "Пример на практике: опиши ситуацию до продукта, затем что человек делает с ним и какой результат получает. Если разница неочевидна за 10 секунд, идею стоит упростить."
+                )
+                "работа" -> pick(
+                    "Возвращаясь к «$subject»: посчитай время, стоимость и результат текущего процесса. Потом сравни с альтернативой. Так станет видно, где реальная выгода, а где просто ощущение занятости.",
+                    "Я бы проверил это маленьким экспериментом: один клиент или один рабочий процесс, конкретная цель и заранее понятный критерий успеха. Не нужно сразу перестраивать всё."
+                )
+                "учёба" -> pick(
+                    "По теме «$subject» давай сделаем проще: сначала короткое объяснение, потом пример, затем ты попробуешь решить похожую задачу сам. Так мы найдём конкретный пробел, а не будем перечитывать всё подряд.",
+                    "Представь, что объясняешь «$subject» человеку, который впервые это видит. Самая трудная часть объяснения обычно и есть то место, которое стоит повторить."
+                )
+                "состояние" -> pick(
+                    "Я помню, мы говорили о том, что тебе непросто. Не буду делать вид, что знаю все причины. Можем спокойно разобрать, что именно сейчас сильнее всего давит, и найти один посильный следующий шаг.",
+                    "Если продолжить эту тему, не обязательно сразу искать идеальное решение. Иногда сначала полезно понять, что именно произошло и какая часть ситуации зависит от тебя."
+                )
+                "отношения" -> pick(
+                    "Если речь о «$subject», полезно отделить то, что точно произошло, от того, что ты предполагаешь. Потом можно решить, стоит ли поговорить напрямую и как сказать это без обвинений.",
+                    "В таких ситуациях обычно помогает спокойный разговор конкретно о своих чувствах и ожиданиях, а не попытка угадать мысли другого человека."
+                )
+                else -> pick(
+                    "Продолжим. В прошлый раз ты написал: «$subject». Я могу разобрать причины, предложить варианты или помочь составить конкретный план. Начну с самого практичного: уточним желаемый результат.",
+                    "Если связать это с нашей предыдущей мыслью, здесь есть несколько путей. Сначала проверим самый простой и обратимый, а уже потом будем усложнять."
+                )
+            }
+        }
+
+        if (shortAck) return pick(
+            "Понял. Я здесь, можем продолжить с того места, где остановились.",
+            "Хорошо. Контекст этого чата у меня перед глазами, не обязательно начинать заново.",
+            "Принято. Если хочешь развить мысль, просто продолжай обычными словами."
+        )
+
+        return when {
+            q.matches(Regex("^(привет|здравствуй|здравствуйте|хай|салют|дарова|доброе утро|добрый день|добрый вечер)(\\s.*)?$")) ->
+                pick("Привет! Я на связи. Что у тебя сегодня происходит?", "Здорово. Можем поговорить, придумать что-нибудь или решить конкретную задачу.", "Привет. Слушаю тебя. С чего начнём?")
+            has("как дела", "как ты", "как настроение", "как поживаешь") ->
+                pick("Работаю стабильно и внимательно слушаю. А у тебя как проходит день?", "Всё в порядке: готов думать вместе с тобой. Что нового у тебя?", "На связи. Расскажи, что сегодня интересного или странного произошло.")
+            has("кто ты", "что ты такое", "ты кто") ->
+                "Я VOX, помощник на этом телефоне. Могу выполнять команды, вести диалог, помогать с идеями, планами и учёбой. История чатов хранится локально на устройстве. Мои разговорные ответы сейчас создаются встроенной системой, а не большой облачной языковой моделью."
+            has("что ты умеешь", "твои возможности", "что можешь", "как с тобой общаться") ->
+                "Со мной можно говорить обычными фразами, задавать уточняющие вопросы, обсуждать идеи, просить объяснить тему проще, составить план, придумать варианты, пошутить или просто поболтать. Также я открываю приложения и настройки, ставлю таймеры и будильники, ищу информацию и сохраняю планы. Нажми микрофон и говори естественно, как в обычном разговоре."
+            has("ты настоящий", "ты живой", "ты человек", "у тебя есть чувства") ->
+                "Я не человек и не чувствую так, как люди. Но могу внимательно учитывать контекст разговора, отвечать на твои мысли и помогать разбирать ситуации без осуждения."
+            has("спасибо", "благодарю", "красава", "молодец") ->
+                pick("Пожалуйста. Рад, что это оказалось полезно.", "Всегда пожалуйста. Продолжим, когда будешь готов.", "Принято. Хорошо, когда разговор приводит к делу.")
+            has("пока", "до встречи", "спокойной ночи", "до завтра") ->
+                pick("До связи. Береги себя и не забывай отдыхать.", "Хорошего вечера. Наш разговор останется в истории чата.", "Спокойной ночи. Пусть завтра будет полегче.")
+            has("помоги", "мне нужна помощь", "не получается", "я застрял", "не знаю что делать") ->
+                pick("Давай разберём без спешки. Что именно должно получиться и что происходит вместо этого?", "Я помогу. Расскажи, что уже пробовал, что не сработало и какой результат тебе нужен.", "Начнём с одного: опиши проблему своими словами. Я помогу разделить её на понятные шаги.")
+            has("мне скучно", "скучно", "нечего делать") ->
+                pick("Можем устроить мозговой штурм, сыграть в ассоциации, придумать необычный продукт или разобрать интересную тему. Есть настроение на что-то интеллектуальное?", "Предлагаю мини-эксперимент: придумать полезную вещь из обычной бытовой проблемы и проверить, кому она нужна.", "Можем просто поговорить. Иногда интересная тема находится быстрее, чем кажется.")
+            has("расскажи шутку", "пошути", "анекдот", "смешное") ->
+                pick("Разработчик сказал: «Сейчас поправлю одну строчку». Через три часа он уже изучал, почему проект называется именно так.", "Почему программист любит осень? Потому что листья падают, а ошибки хотя бы остаются в логах.", "Тестировщик зашёл в бар и заказал ноль напитков, один напиток и минус один. Бармен впервые увидел человека, который тестирует реальность.")
+            has("игра", "поиграем", "сыграем") ->
+                pick("Давай в ассоциации. Я называю слово, а ты отвечаешь первым, что пришло в голову. Моё слово: «космос».", "Можем сыграть в загадки. Загадка: чем больше из неё берёшь, тем больше она становится. Что это?", "Давай сыграем в «да или нет»: загадай предмет, а я буду задавать вопросы и попробую угадать.")
+            has("представь", "что если", "а что было бы", "гипотетически") ->
+                pick("Интересный сценарий. Давай рассмотрим его как эксперимент: что меняется, какие появляются ограничения и какой результат кажется наиболее вероятным?", "Можно пофантазировать, но отделим предположения от фактов. Какое условие в этой ситуации самое важное?", "Я бы рассмотрел несколько исходов: оптимистичный, реалистичный и неприятный. Так будет понятнее, где риски.")
+            has("что думаешь", "как считаешь", "твоё мнение", "твое мнение", "стоит ли", "как тебе") -> when (topic) {
+                "проект", "идея" -> pick(
+                    "Моя оценка: идея имеет смысл, если решает конкретную проблему и её можно проверить без огромного бюджета. Не начинай с десятков функций. Сделай один сценарий действительно удобным.",
+                    "Я бы не спешил строить всё сразу. Покажи рабочий прототип нескольким потенциальным пользователям и посмотри, захотят ли они вернуться.",
+                    "Сама задумка может сработать, но решит исполнение: понятная польза, быстрый первый запуск и причина пользоваться продуктом регулярно."
+                )
+                "работа" -> pick("Сначала сравни затраты, время и результат. Если улучшение можно измерить, его стоит протестировать на небольшом участке.", "Красивый план ещё не бизнес. Я бы проверил спрос и стоимость выполнения до серьёзных вложений.")
+                "учёба" -> pick("Я бы выбрал короткие регулярные занятия и практику вместо попытки выучить всё за один вечер.", "Лучше понять базовую логику и решить несколько примеров самостоятельно. Так знания действительно закрепляются.")
+                else -> pick("Могу предложить честный взгляд со стороны. Расскажи, какие варианты рассматриваешь и что для тебя важнее всего.", "Пока мало вводных. Дай немного контекста, и я помогу взвесить плюсы, минусы и риски.")
+            }
+            has("стартап", "бизнес-иде", "идею приложения", "идея приложения", "придумай идею") ->
+                pick("Сильная идея начинается не с технологии, а с повторяющейся проблемы. Что люди сейчас делают неудобно, долго или дорого? От этого и будем строить продукт.", "Для стартапа найди конкретную группу людей и задачу, которая возникает у них регулярно. Потом собери минимальную версию, решающую только эту задачу.", "Проверка простая: можешь ли ты объяснить пользу продукта одним предложением и показать её за минуту? Если да, уже есть с чего начинать.")
+            has("бот", "telegram", "телеграм", "mini app", "мини апп", "сайт", "приложен", "разработ", "код") ->
+                pick("В разработке лучше двигаться короткими итерациями: один сценарий, проверка на телефоне, исправление слабых мест и только потом новые функции. Что сейчас важнее всего довести до результата?", "Я бы описал путь пользователя от первого запуска до результата. На этом пути обычно сразу видны лишние экраны и недостающие действия.", "Для цифрового продукта важны скорость и ясность. Человек должен быстро понять, что делать и какую пользу получит.")
+            has("работ", "бизнес", "клиент", "заказ", "заработ", "деньги", "продаж") ->
+                pick("Давай найдём узкое место: где теряется больше всего времени, клиентов или денег? Обычно улучшение одного процесса даёт больше, чем десять новых функций.", "Я бы начал с простого учёта: откуда приходят клиенты, сколько стоит их привлечь и сколько времени занимает выполнение заказа.", "Если цель заработать, сначала проверь реальный спрос. Не трать недели на продукт, пока не поговорил с потенциальными покупателями.")
+            has("учёб", "учеб", "экзамен", "школ", "урок", "объясни тему", "домашн") ->
+                pick("Могу объяснить тему простыми словами, привести пример, составить план подготовки или проверить знания вопросами. Назови предмет и тему.", "Для подготовки лучше чередовать короткое объяснение и практику. Просто читать конспект кажется продуктивным, но не всегда помогает запомнить.", "Давай разделим материал на небольшие блоки: идея, пример и проверка себя. Так будет понятно, что уже усвоено.")
+            has("устал", "тяжело", "груст", "тревож", "злюсь", "пережива", "плохо", "одинок", "страшно") ->
+                pick("Слышу тебя. Не обязательно прямо сейчас решать всё целиком. Расскажи, что сильнее всего давит, и разберём по частям.", "Жаль, что тебе сейчас непросто. Давай без спешки: что именно случилось? Я помогу отделить то, на что можно повлиять, от остального.", "Иногда полезно сначала назвать проблему словами, не пытаясь немедленно её исправить. Я внимательно слушаю.")
+            has("план", "расписание", "организовать день", "успеть", "задачи") ->
+                pick("Можем составить план. Назови главные задачи, сроки и сколько у тебя есть времени. Я помогу расставить приоритеты.", "Начни с одной обязательной задачи, одной полезной и одной небольшой. Так план остаётся реалистичным, а не превращается в список наказаний.")
+            has("отношен", "девуш", "парень", "друг", "поссор", "родител") ->
+                pick("В отношениях легко додумать за другого человека. Давай отделим факты от предположений: что именно произошло и что тебя задело?", "Я могу помочь посмотреть на ситуацию с разных сторон или подобрать слова для разговора. Что ты хочешь изменить в итоге?", "Не обязательно сразу искать виноватого. Иногда полезнее понять, чего каждый из вас ожидал и где вы разминулись.")
+            has("объясни", "что такое", "расскажи про", "как работает") ->
+                pick("Разберу простыми словами. Сначала дам основную идею, затем пример из жизни и в конце коротко проверим, правильно ли поняли. Какую именно тему объяснить?", "Могу объяснить на бытовом примере, без сложных терминов. Назови тему или явление.")
+            has("что делать", "с чего начать", "как начать", "первый шаг") ->
+                pick("Сначала определим результат, который ты хочешь получить. Затем выберем действие на 10–15 минут, которое приблизит к нему. Какая задача перед тобой?", "Не пытайся охватить всё сразу. Сформулируй ближайший проверяемый шаг, выполни его и только потом планируй следующий.")
+            has("расскажи о себе", "расскажи что-нибудь", "удиви меня", "интересный факт") ->
+                pick("Могу предложить тему для размышления: почему некоторые привычки закрепляются почти незаметно, а другие требуют огромных усилий? Тут пересекаются психология, среда и дизайн поведения.", "Интересный вопрос для разговора: если бы можно было убрать одну ежедневную рутину с помощью технологии, что принесло бы людям больше всего пользы?", "Давай необычный факт: осьминоги способны решать задачи и исследовать предметы, хотя их нервная система устроена совсем не так, как у человека.")
+            else ->
+                pick(
+                    "Я понял твою мысль так: «$raw». Что в ней для тебя самое важное: разобраться, принять решение, найти идею или просто выговориться?",
+                    "Давай разберём это вместе. Можешь говорить обычными словами, даже если мысль пока не сформулирована идеально.",
+                    "Хочу точнее уловить контекст. Что произошло до этого и какого результата ты хочешь добиться?",
+                    "Есть несколько способов подойти к этому. Я могу объяснить, сравнить варианты, предложить план или просто поддержать разговор. С чего начнём?"
+                )
+        }
+    }
+    private fun prepareTelegramMessage(raw: String) {
+        val cleaned = raw.trim()
+        val normalized = cleaned.replace(Regex("(?i)^\\s*(?:открой|запусти)\\s+(?:телеграмм?|telegram)\\s*(?:и\\s+)?"), "").trim()
+        val favoriteMatch = Regex(
+            "(?is)(?:напиши|отправь(?:\\s+сообщение)?)\\s+(?:мне\\s+)?(?:в\\s+)?(?:избранное|сохранённые сообщения|сохраненные сообщения)\\s*[:,]?\\s*(.*)"
+        ).find(normalized)
+        if (favoriteMatch != null) {
+            val message = favoriteMatch.groupValues[1].trim().trim(' ', ',', '.', ':', ';')
+            if (message.isBlank()) {
+                prefs.edit().putString("telegram_recipient", "Избранное")
+                    .putString("awaiting_telegram_step", "message").apply()
+                setStatus("Что написать в Избранное?")
+                speak("Что написать в избранное?")
+            } else prepareTelegramToRecipient("Избранное", message, raw)
+            return
+        }
+        val content = normalized.replace(Regex("(?i)^(?:напиши|отправь(?:\\s+сообщение)?)\\s*"), "").trim()
+        if (content.isBlank()) {
+            prefs.edit().putString("awaiting_telegram_step", "recipient").apply()
+            setStatus("Кому написать в Telegram?")
+            speak("Кому написать?")
+            return
+        }
+        val match = Regex("(?is)^(.+?)(?:\\s*[:,]\\s*|\\s+(?:что|текст)\\s+)(.+)$").find(content)
+        if (match != null) {
+            val recipient = match.groupValues[1].trim().trim(',', '.', ' ')
+            val message = match.groupValues[2].trim()
+            if (recipient.isNotBlank() && message.isNotBlank()) {
+                prepareTelegramToRecipient(recipient, message, raw)
+                return
+            }
+        }
+        val words = content.split(Regex("\\s+"), limit = 2)
+        if (words.size == 2 && words[0].length > 1) {
+            prepareTelegramToRecipient(words[0], words[1], raw)
+        } else {
+            prefs.edit().putString("awaiting_telegram_step", "recipient").apply()
+            setStatus("Кому написать в Telegram?")
+            speak("Кому написать?")
+        }
+    }
+
+    private fun prepareTelegramToRecipient(recipient: String, message: String, originalCommand: String) {
+        val toFavorites = recipient.equals("Избранное", ignoreCase = true)
+        val raw = originalCommand
+        if (message.isBlank()) {
+            prefs.edit().putString("telegram_recipient", recipient)
+                .putString("awaiting_telegram_step", "message").apply()
+            setStatus("Что написать для $recipient?")
+            speak("Что написать?")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Подтверди сообщение")
+            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. Выбери нужный чат и нажми «Отправить».")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Продолжить") { _, _ ->
+                try {
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, message)
+                        setPackage("org.telegram.messenger")
+                    }
+                    if (sendIntent.resolveActivity(packageManager) != null) {
+                        startActivity(sendIntent)
+                        setStatus("Выбери чат $recipient и отправь текст")
+                        addHistory(originalCommand, "Подготовлено сообщение: $recipient")
+                    } else {
+                        setStatus("Не найдено приложение Telegram")
+                        speak("Не найдено приложение Telegram")
+                    }
+                } catch (_: Exception) {
+                    setStatus("Не удалось открыть отправку в Telegram")
+                }
+            }
+            .show()
+    }
+
+    private fun parseMusicQuery(raw: String): Pair<Boolean, String> {
+        val pattern = Regex("(?i)^\\s*(?:пожалуйста[\\s,]+)?(?:включи|включить|поставь|запусти|открой)\\s+(?:мне\\s+)?музык[уиа](?:[\\s,:-]+(.*))?$")
+        val match = pattern.find(raw.trim().trimEnd('.', '!', '?')) ?: return false to ""
+        val query = match.groupValues.getOrNull(1)
+            ?.trim()
+            ?.trim('"', '«', '»', '.', '!', '?')
+            .orEmpty()
+        return true to query
+    }
+
+    private fun openUrlInDefaultBrowser(url: String): Boolean {
+        val uri = Uri.parse(url)
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val browserPackage = try {
+            packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo
+                ?.packageName
+                ?.takeIf { it.isNotBlank() && it != "android" }
+        } catch (_: Exception) {
+            null
+        }
+        val intents = buildList {
+            if (browserPackage != null) {
+                add(Intent(Intent.ACTION_VIEW, uri).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setPackage(browserPackage)
+                })
+            }
+            add(Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (_: android.content.ActivityNotFoundException) {
+                continue
+            } catch (_: SecurityException) {
+                continue
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return false
+    }
+
+    private fun tryHandleMusicCommand(raw: String): Boolean {
+        val (matched, query) = parseMusicQuery(raw)
+        if (!matched) return false
+        val encoded = if (query.isNotEmpty()) Uri.encode(query) else ""
+        val primaryUrl = if (query.isEmpty()) "https://music.youtube.com/" else "https://music.youtube.com/search?q=$encoded"
+        val fallbackUrl = if (query.isEmpty()) "https://www.youtube.com/" else "https://www.youtube.com/results?search_query=$encoded"
+        val label = if (query.isEmpty()) "YouTube Music" else "YouTube Music: «$query»"
+        when {
+            openUrlInDefaultBrowser(primaryUrl) -> {
+                setStatus("Открываю $label в браузере")
+                speak(if (query.isEmpty()) "Открываю YouTube Music" else "Ищу $query в YouTube Music")
+            }
+            openUrlInDefaultBrowser(fallbackUrl) -> {
+                val ytLabel = if (query.isEmpty()) "YouTube" else "YouTube: «$query»"
+                setStatus("YouTube Music недоступен. Открываю $ytLabel в браузере")
+                speak(if (query.isEmpty()) "YouTube Music недоступен, открываю YouTube" else "Открываю $query на YouTube")
+            }
+            else -> {
+                setStatus("Не удалось открыть браузер. Проверь браузер по умолчанию.")
+                speak("Не удалось открыть браузер")
+            }
+        }
+        return true
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (Build.VERSION.SDK_INT >= 23) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun splitMultiCommands(raw: String): List<String> {
+        val text = raw.trim()
+        val explicit = Regex("(?i)\s+(?:и потом|а потом|потом|затем)\s+").split(text)
+            .map { it.trim().trimEnd('.', '!', '?') }
+            .filter { it.isNotBlank() }
+        return if (explicit.size > 1) explicit else listOf(text)
+    }
+
+    private fun setFlashlight(enable: Boolean): Boolean {
+        return try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return false
+            cm.setTorchMode(cameraId, enable)
+            torchOn = enable
+            lastUndoAction = {
+                setFlashlight(!enable)
+                if (!enable) "Фонарик снова включён" else "Фонарик выключен"
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sendMediaKey(keyCode: Int): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun evaluateSimpleCalc(raw: String): String? {
+        val pct = Regex("(?i)(\d+(?:[.,]\d+)?)\s*%\s*(?:от|of)\s*(\d+(?:[.,]\d+)?)").find(raw)
+        if (pct != null) {
+            val p = pct.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val b = pct.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+            val res = b * p / 100.0
+            return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+        }
+        val expr = Regex("(?i)(\d+(?:[.,]\d+)?)\s*([+\-*/×÷])\s*(\d+(?:[.,]\d+)?)").find(raw) ?: return null
+        val a = expr.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val op = expr.groupValues[2]
+        val b = expr.groupValues[3].replace(',', '.').toDoubleOrNull() ?: return null
+        val res = when (op) {
+            "+" -> a + b
+            "-" -> a - b
+            "*", "×" -> a * b
+            "/", "÷" -> if (b == 0.0) return "на ноль делить нельзя" else a / b
+            else -> return null
+        }
+        return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+    }
+
+    private fun tryHandleSmartCommand(c: String, raw: String): Boolean {
+        // Undo last reversible action
+        if (c == "отмени" || c.contains("отмени последнее") || c.contains("отменить последнее")) {
+            val undo = lastUndoAction
+            if (undo != null) {
+                lastUndoAction = null
+                val msg = undo()
+                setStatus(msg)
+                speak(msg)
+            } else {
+                setStatus("Нет действия для отмены")
+                speak("Нет действия для отмены")
+            }
+            return true
+        }
+        // Flashlight
+        if (c.contains("фонарик")) {
+            val turnOff = c.contains("выключи") || c.contains("отключи") || c.contains("погаси")
+            val target = if (turnOff) false else if (c.contains("включи") || c.contains("зажги")) true else !torchOn
+            if (setFlashlight(target)) {
+                val msg = if (target) "Фонарик включён" else "Фонарик выключен"
+                setStatus(msg); speak(msg)
+            } else {
+                setStatus("Фонарик недоступен на этом устройстве")
+            }
+            return true
+        }
+        // Volume control (real AudioManager)
+        if (c.contains("громче") || c.contains("прибавь звук") || c.contains("увеличь громкост")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул прежнюю громкость"
+            }
+            setStatus("Сделал громче"); return true
+        }
+        if (c.contains("тише") || c.contains("убавь звук") || c.contains("уменьши громкост")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул прежнюю громкость"
+            }
+            setStatus("Сделал тише"); return true
+        }
+        if (c.contains("выключи звук") || c == "без звука") {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул звук"
+            }
+            setStatus("Звук выключен"); return true
+        }
+        Regex("громкост[ьи]?\s*(?:на\s*)?(\d{1,3})\s*%?").find(c)?.let { m ->
+            val pct = m.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: 50
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * pct / 100f).toInt(), AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул прежнюю громкость"
+            }
+            setStatus("Громкость: $pct%"); speak("Громкость $pct процентов"); return true
+        }
+        // Smart Android 10+ internet panel
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (c.contains("панель интернета") || c.contains("выключи wi-fi") || c.contains("включи wi-fi") || c.contains("выключи вайфай") || c.contains("включи вайфай"))) {
+            try {
+                startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                setStatus("Открываю панель интернета")
+                return true
+            } catch (_: Exception) {}
+        }
+        // Media controls
+        when {
+            c == "пауза" || c.contains("поставь на паузу") || c.contains("останови музык") || c == "стоп" -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                setStatus(if (ok) "Поставил на паузу" else "Не удалось управлять воспроизведением")
+                return true
+            }
+            c == "продолжи" || c.contains("возобнови") || c == "играй" -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+                setStatus(if (ok) "Продолжаю воспроизведение" else "Не удалось управлять воспроизведением")
+                return true
+            }
+            c.contains("следующий трек") || c.contains("переключи трек") || c.contains("дальше трек") -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                setStatus(if (ok) "Переключил на следующий трек" else "Не удалось переключить трек")
+                return true
+            }
+            c.contains("предыдущий трек") || c.contains("прошлый трек") || c.contains("назад трек") -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                setStatus(if (ok) "Вернул предыдущий трек" else "Не удалось переключить трек")
+                return true
+            }
+        }
+        // Calendar event creation
+        if (c.contains("добавь встречу") || c.contains("добавь событие") || c.contains("создай встречу") || c.contains("создай напоминание") || c.startsWith("напомни ")) {
+            val title = raw.replace(Regex("(?i)(добавь встречу|добавь событие|создай встречу|создай напоминание|напомни)"), "").trim()
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_INSERT)
+                        .setData(CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, title.ifBlank { "Событие VOX" })
+                )
+                setStatus("Открываю создание события: ${title.ifBlank { "Событие VOX" }}")
+            } catch (_: Exception) {
+                setStatus("Календарь недоступен")
+            }
+            return true
+        }
+        // Clipboard actions
+        if (c.contains("что в буфере") || c.contains("прочитай буфер")) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (clip.isBlank()) {
+                setStatus("Буфер обмена пуст"); speak("Буфер обмена пуст")
+            } else {
+                setStatus("В буфере: $clip"); speak(clip)
+            }
+            return true
+        }
+        if (c.contains("скопируй последний ответ") || c.contains("скопируй ответ")) {
+            if (lastAssistantReplyText.isBlank()) {
+                setStatus("Пока нечего копировать")
+            } else {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val prev = cm.primaryClip
+                cm.setPrimaryClip(ClipData.newPlainText("VOX", lastAssistantReplyText))
+                lastUndoAction = {
+                    if (prev != null) cm.setPrimaryClip(prev)
+                    "Восстановил прежний буфер обмена"
+                }
+                setStatus("Ответ скопирован в буфер обмена")
+                speak("Скопировал ответ")
+            }
+            return true
+        }
+        // Voice calculator
+        if (c.contains("сколько будет") || c.contains("посчитай") || Regex("\d+\s*%\s*от\s*\d+").containsMatchIn(c)) {
+            evaluateSimpleCalc(raw)?.let { result ->
+                val msg = "Результат: $result"
+                setStatus(msg); speak(result)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun searchYandex(raw: String) {
+        // Preserve the complete spoken request, including its search-intent wording.
+        val query = raw.trim()
+        if (query.isBlank()) {
+            setStatus("Скажи, что именно найти")
+            return
+        }
+        if (!isNetworkAvailable()) {
+            setStatus("Нет интернета. Могу выполнить локальные команды или ответить через локальный ИИ.")
+            speak("Нет подключения к интернету")
+            return
+        }
+        try {
+            val uri = Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
+            startActivity(Intent(Intent.ACTION_VIEW, uri))
+            setStatus("Ищу в Яндексе: $query")
+            speak("Ищу в Яндексе")
+            addHistory(raw, "Открыт поиск Яндекса")
+        } catch (_: Exception) {
+            setStatus("Не удалось открыть браузер")
+        }
+    }
+
+    private fun openYandex() {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ya.ru")))
+            setStatus("Открываю Яндекс")
+        } catch (_: Exception) {
+            launchByName("яндекс")
+        }
+    }
+
+    private fun showLocalModels() {
+        currentTab = "local_models"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ЛОКАЛЬНЫЙ ИИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Модели на телефоне", 28f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label("Все модели работают локально после загрузки. Чем больше модель, тем выше требования к памяти и скорости телефона.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        VoxLocalAi.catalog().forEach { model ->
+            val installed = VoxLocalAi.isInstalled(this, model.id)
+            val selected = model.id == VoxLocalAi.selectedModelId(this)
+            body.addView(card().apply {
+                orientation = LinearLayout.VERTICAL
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(label(model.icon, 22f, white, true).apply {
+                        gravity = Gravity.CENTER
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(model.iconColor)
+                            setStroke(dp(1), Color.argb(100, 255, 255, 255))
+                        }
+                    }, LinearLayout.LayoutParams(dp(46), dp(46)))
+                    addView(LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(11), 0, 0, 0)
+                        addView(label(model.name, 15f, white, true))
+                        addView(label(model.parameterLabel + " · " + model.sizeLabel, 10f, accent, true).apply { setPadding(0, dp(3), 0, 0) })
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(label(if (installed) "✓" else if (selected) "●" else "○", 19f,
+                        if (installed) Color.rgb(91, 220, 139) else accent, true))
+                })
+                addView(label(model.description, 11f, muted).apply { setPadding(0, dp(9), 0, dp(8)) })
+                addView(label(model.requirements, 10f, muted).apply { setPadding(0, 0, 0, dp(8)) })
+                addView(actionChip(if (selected) "ВЫБРАНА" else "ВЫБРАТЬ МОДЕЛЬ") {
+                    VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    showLocalModels()
+                }, fullLp(bottom = 7))
+                addView(actionChip(if (installed) "АКТИВИРОВАТЬ" else "УСТАНОВИТЬ ПОСЛЕ ВЫБОРА") {
+                    VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    val progressCard = card()
+                    val progressText = label("Подготовка " + model.name + "…", 11f, accent, true)
+                    val progressBar = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = 100
+                        progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                    }
+                    progressCard.addView(progressText)
+                    progressCard.addView(progressBar, fullLp(top = 8))
+                    body.addView(progressCard, 0, fullLp(bottom = 10))
+                    Thread {
+                        try {
+                            runBlocking {
+                                VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
+                                    runOnUiThread {
+                                        if (!isFinishing && !isDestroyed) {
+                                            progressText.text = stage
+                                            progressBar.progress = percent
+                                        }
+                                    }
+                                }
+                            }
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    setStatus("Локальная модель готова: " + model.name)
+                                    showLocalModels()
+                                }
+                            }
+                        } catch (error: Throwable) {
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed) {
+                                    progressText.text = "Ошибка установки: " + (error.message ?: "неизвестная ошибка")
+                                    setStatus("Не удалось установить модель")
+                                }
+                            }
+                        }
+                    }.start()
+                }, fullLp())
+            }, fullLp(bottom = 10))
+        }
+        body.addView(label("Выбор модели не запускает загрузку автоматически. Нажми «Установить после выбора». Для загрузки нужен интернет и свободное место.", 10f, muted).apply {
+            setPadding(dp(2), dp(8), dp(2), dp(10))
+        })
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 4))
+        animateScreen()
+    }
+
+    private fun showAiPersonalitySettings() {
+        currentTab = "ai_personality"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply {
+            setPadding(0, dp(8), 0, dp(8))
+        })
+        body.addView(label("Характер VOX", 29f, white, true).apply {
+            setPadding(0, 0, 0, dp(6))
+        })
+        body.addView(label("Настрой, как VOX разговаривает с тобой.", 13f, muted).apply {
+            setPadding(0, 0, 0, dp(18))
+        })
+
+        val modeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        fun radioOption(group: RadioGroup, title: String, checked: Boolean, id: Int) {
+            val item = RadioButton(this).apply {
+                text = title
+                textSize = 14f
+                setTextColor(white)
+                buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                this.id = id
+                isChecked = checked
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+            }
+            group.addView(item, RadioGroup.LayoutParams(-1, -2))
+        }
+
+        body.addView(card().apply {
+            addView(label("РЕЖИМ", 9f, muted, true))
+            addView(label("Как использовать VOX", 17f, white, true).apply { setPadding(0, dp(5), 0, dp(8)) })
+            radioOption(modeGroup, "Обычное общение", prefs.getString("ai_mode", "chat") != "coder", 10)
+            radioOption(modeGroup, "Разработка и код", prefs.getString("ai_mode", "chat") == "coder", 11)
+            addView(modeGroup)
+        }, fullLp(bottom = 10))
+
+        val styleGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val styles = listOf("Дружелюбная", "Нейтральная", "Деловая", "Дерзкая")
+        val selectedStyle = prefs.getInt("ai_style", 0).coerceIn(0, 3)
+        body.addView(card().apply {
+            addView(label("МАНЕРА ОБЩЕНИЯ", 9f, muted, true))
+            addView(label("Стиль речи", 17f, white, true).apply { setPadding(0, dp(5), 0, dp(8)) })
+            styles.forEachIndexed { index, name ->
+                radioOption(styleGroup, name, selectedStyle == index, 20 + index)
+            }
+            addView(styleGroup)
+        }, fullLp(bottom = 10))
+
+        val swear = CheckBox(this).apply {
+            text = "Мат в ответах"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = prefs.getBoolean("ai_swear", false)
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            setPadding(dp(4), dp(6), 0, dp(6))
+        }
+        val concise = CheckBox(this).apply {
+            text = "Короткие ответы"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = prefs.getBoolean("ai_concise", false)
+            buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            setPadding(dp(4), dp(6), 0, dp(6))
+        }
+        body.addView(card().apply {
+            addView(label("ДОПОЛНИТЕЛЬНО", 9f, muted, true))
+            addView(swear)
+            addView(label("Если включено, VOX будет использовать крепкие выражения естественно и по ситуации, а не вставлять их в каждую фразу.", 11f, muted))
+            addView(concise)
+        }, fullLp(bottom = 14))
+
+        body.addView(actionChip("СОХРАНИТЬ НАСТРОЙКИ") {
+            prefs.edit()
+                .putString("ai_mode", if (modeGroup.checkedRadioButtonId == 11) "coder" else "chat")
+                .putInt("ai_style", (styleGroup.checkedRadioButtonId - 20).coerceIn(0, 3))
+                .putBoolean("ai_swear", swear.isChecked)
+                .putBoolean("ai_concise", concise.isChecked)
+                .apply()
+            Toast.makeText(this, "Настройки общения сохранены", Toast.LENGTH_SHORT).show()
+            showSettings()
+        }, fullLp(bottom = 8))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp())
+        animateScreen()
+    }
+
+    private fun buttonVisible(id: String): Boolean = prefs.getBoolean("style_button_visible_$id", true)
+
+    private fun buttonOrder(): List<String> {
+        val defaults = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
+        return try {
+            val saved = JSONArray(prefs.getString("style_button_order", "[]") ?: "[]")
+            val parsed = (0 until saved.length()).mapNotNull { saved.optString(it).takeIf { id -> id in defaults } }
+            (parsed + defaults.filter { it !in parsed }).distinct()
+        } catch (_: Exception) { defaults }
+    }
+
+    private fun navButtonInfo(id: String): Pair<String, String>? = when (id) {
+        "conversation" -> "◉" to "Разговор"
+        "commands" -> "⌘" to "Команды"
+        "plans" -> "▤" to "Планы"
+        "smart" -> "◷" to "Умно"
+        "chains" -> "⇢" to "Цепи"
+        "open" -> "↗" to "Открыть"
+        "create" -> "+" to "Создать"
+        "settings" -> "⚙" to "Настройки"
+        else -> null
+    }
+
+    private fun showButtonCustomization() {
+        currentTab = "button_styles"
+        updateSnowControls()
+        val navIds = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
+        val extraIds = listOf("model", "mic", "send")
+        val names = mapOf(
+            "conversation" to "Разговор", "commands" to "Команды", "plans" to "Планы",
+            "smart" to "Умно", "chains" to "Цепи", "open" to "Открыть",
+            "create" to "Создать", "settings" to "Настройки",
+            "model" to "Выбор модели AI", "mic" to "Микрофон", "send" to "Отправка сообщения"
+        )
+        val visibility = (navIds + extraIds).associateWith { buttonVisible(it) }.toMutableMap()
+        visibility["settings"] = true
+        var order = buttonOrder().toMutableList()
+        var scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140)
+        lateinit var render: () -> Unit
+        render = {
+            body.removeAllViews()
+            body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+            body.addView(label("Кнопки на экране", 27f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+            body.addView(label("Меняй порядок, размер и видимость. Изменения вступят в силу только после подтверждения.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+            body.addView(label("НИЖНЯЯ ПАНЕЛЬ · ПОРЯДОК", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(7)) })
+            order.forEachIndexed { index, id ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = glass(14)
+                    setPadding(dp(10), dp(7), dp(7), dp(7))
+                }
+                val check = CheckBox(this).apply {
+                    text = names[id] ?: id
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    isChecked = visibility[id] ?: true
+                    isEnabled = id != "settings"
+                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
+                }
+                row.addView(check, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(label("↑", 20f, if (index > 0) accent else muted, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    isEnabled = index > 0
+                    setOnClickListener { if (index > 0) { val v = order.removeAt(index); order.add(index - 1, v); render() } }
+                })
+                row.addView(label("↓", 20f, if (index < order.lastIndex) accent else muted, true).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
+                    isEnabled = index < order.lastIndex
+                    setOnClickListener { if (index < order.lastIndex) { val v = order.removeAt(index); order.add(index + 1, v); render() } }
+                })
+                body.addView(row, fullLp(bottom = 5))
+            }
+            body.addView(label("ПАНЕЛЬ ВВОДА", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(7)) })
+            extraIds.forEach { id ->
+                val check = CheckBox(this).apply {
+                    text = names[id] ?: id
+                    setTextColor(white)
+                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    isChecked = visibility[id] ?: true
+                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
+                }
+                body.addView(check, fullLp(bottom = 3))
+            }
+            val sizeLabel = label("Размер кнопок: $scale%", 12f, muted)
+            body.addView(sizeLabel, fullLp(top = 12, bottom = 3))
+            body.addView(SeekBar(this).apply {
+                max = 70
+                progress = scale - 70
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        scale = value + 70
+                        sizeLabel.text = "Размер кнопок: $scale%"
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }, fullLp(bottom = 12))
+            body.addView(actionChip("ПОДТВЕРДИТЬ") {
+                val edit = prefs.edit().putString("style_button_order", JSONArray(order).toString())
+                    .putInt("style_button_scale", scale)
+                visibility.forEach { (id, shown) -> edit.putBoolean("style_button_visible_$id", if (id == "settings") true else shown) }
+                edit.apply()
+                buildUi()
+                setStatus("Расположение кнопок сохранено")
+            }, fullLp(bottom = 7))
+            body.addView(actionChip("ОТМЕНИТЬ") { showStyles() }, fullLp(bottom = 7))
+            animateScreen()
+        }
+        render()
+    }
+
+    private fun showStyles() {
+        currentTab = "styles"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+        body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { showButtonCustomization() }, fullLp(bottom = 10))
+
+        body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(intent, 914)
+        }, fullLp(bottom = 7))
+        body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
+            prefs.edit().remove("style_wallpaper_uri").apply()
+            applyBackdrop()
+            showStyles()
+        }, fullLp(bottom = 5))
+        val dimLabel = label("", 12f, muted)
+        fun updateDim(v: Int) { dimLabel.text = "Затемнение обоев: $v%" }
+        updateDim(prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80))
+        body.addView(dimLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 80
+            progress = prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    updateDim(value)
+                    if (fromUser) { prefs.edit().putInt("style_wallpaper_dim", value).apply(); applyBackdrop() }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 10))
+
+        val blurLabel = label("", 12f, muted)
+        fun updateBlur(v: Int) { blurLabel.text = "Размытие обоев: $v" }
+        updateBlur(prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20))
+        body.addView(blurLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 20
+            progress = prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    updateBlur(value)
+                    if (fromUser) { prefs.edit().putInt("style_wallpaper_blur", value).apply(); applyBackdrop() }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 10))
+
+        body.addView(dividerLine(), fullLp(top = 8, bottom = 8))
+        body.addView(label("ЦВЕТ АКЦЕНТА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val accentNames = listOf("Ледяной", "Мятный", "Лавандовый", "Тёплый", "Янтарный", "Белый")
+        val accentColors = intArrayOf(Color.rgb(170,207,207), Color.rgb(137,207,170), Color.rgb(190,170,235), Color.rgb(225,190,150), Color.rgb(220,165,90), Color.rgb(235,238,240))
+        val accentPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, accentNames)
+            setSelection(accentColors.indexOf(prefs.getInt("style_accent", accentColors[0])).coerceAtLeast(0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("style_accent", accentColors[0]) != accentColors[position]) {
+                        prefs.edit().putInt("style_accent", accentColors[position]).apply()
+                        showStyles()
+                    }
+                }
+            }
+        }
+        body.addView(accentPicker, fullLp(bottom = 10))
+
+        body.addView(label("ЦВЕТ СООБЩЕНИЙ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val bubbleNames = listOf("Графит", "Зелёный", "Фиолетовый", "Песочный", "Серый", "Морской")
+        fun bubblePicker(title: String, key: String, initial: Int) {
+            body.addView(label(title, 12f, muted).apply { setPadding(0, dp(5), 0, dp(4)) })
+            val picker = Spinner(this).apply {
+                adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, bubbleNames)
+                setSelection(prefs.getInt(key, initial).coerceIn(0, bubbleNames.lastIndex))
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        if (prefs.getInt(key, initial) != position) prefs.edit().putInt(key, position).apply()
+                    }
+                }
+            }
+            body.addView(picker, fullLp(bottom = 6))
+        }
+        bubblePicker("Сообщения пользователя", "style_user_bubble", 0)
+        bubblePicker("Сообщения VOX", "style_vox_bubble", 4)
+
+        val alphaLabel = label("", 12f, muted)
+        fun updateAlpha(v: Int) { alphaLabel.text = "Прозрачность сообщений: $v%" }
+        updateAlpha(prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100))
+        body.addView(alphaLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 65
+            progress = prefs.getInt("style_bubble_alpha", 94).coerceIn(35, 100) - 35
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value + 35
+                    updateAlpha(v)
+                    if (fromUser) prefs.edit().putInt("style_bubble_alpha", v).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+
+        val textLabel = label("", 12f, muted)
+        fun updateText(v: Int) { textLabel.text = "Размер текста сообщений: $v%" }
+        updateText(prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140))
+        body.addView(textLabel, fullLp(top = 8, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 60
+            progress = prefs.getInt("style_chat_text_scale", 100).coerceIn(80, 140) - 80
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value + 80
+                    updateText(v)
+                    if (fromUser) prefs.edit().putInt("style_chat_text_scale", v).apply()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+
+        body.addView(actionChip("СБРОСИТЬ СТИЛИ") {
+            prefs.edit().remove("style_wallpaper_uri").remove("style_wallpaper_dim").remove("style_wallpaper_blur")
+                .remove("style_accent").remove("style_user_bubble").remove("style_vox_bubble")
+                .remove("style_bubble_alpha").remove("style_chat_text_scale")
+                .remove("style_button_order").remove("style_button_scale")
+                .remove("style_button_visible_conversation").remove("style_button_visible_commands")
+                .remove("style_button_visible_plans").remove("style_button_visible_smart")
+                .remove("style_button_visible_chains").remove("style_button_visible_open")
+                .remove("style_button_visible_create").remove("style_button_visible_model")
+                .remove("style_button_visible_mic").remove("style_button_visible_send").apply()
+            applyBackdrop()
+            showStyles()
+        }, fullLp(top = 12, bottom = 8))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 6))
+        animateScreen()
+    }
+
+    private fun showSettings() {
+        currentTab = "settings"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
+        body.addView(card().apply {
+            addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
+            addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Обои из галереи, цвета сообщений, акцент и прозрачность.", 12f, muted))
+            setOnClickListener { showStyles() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
+            addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            setOnClickListener { showInterfaceCustomization() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ОБЩЕНИЕ С VOX", 9f, muted, true))
+            addView(label("Характер и стиль ответов", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Режим собеседника, тон, мат и длина ответов.", 12f, muted))
+            setOnClickListener { showAiPersonalitySettings() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ЛОКАЛЬНЫЙ ИИ", 9f, muted, true))
+            addView(label("Модели на телефоне", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбери модель от компактной до мощной. Скачивание запускается отдельно после выбора.", 12f, muted))
+            setOnClickListener { showLocalModels() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ГОЛОС", 9f, muted, true))
+            addView(label("Голос и озвучка", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбор системного голоса и проверка звучания.", 12f, muted))
+            setOnClickListener { showVoiceSettings() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ПОИСК", 9f, muted, true))
+            addView(label("Поиск по всей истории", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Найди сообщения во всех чатах и записи команд на этом телефоне.", 12f, muted))
+            setOnClickListener { showHistorySearch() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ОБНОВЛЕНИЕ", 9f, muted, true))
+            addView(label("Установить обновление из файла", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбери APK, уже сохранённый на телефоне. Установка проходит через Android, без сервера.", 12f, muted))
+            setOnClickListener { chooseLocalUpdate() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ВОССТАНОВЛЕНИЕ", 9f, muted, true))
+            addView(label("Откатить обновление", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label(
+                if (java.io.File(filesDir, "rollback/vox_previous.apk").exists())
+                    "Вернуть предыдущую установленную версию VOX."
+                else "Резервная копия появится после установки следующего обновления через VOX.",
+                12f, muted
+            ))
+            setOnClickListener { rollbackUpdate() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        animateScreen()
+    }
+
+    private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)
+
+    private fun giftPalettes(): List<GiftPalette> = listOf(
+        GiftPalette("Onyx Black",0xFF24272B.toInt(),0xFF080A0D.toInt(),0xFF68717C.toInt(),Color.WHITE),
+        GiftPalette("Midnight Blue",0xFF263B65.toInt(),0xFF09152E.toInt(),0xFF8EA9E8.toInt(),Color.WHITE),
+        GiftPalette("Silver Blue",0xFFB5C8D8.toInt(),0xFF536C82.toInt(),0xFFE8F2FA.toInt(),Color.WHITE),
+        GiftPalette("Strawberry",0xFFFF7897.toInt(),0xFF9C2348.toInt(),0xFFFFD5DF.toInt(),Color.WHITE),
+        GiftPalette("Copper",0xFFB8754E.toInt(),0xFF4D261C.toInt(),0xFFE7B08A.toInt(),Color.WHITE),
+        GiftPalette("Raspberry",0xFFD94D85.toInt(),0xFF681C4D.toInt(),0xFFFFB8D3.toInt(),Color.WHITE),
+        GiftPalette("Platinum",0xFFE1E4E8.toInt(),0xFF747C87.toInt(),0xFFFFFFFF.toInt(),0xFF18202A.toInt()),
+        GiftPalette("Ivory White",0xFFFFF0D2.toInt(),0xFF9B8064.toInt(),0xFFFFFFFF.toInt(),0xFF30271E.toInt()),
+        GiftPalette("Electric Purple",0xFFAA4CFF.toInt(),0xFF3B146F.toInt(),0xFFE0B8FF.toInt(),Color.WHITE),
+        GiftPalette("Electric Indigo",0xFF586BFF.toInt(),0xFF171B68.toInt(),0xFFB9C3FF.toInt(),Color.WHITE),
+        GiftPalette("Grape",0xFF9A5BBF.toInt(),0xFF3B1B59.toInt(),0xFFDAB2F4.toInt(),Color.WHITE),
+        GiftPalette("Desert Sand",0xFFD4B58A.toInt(),0xFF69513C.toInt(),0xFFF7E2BC.toInt(),Color.WHITE),
+        GiftPalette("Sky Blue",0xFF70C7F5.toInt(),0xFF205B92.toInt(),0xFFD2F1FF.toInt(),0xFF102B43.toInt()),
+        GiftPalette("Indigo Dye",0xFF4057A2.toInt(),0xFF151C4D.toInt(),0xFFAAB8FF.toInt(),Color.WHITE),
+        GiftPalette("AnyLight",0xFFE9E7D8.toInt(),0xFF878A7A.toInt(),Color.WHITE,0xFF20221D.toInt()),
+        GiftPalette("Olive",0xFF9A9A50.toInt(),0xFF45451F.toInt(),0xFFD8D99A.toInt(),Color.WHITE),
+        GiftPalette("Cappuccino",0xFFB78A6C.toInt(),0xFF50382D.toInt(),0xFFE8C9AE.toInt(),Color.WHITE),
+        GiftPalette("Mint Green",0xFF73C9A7.toInt(),0xFF205D4C.toInt(),0xFFC8F5E3.toInt(),0xFF14392F.toInt()),
+        GiftPalette("Coral Red",0xFFFF786C.toInt(),0xFF8E2E36.toInt(),0xFFFFD0C7.toInt(),Color.WHITE),
+        GiftPalette("Pacific Green",0xFF36A98A.toInt(),0xFF124B43.toInt(),0xFFA3E9D2.toInt(),Color.WHITE),
+        GiftPalette("Aquamarine",0xFF54C8C4.toInt(),0xFF1B5966.toInt(),0xFFCBFFFF.toInt(),0xFF10343A.toInt()),
+        GiftPalette("Sapphire",0xFF3979D8.toInt(),0xFF102D70.toInt(),0xFFB4D4FF.toInt(),Color.WHITE),
+        GiftPalette("Navy Blue",0xFF34527A.toInt(),0xFF101D35.toInt(),0xFF9CB9DE.toInt(),Color.WHITE),
+        GiftPalette("Steel Grey",0xFF8C9AA5.toInt(),0xFF3A444C.toInt(),0xFFD8E1E7.toInt(),Color.WHITE),
+        GiftPalette("Rosewood",0xFF9B5264.toInt(),0xFF431E32.toInt(),0xFFE8AFC0.toInt(),Color.WHITE),
+        GiftPalette("Caramel",0xFFC18A4F.toInt(),0xFF633A20.toInt(),0xFFFFD6A0.toInt(),Color.WHITE),
+        GiftPalette("Orange",0xFFFF9A35.toInt(),0xFF8A3D16.toInt(),0xFFFFD8A3.toInt(),Color.WHITE),
+        GiftPalette("English Violet",0xFF8860A8.toInt(),0xFF352044.toInt(),0xFFD7B9F0.toInt(),Color.WHITE),
+        GiftPalette("Turquoise",0xFF25BDB8.toInt(),0xFF07565D.toInt(),0xFFB2FFFA.toInt(),0xFF10343A.toInt()),
+        GiftPalette("Neon Blue",0xFF347BFF.toInt(),0xFF142A82.toInt(),0xFFB6D0FF.toInt(),Color.WHITE),
+        GiftPalette("Moonstone",0xFF9CAFC3.toInt(),0xFF43566D.toInt(),0xFFE4F0FF.toInt(),Color.WHITE),
+        GiftPalette("French Blue",0xFF548AC7.toInt(),0xFF1E3B70.toInt(),0xFFBBD8FF.toInt(),Color.WHITE),
+        GiftPalette("Khaki Green",0xFF9B9360.toInt(),0xFF4D472C.toInt(),0xFFE3D9A3.toInt(),Color.WHITE),
+        GiftPalette("Pistachio",0xFFB2C96D.toInt(),0xFF52632E.toInt(),0xFFEAF5B8.toInt(),0xFF263016.toInt()),
+        GiftPalette("Chocolate",0xFF855A48.toInt(),0xFF301C1A.toInt(),0xFFD5A68C.toInt(),Color.WHITE),
+        GiftPalette("Lavender",0xFFB39AE5.toInt(),0xFF514078.toInt(),0xFFE9DFFF.toInt(),0xFF30234D.toInt()),
+        GiftPalette("Purple",0xFF9854C9.toInt(),0xFF3D1B66.toInt(),0xFFE0B6FF.toInt(),Color.WHITE),
+        GiftPalette("Shamrock Green",0xFF36A96A.toInt(),0xFF12472F.toInt(),0xFFB5F2CB.toInt(),Color.WHITE),
+        GiftPalette("Burgundy",0xFF923B56.toInt(),0xFF3D1429.toInt(),0xFFE6A5B8.toInt(),Color.WHITE),
+        GiftPalette("Pine Green",0xFF287C61.toInt(),0xFF0D352B.toInt(),0xFFA3E1C9.toInt(),Color.WHITE),
+        GiftPalette("Roman Silver",0xFFB3B7BC.toInt(),0xFF555B64.toInt(),0xFFECEFF2.toInt(),0xFF24282D.toInt()),
+        GiftPalette("Satin Gold",0xFFE2BC69.toInt(),0xFF79501C.toInt(),0xFFFFE9B5.toInt(),0xFF3A2810.toInt()),
+        GiftPalette("Cobalt Blue",0xFF315FC4.toInt(),0xFF12265F.toInt(),0xFFAFC5FF.toInt(),Color.WHITE),
+        GiftPalette("Chestnut",0xFF995E42.toInt(),0xFF47251E.toInt(),0xFFE3B69B.toInt(),Color.WHITE),
+        GiftPalette("Carrot Juice",0xFFFF8D37.toInt(),0xFF8C3A17.toInt(),0xFFFFD3A1.toInt(),Color.WHITE),
+        GiftPalette("Battleship Grey",0xFF727E87.toInt(),0xFF303940.toInt(),0xFFD0D9DF.toInt(),Color.WHITE),
+        GiftPalette("Amber",0xFFFFB02E.toInt(),0xFF82430E.toInt(),0xFFFFE0A0.toInt(),Color.WHITE),
+        GiftPalette("Pure Gold",0xFFFFD36A.toInt(),0xFF8B5A16.toInt(),0xFFFFF0BC.toInt(),0xFF3D290D.toInt()),
+        GiftPalette("Pacific Cyan",0xFF27B7C9.toInt(),0xFF0D4C68.toInt(),0xFFB6F5FF.toInt(),Color.WHITE),
+        GiftPalette("Azure Blue",0xFF3F9BE8.toInt(),0xFF164A83.toInt(),0xFFC5E6FF.toInt(),Color.WHITE),
+        GiftPalette("Fandango",0xFFD04B9B.toInt(),0xFF5D1D62.toInt(),0xFFFFB9E4.toInt(),Color.WHITE),
+        GiftPalette("Cyberpunk",0xFFEC4BB8.toInt(),0xFF3A1C75.toInt(),0xFFFFC4F1.toInt(),Color.WHITE),
+        GiftPalette("Hunter Green",0xFF386B4A.toInt(),0xFF142F25.toInt(),0xFFB5E4C1.toInt(),Color.WHITE),
+        GiftPalette("Lemongrass",0xFFC7D65E.toInt(),0xFF586124.toInt(),0xFFF2F8B5.toInt(),0xFF303616.toInt()),
+        GiftPalette("Persimmon",0xFFE56A42.toInt(),0xFF702B25.toInt(),0xFFFFC1A8.toInt(),Color.WHITE),
+        GiftPalette("Dark Lilac",0xFF7652A5.toInt(),0xFF2D1A51.toInt(),0xFFD1B7F5.toInt(),Color.WHITE),
+        GiftPalette("Emerald",0xFF159B72.toInt(),0xFF064C3A.toInt(),0xFF9DF2D0.toInt(),Color.WHITE),
+        GiftPalette("Jade Green",0xFF35A98A.toInt(),0xFF124E43.toInt(),0xFFB6F3DF.toInt(),Color.WHITE),
+        GiftPalette("Mystic Pearl",0xFFE7DCEB.toInt(),0xFF77627F.toInt(),0xFFFFF6FF.toInt(),0xFF33243A.toInt()),
+        GiftPalette("Malachite",0xFF18A66B.toInt(),0xFF075337.toInt(),0xFFB5FFD7.toInt(),Color.WHITE),
+        GiftPalette("Deep Cyan",0xFF168D9E.toInt(),0xFF073B52.toInt(),0xFF9DEEFF.toInt(),Color.WHITE),
+        GiftPalette("Camo Green",0xFF65734B.toInt(),0xFF273325.toInt(),0xFFC6D4A2.toInt(),Color.WHITE),
+        GiftPalette("Ranger Green",0xFF60765A.toInt(),0xFF263B2C.toInt(),0xFFC0D8B6.toInt(),Color.WHITE),
+        GiftPalette("Tomato",0xFFE34D42.toInt(),0xFF6D1D25.toInt(),0xFFFFC0B8.toInt(),Color.WHITE),
+        GiftPalette("Light Olive",0xFFA5A36B.toInt(),0xFF4B4B2C.toInt(),0xFFE8E5B0.toInt(),Color.WHITE),
+        GiftPalette("Fire Engine",0xFFE23D46.toInt(),0xFF721D2B.toInt(),0xFFFFB9BD.toInt(),Color.WHITE),
+        GiftPalette("Gunship Green",0xFF596B5B.toInt(),0xFF24372D.toInt(),0xFFC1D2C2.toInt(),Color.WHITE),
+        GiftPalette("Mexican Pink",0xFFEC5B9D.toInt(),0xFF78204F.toInt(),0xFFFFC7E0.toInt(),Color.WHITE),
+        GiftPalette("Rifle Green",0xFF485C4C.toInt(),0xFF192B25.toInt(),0xFFB7CDBB.toInt(),Color.WHITE),
+        GiftPalette("Seal Brown",0xFF79523F.toInt(),0xFF33221E.toInt(),0xFFD2AE91.toInt(),Color.WHITE),
+        GiftPalette("Tactical Pine",0xFF315D4D.toInt(),0xFF102E28.toInt(),0xFFA4D3BE.toInt(),Color.WHITE),
+        GiftPalette("Burnt Sienna",0xFFC46B4D.toInt(),0xFF542B27.toInt(),0xFFF1B79C.toInt(),Color.WHITE),
+        GiftPalette("Carmine",0xFFB92F50.toInt(),0xFF4C1529.toInt(),0xFFF5A6BA.toInt(),Color.WHITE),
+        GiftPalette("Celtic Blue",0xFF3E83C8.toInt(),0xFF19365F.toInt(),0xFFB7D9FF.toInt(),Color.WHITE),
+        GiftPalette("Dark Green",0xFF276044.toInt(),0xFF0C2B20.toInt(),0xFFA4D6B5.toInt(),Color.WHITE),
+        GiftPalette("Feldgrau",0xFF66736B.toInt(),0xFF28352F.toInt(),0xFFC5D0C9.toInt(),Color.WHITE),
+        GiftPalette("French Violet",0xFF8053A8.toInt(),0xFF311C50.toInt(),0xFFD8B9F2.toInt(),Color.WHITE),
+        GiftPalette("Gunmetal",0xFF59616C.toInt(),0xFF20252D.toInt(),0xFFC0CAD6.toInt(),Color.WHITE),
+        GiftPalette("Marine Blue",0xFF315A87.toInt(),0xFF11243F.toInt(),0xFFAAC8E8.toInt(),Color.WHITE),
+        GiftPalette("Mustard",0xFFD4A53D.toInt(),0xFF6C4818.toInt(),0xFFFFE1A0.toInt(),0xFF38270D.toInt()),
+        GiftPalette("Old Gold",0xFFC39A43.toInt(),0xFF61451D.toInt(),0xFFFFE4A2.toInt(),0xFF30230D.toInt()),
+        GiftPalette("Black",0xFF303236.toInt(),0xFF090A0C.toInt(),0xFF7D858F.toInt(),Color.WHITE),
+        GiftPalette("Arctic Ice",0xFFB6E2F2.toInt(),0xFF315C78.toInt(),0xFFE9FAFF.toInt(),0xFF142D3A.toInt()),
+        GiftPalette("Solar Flare",0xFFFFB84D.toInt(),0xFF8A2E22.toInt(),0xFFFFE5A8.toInt(),Color.WHITE),
+        GiftPalette("Obsidian Violet",0xFF553A75.toInt(),0xFF100E1C.toInt(),0xFFC6A2F2.toInt(),Color.WHITE),
+        GiftPalette("Glacier Mint",0xFF9DE8D2.toInt(),0xFF276B68.toInt(),0xFFE2FFF4.toInt(),0xFF163B37.toInt()),
+        GiftPalette("Solaris",0xFFFFD27D.toInt(),0xFFB34C37.toInt(),0xFFFFF0C2.toInt(),0xFF49271A.toInt()),
+        GiftPalette("Deep Space",0xFF384B72.toInt(),0xFF090D1B.toInt(),0xFF9EB9F2.toInt(),Color.WHITE),
+        GiftPalette("Aurora",0xFF5CC9A7.toInt(),0xFF433A83.toInt(),0xFFD3FFE9.toInt(),Color.WHITE),
+        GiftPalette("Blood Moon",0xFFB44750.toInt(),0xFF240E1A.toInt(),0xFFFFB6A8.toInt(),Color.WHITE),
+        GiftPalette("Opal",0xFFC9D7E7.toInt(),0xFF746A9D.toInt(),0xFFFFF5FF.toInt(),0xFF29243B.toInt()),
+        GiftPalette("Graphite",0xFF626B75.toInt(),0xFF15191F.toInt(),0xFFD2DAE2.toInt(),Color.WHITE),
+        GiftPalette("Lava",0xFFFF7048.toInt(),0xFF491426.toInt(),0xFFFFC18E.toInt(),Color.WHITE),
+        GiftPalette("Blueberry",0xFF6375D6.toInt(),0xFF20234E.toInt(),0xFFD1D8FF.toInt(),Color.WHITE),
+        GiftPalette("Peach Pearl",0xFFFFC6A8.toInt(),0xFF8D5263.toInt(),0xFFFFF0E5.toInt(),0xFF3C2630.toInt()),
+        GiftPalette("Glowing Moss",0xFF8DAE62.toInt(),0xFF263B2B.toInt(),0xFFE1F6A9.toInt(),0xFF1D2A1C.toInt()),
+        GiftPalette("Cosmic Pink",0xFFE76AB5.toInt(),0xFF37205D.toInt(),0xFFFFD3F1.toInt(),Color.WHITE),
+        GiftPalette("Frozen Steel",0xFF9AB4C7.toInt(),0xFF344B63.toInt(),0xFFE8F7FF.toInt(),0xFF172C3C.toInt()),
+        GiftPalette("Royal Teal",0xFF218F91.toInt(),0xFF102D42.toInt(),0xFFB5F4E9.toInt(),Color.WHITE),
+        GiftPalette("Velvet Red",0xFFB94C63.toInt(),0xFF42182D.toInt(),0xFFFFC0C9.toInt(),Color.WHITE),
+        GiftPalette("Lemon Ice",0xFFE0E887.toInt(),0xFF68713B.toInt(),0xFFF9FFD2.toInt(),0xFF30351B.toInt()),
+        GiftPalette("Neon Orchid",0xFFD34DDB.toInt(),0xFF39165D.toInt(),0xFFFFC7FF.toInt(),Color.WHITE)
+    )
+
+    private fun tuneColor(color: Int): Int {
+        val brightness = prefs.getInt("backdrop_brightness", 0).coerceIn(-70, 70)
+        val r = (Color.red(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val g = (Color.green(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val b = (Color.blue(color) + brightness * 1.7f).toInt().coerceIn(0,255)
+        val saturation = prefs.getInt("backdrop_saturation", 100).coerceIn(0,180) / 100f
+        val gray = (r * .299f + g * .587f + b * .114f)
+        return Color.rgb((gray+(r-gray)*saturation).toInt().coerceIn(0,255),(gray+(g-gray)*saturation).toInt().coerceIn(0,255),(gray+(b-gray)*saturation).toInt().coerceIn(0,255))
+    }
+
+    private inner class GiftBackdropDrawable(
+        private val palette: GiftPalette,
+        private val radius: Int = 0,
+        private val borderColor: Int = Color.TRANSPARENT,
+        private val applyGlow: Boolean = true,
+        private val applyTuning: Boolean = true
+    ) : android.graphics.drawable.Drawable() {
+        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            if (b.width() <= 0 || b.height() <= 0) return
+            val save = canvas.save()
+            val path = android.graphics.Path().apply {
+                addRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), android.graphics.Path.Direction.CW)
+            }
+            canvas.clipPath(path)
+            // Palette previews stay at their original colors, independent of backdrop tuning.
+            val c1 = if (applyTuning) tuneColor(palette.center) else palette.center
+            val c2 = if (applyTuning) tuneColor(palette.edge) else palette.edge
+            val c3 = if (applyTuning) tuneColor(Color.rgb(7,9,12)) else Color.rgb(7,9,12)
+            val angle = prefs.getInt("backdrop_gradient", 0)
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val coords = when(angle) {
+                1 -> floatArrayOf(b.left.toFloat(),cy,b.right.toFloat(),cy)
+                2 -> floatArrayOf(b.left.toFloat(),b.top.toFloat(),b.right.toFloat(),b.bottom.toFloat())
+                3 -> floatArrayOf(b.left.toFloat(),b.bottom.toFloat(),b.right.toFloat(),b.top.toFloat())
+                else -> floatArrayOf(cx,b.top.toFloat(),cx,b.bottom.toFloat())
+            }
+            p.shader = android.graphics.LinearGradient(coords[0],coords[1],coords[2],coords[3],intArrayOf(c1,c2,c3),null,android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(b,p)
+            p.shader = null
+
+            val glow = if (applyGlow) prefs.getInt("backdrop_glow", 45).coerceIn(0,100) else 0
+            if (glow > 0) {
+                val glowColor = if (applyTuning) tuneColor(palette.symbol) else palette.symbol
+                p.shader = android.graphics.RadialGradient(b.left + b.width()*.76f,b.top + b.height()*.18f,
+                    b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(glowColor),Color.green(glowColor),Color.blue(glowColor)),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
+                canvas.drawRect(b,p)
+                p.shader = null
+            }
+
+            val opacity = prefs.getInt("backdrop_pattern_opacity", 24).coerceIn(0,100)
+            val style = prefs.getInt("backdrop_pattern", 0)
+            if (opacity > 0) {
+                p.color = if (applyTuning) tuneColor(palette.symbol) else palette.symbol
+                p.alpha = opacity * 2
+                p.style = android.graphics.Paint.Style.STROKE
+                p.strokeWidth = (1.0f + opacity / 70f) * resources.displayMetrics.density
+                val step = (42 * resources.displayMetrics.density).coerceAtLeast(25f)
+                when(style) {
+                    0 -> {
+                        var y=b.top.toFloat()-step
+                        while(y<b.bottom+step) { var x=b.left.toFloat()-step; while(x<b.right+step) { canvas.drawCircle(x,y,step*.2f,p); x+=step }; y+=step }
+                    }
+                    1 -> {
+                        var y=b.top.toFloat()-step
+                        while(y<b.bottom+step) { canvas.drawLine(b.left.toFloat(),y,b.right.toFloat(),y+step,p); y+=step }
+                    }
+                    2 -> {
+                        var y=b.top.toFloat(); while(y<b.bottom) { canvas.drawLine(b.left.toFloat(),y,b.right.toFloat(),y,p); y+=step*.55f }
+                        var x=b.left.toFloat(); while(x<b.right) { canvas.drawLine(x,b.top.toFloat(),x,b.bottom.toFloat(),p); x+=step*.55f }
+                    }
+                    3 -> {
+                        var y=b.top.toFloat()+step/2; var row=0
+                        while(y<b.bottom) { var x=b.left.toFloat()+step/2+(if(row%2==0)0f else step/2); while(x<b.right) { canvas.drawLine(x-step*.12f,y,x+step*.12f,y,p); canvas.drawLine(x,y-step*.12f,x,y+step*.12f,p); x+=step }; y+=step; row++ }
+                    }
+                    4 -> {
+                        var y=b.top.toFloat(); while(y<b.bottom) { var x=b.left.toFloat(); while(x<b.right) { canvas.drawCircle(x,y,step*.08f,p); x+=step }; y+=step }
+                    }
+                }
+                p.style = android.graphics.Paint.Style.FILL
+            }
+            if (borderColor != Color.TRANSPARENT) {
+                p.alpha=255; p.color=borderColor; p.style=android.graphics.Paint.Style.STROKE
+                p.strokeWidth=1.4f*resources.displayMetrics.density
+                canvas.drawRoundRect(b.left.toFloat(),b.top.toFloat(),b.right.toFloat(),b.bottom.toFloat(),radius.toFloat(),radius.toFloat(),p)
+            }
+            p.style=android.graphics.Paint.Style.FILL
+            canvas.restoreToCount(save)
+        }
+        override fun setAlpha(alpha: Int) { p.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { p.colorFilter = colorFilter }
+        @Suppress("DEPRECATION")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private fun softenWallpaper(source: android.graphics.Bitmap, amount: Int): android.graphics.Bitmap {
+        if (amount <= 0) return source
+        val factor = 1f + amount.coerceIn(0, 20) / 5f
+        val smallWidth = (source.width / factor).toInt().coerceAtLeast(1)
+        val smallHeight = (source.height / factor).toInt().coerceAtLeast(1)
+        val reduced = android.graphics.Bitmap.createScaledBitmap(source, smallWidth, smallHeight, true)
+        val softened = android.graphics.Bitmap.createScaledBitmap(reduced, source.width, source.height, true)
+        if (reduced !== source && reduced !== softened) reduced.recycle()
+        if (source !== softened) source.recycle()
+        return softened
+    }
+
+    private fun selectedBackdrop(): android.graphics.drawable.Drawable {
+        val uriText = prefs.getString("style_wallpaper_uri", null)
+        if (!uriText.isNullOrBlank()) {
+            try {
+                val uri = Uri.parse(uriText)
+                val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 3 }
+                val bitmap = contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, options)
+                }
+                if (bitmap != null) {
+                    val blur = prefs.getInt("style_wallpaper_blur", 0).coerceIn(0, 20)
+                    val softened = softenWallpaper(bitmap, blur)
+                    val photo = android.graphics.drawable.BitmapDrawable(resources, softened).apply {
+                        gravity = Gravity.FILL
+                    }
+                    val dim = prefs.getInt("style_wallpaper_dim", 28).coerceIn(0, 80)
+                    return android.graphics.drawable.LayerDrawable(arrayOf(
+                        photo,
+                        android.graphics.drawable.ColorDrawable(Color.argb(dim * 255 / 100, 0, 0, 0))
+                    ))
+                }
+            } catch (_: Exception) {}
+        }
+        val name = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        val palette = giftPalettes().firstOrNull { it.name == name } ?: giftPalettes().first()
+        return GiftBackdropDrawable(palette)
+    }
+
+    private fun applyBackdrop() {
+        if (::rootView.isInitialized) {
+            rootView.background = selectedBackdrop()
+            rootView.invalidate()
+        }
+        val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
+        window.statusBarColor = tuneColor(palette.edge)
+        window.navigationBarColor = tuneColor(palette.edge)
+    }
+
+    private fun showInterfaceCustomization() {
+        currentTab = "customization"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        val selected = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
+        giftPalettes().forEach { palette ->
+            val swatch = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = GiftBackdropDrawable(palette, dp(16), if (palette.name == selected) Color.WHITE else Color.argb(55,255,255,255), applyGlow = false, applyTuning = false)
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                addView(label("✦", 19f, palette.text, true))
+                addView(label(palette.name, 14f, palette.text, true).apply { setPadding(dp(10),0,0,0) }, LinearLayout.LayoutParams(0,-2,1f))
+                if (palette.name == selected) addView(label("✓", 18f, palette.text, true))
+                setOnClickListener {
+                    prefs.edit().putString("interface_backdrop", palette.name).apply()
+                    applyBackdrop()
+                    showInterfaceCustomization()
+                }
+            }
+            body.addView(swatch, fullLp(bottom = 7))
+        }
+        body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
+        body.addView(label("ТОНКАЯ НАСТРОЙКА ФОНА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
+        fun addTuning(title: String, key: String, min: Int, max: Int, initial: Int) {
+            body.addView(label(title, 13f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+            val seek = SeekBar(this).apply {
+                this.max = max-min
+                progress = (prefs.getInt(key, initial)-min).coerceIn(0,max-min)
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        if (fromUser) { prefs.edit().putInt(key,value+min).apply(); applyBackdrop() }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            body.addView(seek, fullLp(bottom = 5))
+        }
+        addTuning("Яркость", "backdrop_brightness", -70, 70, 0)
+        addTuning("Насыщенность", "backdrop_saturation", 0, 180, 100)
+        addTuning("Сила свечения", "backdrop_glow", 0, 100, 45)
+        addTuning("Прозрачность узора", "backdrop_pattern_opacity", 0, 100, 24)
+        body.addView(label("ТИП УЗОРА", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(6)) })
+        val patterns = listOf("Круги", "Диагонали", "Сетка", "Звёзды", "Точки")
+        val patternPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, patterns)
+            setSelection(prefs.getInt("backdrop_pattern",0).coerceIn(0,patterns.lastIndex))
+            onItemSelectedListener = object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("backdrop_pattern",position).apply(); applyBackdrop()
+                }
+            }
+        }
+        body.addView(patternPicker, fullLp(bottom = 8))
+        body.addView(label("НАПРАВЛЕНИЕ ГРАДИЕНТА", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val gradients = listOf("Сверху вниз", "Слева направо", "Диагональ ↘", "Диагональ ↗")
+        val gradientPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, gradients)
+            setSelection(prefs.getInt("backdrop_gradient",0).coerceIn(0,3))
+            onItemSelectedListener = object: android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("backdrop_gradient",position).apply(); applyBackdrop()
+                }
+            }
+        }
+        body.addView(gradientPicker, fullLp(bottom = 8))
+        body.addView(actionChip("СБРОСИТЬ НАСТРОЙКИ ФОНА") {
+            prefs.edit().remove("backdrop_brightness").remove("backdrop_saturation").remove("backdrop_glow").remove("backdrop_pattern_opacity").remove("backdrop_pattern").remove("backdrop_gradient").apply()
+            applyBackdrop(); showInterfaceCustomization()
+        }, fullLp(top = 8))
+        body.addView(dividerLine(), fullLp(top = 14, bottom = 12))
+        body.addView(label("СНЕГОПАД", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
+        val snowSwitch = Switch(this).apply {
+            text = "Включить снегопад"
+            setTextColor(white)
+            isChecked = prefs.getBoolean("snow_enabled", false)
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean("snow_enabled", checked).apply()
+                updateSnowControls()
+                snowOverlay?.resetAnimation()
+                setStatus(if (checked) "Снегопад включён" else "Снегопад выключен")
+            }
+        }
+        body.addView(snowSwitch, fullLp(bottom = 8))
+        fun snowSlider(title: String, key: String, min: Int, max: Int, initial: Int, suffix: String = "") {
+            val valueLabel = label("", 12f, muted)
+            fun updateLabel(v: Int) { valueLabel.text = "$title: $v$suffix" }
+            updateLabel(prefs.getInt(key, initial).coerceIn(min, max))
+            body.addView(valueLabel, fullLp(top = 7, bottom = 2))
+            val seek = SeekBar(this).apply {
+                this.max = max - min
+                progress = (prefs.getInt(key, initial).coerceIn(min, max) - min)
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        val v = value + min
+                        updateLabel(v)
+                        if (fromUser) {
+                            prefs.edit().putInt(key, v).apply()
+                            snowOverlay?.resetAnimation()
+                        }
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            body.addView(seek, fullLp(bottom = 4))
+        }
+        snowSlider("Скорость падения", "snow_speed", 30, 300, 100, "%")
+        snowSlider("Размер снежинок", "snow_size", 1, 8, 3, " dp")
+        snowSlider("Накопление снега", "snow_accumulation_rate", 0, 100, 35, "%")
+        body.addView(label("КАЧЕСТВО / КОЛИЧЕСТВО ЧАСТИЦ", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(6)) })
+        val qualityOptions = listOf("Экономное · 35", "Стандартное · 75", "Высокое · 130", "Максимальное · 180")
+        val qualityPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, qualityOptions)
+            setSelection(prefs.getInt("snow_quality", 1).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("snow_quality", 1) != position) {
+                        prefs.edit().putInt("snow_quality", position).apply()
+                        snowOverlay?.resetAnimation()
+                    }
+                }
+            }
+        }
+        body.addView(qualityPicker, fullLp(bottom = 8))
+        body.addView(label("ВИД СНЕЖИНОК", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val snowStyles = listOf("Классические", "Кристаллы", "Звёздочки", "Мягкие хлопья")
+        val snowStylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, snowStyles)
+            setSelection(prefs.getInt("snow_style", 0).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("snow_style", 0) != position) {
+                        prefs.edit().putInt("snow_style", position).apply()
+                        snowOverlay?.invalidate()
+                    }
+                }
+            }
+        }
+        body.addView(snowStylePicker, fullLp(bottom = 8))
+        body.addView(label("ШРИФТ И ТЕКСТ", 10f, accent, true).apply { setPadding(0, dp(14), 0, dp(8)) })
+        val fontFamilies = listOf("Системный" to "sans-serif", "Современный" to "sans-serif-medium", "Тонкий" to "sans-serif-light", "Узкий" to "sans-serif-condensed", "С засечками" to "serif", "Моноширинный" to "monospace")
+        val familyPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontFamilies.map { it.first })
+            setSelection(fontFamilies.indexOfFirst { it.second == (prefs.getString("font_family", "sans-serif") ?: "sans-serif") }.coerceAtLeast(0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putString("font_family", fontFamilies[position].second).apply()
+                    applyTypography(rootView)
+                }
+            }
+        }
+        body.addView(label("Семейство шрифта", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        body.addView(familyPicker, fullLp(bottom = 8))
+        val fontStyles = listOf("Обычный", "Жирный", "Курсив", "Жирный курсив")
+        val stylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontStyles)
+            setSelection(prefs.getInt("font_style", 0).coerceIn(0, 3))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("font_style", position).apply()
+                    applyTypography(rootView)
+                }
+            }
+        }
+        body.addView(label("Начертание", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        body.addView(stylePicker, fullLp(bottom = 8))
+        val fontColors = listOf("Белый" to Color.rgb(240,242,243), "Ледяной" to Color.rgb(180,225,235), "Мятный" to Color.rgb(170,225,205), "Лавандовый" to Color.rgb(205,190,245), "Тёплый" to Color.rgb(245,220,190), "Серебро" to Color.rgb(185,192,200))
+        val colorPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, fontColors.map { it.first })
+            setSelection(prefs.getInt("font_color_index", 0).coerceIn(0, fontColors.lastIndex))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    prefs.edit().putInt("font_color_index", position).apply()
+                    applyTypography(rootView)
+                }
+            }
+        }
+        body.addView(label("Цвет основного текста", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        body.addView(colorPicker, fullLp(bottom = 8))
+        val fontSizeLabel = label("", 12f, muted)
+        fun updateFontSize(v: Int) { fontSizeLabel.text = "Размер текста: $v%" }
+        updateFontSize(prefs.getInt("font_scale", 100).coerceIn(75, 145))
+        body.addView(fontSizeLabel, fullLp(top = 7, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 70
+            progress = prefs.getInt("font_scale", 100).coerceIn(75,145) - 75
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    val v = value + 75
+                    updateFontSize(v)
+                    if (fromUser) { prefs.edit().putInt("font_scale", v).apply(); applyTypography(rootView) }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 8))
+        body.addView(actionChip("СБРОСИТЬ ШРИФТ") {
+            prefs.edit().remove("font_family").remove("font_style").remove("font_color_index").remove("font_scale").apply()
+            applyTypography(rootView); showInterfaceCustomization()
+        }, fullLp(top = 4, bottom = 8))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 8))
+        animateScreen()
+    }
+
+    private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
+
+    private inner class SnowOverlay(context: Context) : View(context) {
+        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val flakes = mutableListOf<SnowFlake>()
+        private var lastFrame = 0L
+        private var randomSeed = 9173
+        private var contactCharge = 0f
+        private var sweepX = -1f
+        private var removalAnimator: android.animation.ValueAnimator? = null
+
+        init {
+            setWillNotDraw(false)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
+        }
+
+        private fun randomUnit(): Float {
+            randomSeed = (randomSeed * 1103515245 + 12345) and 0x7fffffff
+            return randomSeed.toFloat() / Int.MAX_VALUE.toFloat()
+        }
+
+        fun resetAnimation() {
+            flakes.clear()
+            lastFrame = 0L
+            contactCharge = 0f
+            invalidate()
+        }
+
+        fun startSnowRemoval() {
+            if (removalAnimator?.isRunning == true) return
+            if (prefs.getInt("snow_accumulation", 0) <= 0) {
+                setStatus("Снег ещё не накопился")
+                return
+            }
+            if (width <= 0) return
+            removalAnimator?.cancel()
+            val density = resources.displayMetrics.density
+            sweepX = width.toFloat() + dp(12)
+            removalAnimator = android.animation.ValueAnimator.ofFloat(width.toFloat() + dp(12), -dp(70).toFloat()).apply {
+                duration = 2100L
+                interpolator = android.view.animation.LinearInterpolator()
+                addUpdateListener { animation ->
+                    sweepX = animation.animatedValue as Float
+                    snowMachineButton?.translationX = sweepX - width + dp(68).toFloat()
+                    invalidate()
+                }
+                addListener(object : android.animation.AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: android.animation.Animator) {
+                        prefs.edit().putInt("snow_accumulation", 0).apply()
+                        contactCharge = 0f
+                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
+                        sweepX = -1f
+                        snowMachineButton?.translationX = 0f
+                        invalidate()
+                        setStatus("Снег убран")
+                    }
+                })
+                start()
+            }
+        }
+
+        private fun targetCount(): Int = when (prefs.getInt("snow_quality", 1).coerceIn(0,3)) {
+            0 -> 35
+            1 -> 75
+            2 -> 130
+            else -> 180
+        }
+
+        private fun createFlake(): SnowFlake {
+            val w = width.coerceAtLeast(1).toFloat()
+            val h = height.coerceAtLeast(1).toFloat()
+            val size = prefs.getInt("snow_size", 3).coerceIn(1,8) * resources.displayMetrics.density
+            return SnowFlake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
+
+            val now = System.nanoTime()
+            val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
+            lastFrame = now
+            val density = resources.displayMetrics.density
+            val speed = prefs.getInt("snow_speed", 100).coerceIn(30,300) / 100f
+            val count = targetCount()
+            while (flakes.size < count) flakes.add(createFlake())
+            while (flakes.size > count) flakes.removeAt(flakes.lastIndex)
+
+            var level = prefs.getInt("snow_accumulation", 0).coerceIn(0,100)
+            val growthRate = prefs.getInt("snow_accumulation_rate",35).coerceIn(0,100)
+            val style = prefs.getInt("snow_style", 0).coerceIn(0,3)
+            val alpha = if (style == 3) 125 else 220
+            paint.color = Color.argb(alpha, 245, 250, 255)
+            paint.style = android.graphics.Paint.Style.FILL
+
+            flakes.forEachIndexed { index, flake ->
+                flake.phase += dt * (1.2f + index%5*.18f)
+                flake.x += (flake.vx + kotlin.math.sin(flake.phase)*10f) * dt * speed * density
+                flake.y += flake.vy * dt * speed
+
+                if (flake.x < -20f || flake.x > width+20f) {
+                    val fresh = createFlake()
+                    flake.x = fresh.x; flake.y = -fresh.radius*2
+                    flake.vx = fresh.vx; flake.vy = fresh.vy; flake.phase = fresh.phase; flake.radius = fresh.radius
+                } else {
+                    val xRatio = (flake.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(xRatio * Math.PI.toFloat() * 2f) * .14f
+                    val snowBase = height * (.004f + level/100f*.12f)
+                    val surfaceY = height - snowBase * surfaceFactor
+                    if (flake.y + flake.radius >= surfaceY) {
+                        // Accumulation is driven only by actual flake-to-surface collisions.
+                        if (removalAnimator?.isRunning != true && growthRate > 0 && level < 100) {
+                            contactCharge += growthRate / 350f
+                            if (contactCharge >= 1f) {
+                                val increase = contactCharge.toInt()
+                                contactCharge -= increase
+                                level = (level + increase).coerceAtMost(100)
+                                prefs.edit().putInt("snow_accumulation", level).apply()
+                            }
+                        }
+                        val fresh = createFlake()
+                        flake.x = fresh.x
+                        flake.y = -fresh.radius * 2f
+                        flake.vx = fresh.vx
+                        flake.vy = fresh.vy
+                        flake.phase = fresh.phase
+                        flake.radius = fresh.radius
+                    }
+                }
+
+                when (style) {
+                    1 -> {
+                        paint.strokeWidth = (flake.radius*.42f).coerceAtLeast(1f)
+                        paint.strokeCap = android.graphics.Paint.Cap.ROUND
+                        paint.style = android.graphics.Paint.Style.STROKE
+                        canvas.save()
+                        canvas.rotate(flake.phase*18f, flake.x, flake.y)
+                        canvas.drawLine(flake.x-flake.radius,flake.y,flake.x+flake.radius,flake.y,paint)
+                        canvas.drawLine(flake.x,flake.y-flake.radius,flake.x,flake.y+flake.radius,paint)
+                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y-flake.radius*.7f,flake.x+flake.radius*.7f,flake.y+flake.radius*.7f,paint)
+                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y+flake.radius*.7f,flake.x+flake.radius*.7f,flake.y-flake.radius*.7f,paint)
+                        canvas.restore()
+                        paint.style = android.graphics.Paint.Style.FILL
+                    }
+                    2 -> {
+                        val path = android.graphics.Path()
+                        for (p in 0 until 10) {
+                            val radius = if (p%2==0) flake.radius*1.5f else flake.radius*.55f
+                            val angle = -Math.PI/2 + p*Math.PI/5
+                            val px = flake.x + kotlin.math.cos(angle).toFloat()*radius
+                            val py = flake.y + kotlin.math.sin(angle).toFloat()*radius
+                            if (p==0) path.moveTo(px,py) else path.lineTo(px,py)
+                        }
+                        path.close()
+                        canvas.drawPath(path,paint)
+                    }
+                    else -> canvas.drawCircle(flake.x, flake.y, flake.radius*(if(style==3) 1.25f else 1f), paint)
+                }
+            }
+
+            if (level > 0) {
+                val base = height * (.004f + level/100f*.12f)
+                val mound = android.graphics.Path()
+                for (step in 0..48) {
+                    val x = width * (step / 48f)
+                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
+                    var remaining = 1f
+                    if (sweepX >= 0f && x > sweepX) {
+                        val behindTractor = x - sweepX
+                        remaining = (1f - behindTractor / dp(72).toFloat()).coerceIn(0f, 1f)
+                    }
+                    val y = height - base * surfaceFactor * remaining
+                    if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
+                }
+                mound.lineTo(width.toFloat(), height.toFloat())
+                mound.lineTo(0f, height.toFloat())
+                mound.close()
+                paint.style = android.graphics.Paint.Style.FILL
+                paint.color = Color.argb(215,238,247,255)
+                canvas.drawPath(mound,paint)
+
+                paint.color = Color.argb(210,255,255,255)
+                for (i in 0 until 24) {
+                    val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
+                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
+                    var remaining = 1f
+                    if (sweepX >= 0f && x > sweepX) remaining = (1f - (x-sweepX)/dp(72).toFloat()).coerceIn(0f,1f)
+                    val y = height - base * surfaceFactor * remaining
+                    if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
+                }
+            }
+            if (sweepX >= 0f) {
+                // The tractor moves right-to-left and throws loose snow forward, to the left.
+                paint.color = Color.argb(225, 245, 250, 255)
+                paint.strokeWidth = (1.2f * density).coerceAtLeast(1f)
+                paint.strokeCap = android.graphics.Paint.Cap.ROUND
+                paint.style = android.graphics.Paint.Style.STROKE
+                val snowBase = height * (.004f + level/100f*.12f)
+                for (i in 0 until 22) {
+                    val travel = ((i * 31f + now / 5_000_000f) % dp(125).toFloat())
+                    val x = sweepX - dp(8).toFloat() - travel
+                    if (x < 0f || x > width) continue
+                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
+                    val y = height - snowBase * surfaceFactor - dp(3 + i % 5).toFloat()
+                    val length = dp(8 + i % 7).toFloat()
+                    canvas.drawLine(x, y, x - length, y - dp(1 + i % 3).toFloat(), paint)
+                }
+                paint.style = android.graphics.Paint.Style.FILL
+            }
+            postInvalidateOnAnimation()
+        }
+    }
+
+    private fun dividerLine(): View = View(this).apply { setBackgroundColor(Color.argb(55,255,255,255)) }
+
+    private fun showVoiceSettings() {
+        currentTab = "voice"
+        updateSnowControls()
+        body.removeAllViews()
+        body.addView(label("НАСТРОЙКИ ОЗВУЧКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Голос VOX", 30f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
+        body.addView(label("Выбран стиль: максимально естественный мужской голос, спокойная подача, чуть ниже стандартной высоты.", 13f, muted).apply { setPadding(0, 0, 0, dp(18)) })
+        val voices = tts?.voices?.filter { it.locale.language == "ru" }?.sortedWith(
+            compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency }.thenBy { it.name }
+        ) ?: emptyList()
+        val selected = prefs.getString("tts_voice", "") ?: ""
+        if (voices.isEmpty()) {
+            body.addView(card().apply {
+                addView(label("Русские голоса не найдены", 14f, white, true))
+                addView(label("Установи русский голос в настройках синтеза речи Android или Google Speech Services.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+            }, fullLp(bottom = 12))
+        } else {
+            val current = voices.firstOrNull { it.name == selected } ?: voices.first()
+            body.addView(card().apply {
+                addView(label("ТЕКУЩИЙ ГОЛОС", 9f, muted, true))
+                addView(label(current.name, 14f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+                addView(label("Доступен на этом телефоне · качество " + current.quality + "/500", 11f, muted))
+            }, fullLp(bottom = 12))
+            body.addView(actionChip("Выбрать голос Android") {
+                val names = voices.map { voice ->
+                    val quality = if (voice.quality >= android.speech.tts.Voice.QUALITY_HIGH) "высокое качество" else "стандартный"
+                    voice.name + " · " + quality
+                }.toTypedArray()
+                AlertDialog.Builder(this)
+                    .setTitle("Русские голоса")
+                    .setItems(names) { _, which ->
+                        val chosen = voices[which]
+                        prefs.edit().putString("tts_voice", chosen.name).apply()
+                        applyPreferredVoice()
+                        setStatus("Голос обновлён")
+                        showVoiceSettings()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }, fullLp(bottom = 10))
+        }
+        body.addView(card().apply {
+            addView(label("ElevenLabs Nikolay", 15f, white, true))
+            addView(label("Именно голос ElevenLabs нельзя получить из системного TTS. Для прямой интеграции понадобится API-ключ ElevenLabs и интернет-доступ. Пока VOX выбирает самый качественный доступный русский голос Android и хранит выбор локально.", 12f, muted).apply { setPadding(0, dp(6), 0, 0) })
+        }, fullLp(bottom = 12))
+        body.addView(actionChip("Проверить звучание") { speak("Привет. Я VOX. Готов выполнять твои команды.") }, fullLp(bottom = 12))
+        animateScreen()
+    }
+
+    private fun applyPreferredVoice() {
+        val engine = tts ?: return
+        val saved = prefs.getString("tts_voice", "") ?: ""
+        val voices = engine.voices?.filter { it.locale.language == "ru" } ?: emptySet()
+        val chosen = voices.firstOrNull { it.name == saved }
+            ?: voices.sortedWith(compareByDescending<android.speech.tts.Voice> { it.quality }.thenBy { it.latency }).firstOrNull()
+        if (chosen != null) engine.voice = chosen
+        engine.setSpeechRate(0.94f)
+        engine.setPitch(0.94f)
+    }
+
+    private fun createCommandDialog() {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), 0)
+        }
+        val phrase = EditText(this).apply {
+            hint = "Например: открой рабочее"
+            setSingleLine(true)
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(12)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+        val typeLabel = label("ДЕЙСТВИЕ", 10f, muted, true).apply { setPadding(0, dp(14), 0, dp(6)) }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Открыть приложение", "Открыть Wi-Fi", "Открыть настройки", "Поставить будильник"))
+        }
+        val payload = EditText(this).apply {
+            hint = "Приложение или время, например Telegram / 07:30"
+            setSingleLine(true)
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(12)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+        }
+        box.addView(label("ФРАЗА ДЛЯ АКТИВАЦИИ", 10f, muted, true))
+        box.addView(phrase, fullLp(top = 6))
+        box.addView(typeLabel)
+        box.addView(spinner, fullLp())
+        box.addView(label("ПАРАМЕТР ДЕЙСТВИЯ", 10f, muted, true).apply { setPadding(0, dp(14), 0, dp(6)) })
+        box.addView(payload, fullLp())
+        val dialog = AlertDialog.Builder(this).setTitle("Новая команда")
+            .setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Сохранить", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(muted)
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val p = phrase.text.toString().trim()
+                val v = payload.text.toString().trim()
+                if (p.length < 2) { phrase.error = "Напиши фразу для команды"; return@setOnClickListener }
+                val kind = when (spinner.selectedItemPosition) { 0 -> "app"; 1 -> "wifi"; 2 -> "settings"; else -> "alarm" }
+                if ((kind == "app" || kind == "alarm") && v.isBlank()) { payload.error = "Укажи приложение или время"; return@setOnClickListener }
+                val arr = loadCommands()
+                arr.put(JSONObject().put("phrase", p).put("type", kind).put("value", v))
+                prefs.edit().putString("custom_commands", arr.toString()).apply()
+                dialog.dismiss()
+                setStatus("Команда сохранена на телефоне")
+                if (currentTab == "commands") showCommands()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun loadCommands(): JSONArray = try {
+        JSONArray(prefs.getString("custom_commands", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun deleteCommand(index: Int) {
+        val old = loadCommands()
+        val next = JSONArray()
+        for (i in 0 until old.length()) if (i != index) next.put(old.optJSONObject(i))
+        prefs.edit().putString("custom_commands", next.toString()).apply()
+    }
+
+    private fun actionDescription(item: JSONObject): String = when (item.optString("type")) {
+        "app" -> "Открыть приложение: " + item.optString("value")
+        "wifi" -> "Открыть настройки Wi-Fi"
+        "settings" -> "Открыть настройки телефона"
+        "alarm" -> "Поставить будильник: " + item.optString("value")
+        else -> "Действие"
+    }
+
+    private fun runCustom(item: JSONObject, raw: String) {
+        when (item.optString("type")) {
+            "app" -> launchByName(item.optString("value"))
+            "wifi" -> openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi")
+            "settings" -> openSettings(Settings.ACTION_SETTINGS, "Открываю настройки")
+            "alarm" -> setAlarmFrom(item.optString("value").ifBlank { raw })
+        }
+    }
+
+    private fun openAppsDialog() {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(intent, 0)
+            .map { it.activityInfo.applicationInfo }
+            .distinctBy { it.packageName }
+            .sortedBy { pm.getApplicationLabel(it).toString().lowercase(Locale.getDefault()) }
+        if (apps.isEmpty()) { setStatus("Не нашёл приложений для запуска"); return }
+        val labels = apps.map { pm.getApplicationLabel(it).toString() }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Открыть приложение")
+            .setItems(labels) { _, which ->
+                val app = apps[which]
+                val launch = pm.getLaunchIntentForPackage(app.packageName)
+                if (launch != null) {
+                    startActivity(launch)
+                    setStatus("Открыто: " + labels[which])
+                    addHistory("Открыть " + labels[which], "Выполнено")
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun launchTelegram() {
+        try {
+            val launch = packageManager.getLaunchIntentForPackage("org.telegram.messenger")
+            if (launch != null) {
+                startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                setStatus("Открываю Telegram")
+                addHistory("Открой Telegram", "Приложение запущено")
+                return
+            }
+        } catch (_: Exception) {}
+        launchByName("telegram")
+    }
+
+    private fun launchByName(name: String) {
+        val pm = packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val match = apps.firstOrNull {
+            pm.getApplicationLabel(it.activityInfo.applicationInfo).toString().contains(name, ignoreCase = true) ||
+                it.activityInfo.packageName.contains(name, ignoreCase = true)
+        }
+        if (match != null) {
+            val pkg = match.activityInfo.packageName
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                startActivity(launch)
+                setStatus("Открыто: " + pm.getApplicationLabel(match.activityInfo.applicationInfo))
+                speak("Открываю приложение")
+                return
+            }
+        }
+        setStatus("Не нашёл приложение: $name")
+        speak("Не нашёл приложение $name")
+    }
+
+    private fun openSettings(action: String, message: String) {
+        try {
+            startActivity(Intent(action))
+            setStatus(message)
+            speak(message)
+        } catch (_: Exception) { setStatus("Это действие недоступно на устройстве") }
+    }
+
+    private fun setAlarmFrom(command: String) {
+        val match = Regex("(\\d{1,2})[:.](\\d{2})").find(command)
+        if (match == null) {
+            setStatus("Укажи время, например 07:30")
+            speak("Назови время, например семь тридцать")
+            return
+        }
+        val hour = match.groupValues[1].toIntOrNull() ?: return
+        val minute = match.groupValues[2].toIntOrNull() ?: return
+        if (hour !in 0..23 || minute !in 0..59) { setStatus("Некорректное время"); return }
+        try {
+            val alarm = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_HOUR, hour)
+                putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            }
+            startActivity(alarm)
+            setStatus("Передал будильник системным часам")
+            speak("Открываю создание будильника")
+        } catch (_: Exception) { setStatus("Не удалось открыть приложение часов") }
+    }
+
+    private fun enableFloating() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            try {
+                startActivityForResult(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")), 200)
+            } catch (_: Exception) {
+                setStatus("Не удалось открыть разрешение «Поверх других окон»")
+            }
+        } else {
+            try {
+                startService(Intent(this, FloatingService::class.java))
+                setStatus("Плавающий островок включён")
+            } catch (_: Exception) {
+                setStatus("Не удалось запустить островок")
+            }
+        }
+    }
+
+    private fun disableFloating() {
+        try {
+            stopService(Intent(this, FloatingService::class.java))
+            setStatus("Плавающий островок выключен")
+        } catch (_: Exception) {
+            setStatus("Не удалось выключить островок")
+        }
+    }
+
+    private fun chooseLocalUpdate() {
+        try {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/vnd.android.package-archive"
+            }
+            startActivityForResult(picker, 911)
+        } catch (_: Exception) {
+            setStatus("Не удалось открыть выбор APK-файла")
+        }
+    }
+
+    private fun installLocalUpdate(uri: Uri) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                pendingUpdateUri = uri
+                startActivityForResult(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                    912
+                )
+                setStatus("Разреши установку APK для VOX и вернись сюда")
+                return
+            }
+            backupInstalledApk()
+            val install = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(install)
+        } catch (_: Exception) {
+            setStatus("Не удалось запустить установщик Android")
+        }
+    }
+
+
+    private fun ensureBundledRollbackBackup() {
+        // Seed the last known good signed build on the first launch after this update.
+        val folder = java.io.File(filesDir, "rollback")
+        val backup = java.io.File(folder, "vox_previous.apk")
+        if (backup.exists() && backup.length() > 0L) return
+        try {
+            if (!folder.exists() && !folder.mkdirs()) return
+            assets.open("rollback/vox_previous.apk").use { input ->
+                backup.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            val info = packageManager.getPackageArchiveInfo(backup.absolutePath, 0)
+            if (info != null) {
+                val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                prefs.edit().putLong("rollback_version_code", version)
+                    .putString("rollback_version_name", info.versionName ?: "предыдущая").apply()
+            }
+        } catch (_: Exception) {
+            try { backup.delete() } catch (_: Exception) {}
+        }
+    }
+
+    private fun backupInstalledApk() {
+        try {
+            val source = java.io.File(applicationInfo.sourceDir)
+            if (!source.exists() || source.length() <= 0L) return
+            val folder = java.io.File(filesDir, "rollback")
+            if (!folder.exists() && !folder.mkdirs()) return
+            val target = java.io.File(folder, "vox_previous.apk")
+            source.copyTo(target, overwrite = true)
+            val info = packageManager.getPackageInfo(packageName, 0)
+            val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            prefs.edit().putLong("rollback_version_code", version)
+                .putString("rollback_version_name", info.versionName ?: "неизвестно").apply()
+        } catch (_: Exception) {
+            setStatus("Не удалось создать резервную копию текущей версии")
+        }
+    }
+
+    private fun rollbackUpdate() {
+        val backup = java.io.File(filesDir, "rollback/vox_previous.apk")
+        if (!backup.exists() || backup.length() <= 0L) {
+            AlertDialog.Builder(this)
+                .setTitle("Откат пока недоступен")
+                .setMessage("VOX ещё не сохранил предыдущий APK. Резервная копия создаётся автоматически перед установкой следующего обновления.")
+                .setPositiveButton("Понятно", null).show()
+            return
+        }
+        if (Build.VERSION.SDK_INT < 29) {
+            setStatus("Откат версии Android не поддерживается на этой версии системы")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            startActivityForResult(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")),
+                913
+            )
+            setStatus("Разреши установку APK для VOX и вернись сюда")
+            return
+        }
+        try {
+            AlertDialog.Builder(this)
+                .setTitle("Вернуть предыдущую версию?")
+                .setMessage("Будет установлена версия ${prefs.getString("rollback_version_name", "предыдущая")}. Чаты, планы и настройки останутся на телефоне.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Продолжить") { _, _ -> installRollbackApk(backup) }
+                .show()
+        } catch (_: Exception) {
+            setStatus("Не удалось подготовить откат")
+        }
+    }
+
+    private fun installRollbackApk(backup: java.io.File) {
+        var session: android.content.pm.PackageInstaller.Session? = null
+        try {
+            val params = android.content.pm.PackageInstaller.SessionParams(
+                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+            )
+            params.setAppPackageName(packageName)
+            val installer = packageManager.packageInstaller
+            val sessionId = installer.createSession(params)
+            session = installer.openSession(sessionId)
+            backup.inputStream().use { input ->
+                session.openWrite("vox-rollback.apk", 0, backup.length()).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                    }
+                    session.fsync(output)
+                }
+            }
+            val callback = Intent(this, MainActivity::class.java).setAction("com.botcore.vox.ROLLBACK_RESULT")
+            val pending = android.app.PendingIntent.getActivity(
+                this, 914, callback,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+            )
+            session.commit(pending.intentSender)
+            setStatus("Передал предыдущую версию установщику Android")
+        } catch (_: Exception) {
+            try { session?.abandon() } catch (_: Exception) {}
+            setStatus("Не удалось запустить откат. Проверь разрешение на установку APK.")
+        } finally {
+            try { session?.close() } catch (_: Exception) {}
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 914 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    prefs.edit().putString("style_wallpaper_uri", uri.toString()).apply()
+                    applyBackdrop()
+                    if (currentTab == "styles") showStyles()
+                    setStatus("Обои обновлены")
+                } catch (_: Exception) {
+                    setStatus("Не удалось сохранить доступ к изображению")
+                }
+            }
+            return
+        }
+        if (requestCode == 911 && resultCode == RESULT_OK) {
+            data?.data?.let { installLocalUpdate(it) }
+            return
+        }
+        if (requestCode == 912) {
+            val uri = pendingUpdateUri
+            pendingUpdateUri = null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                uri?.let { installLocalUpdate(it) }
+            } else setStatus("Разрешение на установку APK не выдано")
+            return
+        }
+        if (requestCode == 913) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) rollbackUpdate()
+            else setStatus("Разрешение на установку APK не выдано")
+            return
+        }
+        if (requestCode == 200) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+                try {
+                    startService(Intent(this, FloatingService::class.java))
+                    setStatus("Плавающий островок включён")
+                    if (currentTab == "commands") showCommands() else if (currentTab == "home") showHome()
+                } catch (_: Exception) {
+                    setStatus("Не удалось запустить островок")
+                }
+            } else setStatus("Разрешение не выдано")
+        }
+    }
+
+    private fun planDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+
+    private fun loadPlans(): JSONArray = try {
+        JSONArray(prefs.getString("plans", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun plansForToday(): List<JSONObject> {
+        val all = loadPlans()
+        return (0 until all.length()).mapNotNull { all.optJSONObject(it) }
+            .filter { it.optString("date") == planDate() }
+            .sortedBy { it.optLong("created", 0L) }
+    }
+
+    private fun savePlan(text: String) {
+        val all = loadPlans()
+        all.put(JSONObject().put("id", System.currentTimeMillis().toString())
+            .put("date", planDate()).put("text", text).put("done", false).put("created", System.currentTimeMillis()))
+        prefs.edit().putString("plans", all.toString()).apply()
+    }
+
+    private fun updatePlanDone(id: String, done: Boolean) {
+        val all = loadPlans()
+        for (i in 0 until all.length()) {
+            val p = all.optJSONObject(i) ?: continue
+            if (p.optString("id") == id) p.put("done", done)
+        }
+        prefs.edit().putString("plans", all.toString()).apply()
+    }
+
+    private fun deletePlan(id: String) {
+        val all = loadPlans()
+        val next = JSONArray()
+        for (i in 0 until all.length()) {
+            val p = all.optJSONObject(i) ?: continue
+            if (p.optString("id") != id) next.put(p)
+        }
+        prefs.edit().putString("plans", next.toString()).apply()
+    }
+
+    private fun addPlanDialog() {
+        val field = EditText(this).apply {
+            hint = "Например: закончить проект VOX"
+            setTextColor(white); setHintTextColor(muted)
+            background = glass(12)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(field, fullLp())
+        }
+        AlertDialog.Builder(this).setTitle("Добавить план").setView(box)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Записать") { _, _ ->
+                val value = field.text.toString().trim()
+                if (value.isNotBlank()) { savePlan(value); showPlans(); setStatus("План сохранён на телефоне") }
+            }.show()
+    }
+
+    private fun loadChats(): JSONArray = try {
+        JSONArray(prefs.getString("chats", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun currentChat(): JSONObject {
+        val all = loadChats()
+        val id = prefs.getString("current_chat_id", "") ?: ""
+        for (i in 0 until all.length()) {
+            val chat = all.optJSONObject(i) ?: continue
+            if (chat.optString("id") == id) return chat
+        }
+        val created = JSONObject().put("id", System.currentTimeMillis().toString())
+            .put("title", "Новый чат").put("updated", System.currentTimeMillis()).put("messages", JSONArray())
+        all.put(created)
+        prefs.edit().putString("chats", all.toString()).putString("current_chat_id", created.optString("id")).apply()
+        return created
+    }
+
+    private fun saveChat(chat: JSONObject) {
+        val all = loadChats()
+        val next = JSONArray()
+        var found = false
+        for (i in 0 until all.length()) {
+            val item = all.optJSONObject(i) ?: continue
+            if (item.optString("id") == chat.optString("id")) { next.put(chat); found = true } else next.put(item)
+        }
+        if (!found) next.put(chat)
+        prefs.edit().putString("chats", next.toString()).apply()
+    }
+
+    private fun appendChatMessage(role: String, text: String) {
+        if (text.isBlank()) return
+        val chat = currentChat()
+        val messages = chat.optJSONArray("messages") ?: JSONArray()
+        messages.put(JSONObject().put("role", role).put("text", text).put("time", System.currentTimeMillis()))
+        chat.put("messages", messages).put("updated", System.currentTimeMillis())
+        if (chat.optString("title") == "Новый чат" && role == "user")
+            chat.put("title", text.take(34))
+        saveChat(chat)
+    }
+
+    private fun chatPreview(chat: JSONObject): String {
+        val messages = chat.optJSONArray("messages") ?: JSONArray()
+        return if (messages.length() == 0) "Пока пусто" else messages.optJSONObject(messages.length() - 1)?.optString("text", "")?.take(72) ?: ""
+    }
+
+    private fun createNewChat() {
+        val id = System.currentTimeMillis().toString()
+        val all = loadChats()
+        all.put(JSONObject().put("id", id).put("title", "Новый чат").put("updated", System.currentTimeMillis()).put("messages", JSONArray()))
+        prefs.edit().putString("chats", all.toString()).putString("current_chat_id", id).apply()
+        showingChatId = id
+        showConversation()
+        chatDrawer?.dismiss()
+    }
+
+    private fun deleteChat(id: String) {
+        val all = loadChats()
+        val remaining = JSONArray()
+        for (i in 0 until all.length()) {
+            val item = all.optJSONObject(i) ?: continue
+            if (item.optString("id") != id) remaining.put(item)
+        }
+
+        val deletingCurrent = (prefs.getString("current_chat_id", "") ?: "") == id
+        var nextId = prefs.getString("current_chat_id", "") ?: ""
+        if (deletingCurrent) {
+            val nextChat = (0 until remaining.length())
+                .mapNotNull { remaining.optJSONObject(it) }
+                .maxByOrNull { it.optLong("updated", 0L) }
+            if (nextChat != null) {
+                nextId = nextChat.optString("id")
+            } else {
+                val freshId = System.currentTimeMillis().toString()
+                remaining.put(JSONObject()
+                    .put("id", freshId)
+                    .put("title", "Новый чат")
+                    .put("updated", System.currentTimeMillis())
+                    .put("messages", JSONArray()))
+                nextId = freshId
+            }
+        }
+
+        prefs.edit()
+            .putString("chats", remaining.toString())
+            .putString("current_chat_id", nextId)
+            .apply()
+
+        if (deletingCurrent) {
+            showingChatId = nextId
+            showConversation()
+        }
+        chatDrawer?.dismiss()
+        showChatDrawer()
+    }
+
+    private fun openChat(id: String) {
+        prefs.edit().putString("current_chat_id", id).apply()
+        showingChatId = id
+        currentTab = "conversation"
+        updateSnowControls()
+        snowOverlay?.invalidate()
+        body.removeAllViews()
+        val chat = currentChat()
+        body.addView(label("ЧАТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        body.addView(label(chat.optString("title", "Чат"), 22f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
+        val messages = chat.optJSONArray("messages") ?: JSONArray()
+        body.addView(chatHistoryScroll(messages))
+        body.addView(actionChip("← К ГЛАВНОМУ ЭКРАНУ") { showConversation() }, fullLp(top = 10))
+        animateScreen()
+    }
+
+    private fun showChatDrawer() {
+        chatDrawer?.dismiss()
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(18, 20, 21))
+            setPadding(dp(14), dp(18), dp(14), dp(12))
+        }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        header.addView(label("Чаты", 21f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(label("×", 25f, muted).apply { setOnClickListener { chatDrawer?.dismiss() } })
+        panel.addView(header)
+        panel.addView(actionChip("+ Новый чат") { createNewChat() }, fullLp(top = 12, bottom = 10))
+        val all = loadChats()
+        val chats = (0 until all.length()).mapNotNull { all.optJSONObject(it) }.sortedByDescending { it.optLong("updated", 0L) }
+        if (chats.isEmpty()) panel.addView(label("Здесь будут храниться твои диалоги", 12f, muted))
+        chats.forEach { chat ->
+            val id = chat.optString("id")
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                alpha = 0f
+                translationX = -dp(10).toFloat()
+            }
+            item.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
+                openChat(id)
+                chatDrawer?.dismiss()
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+            item.addView(label("×", 22f, muted).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(8), dp(8), dp(8))
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Удалить чат?")
+                        .setMessage("Диалог «${chat.optString("title", "Новый чат")}» будет удалён без возможности восстановления.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Удалить") { _, _ -> deleteChat(id) }
+                        .show()
+                }
+            }, LinearLayout.LayoutParams(dp(38), dp(48)))
+            panel.addView(item, fullLp(bottom = 3))
+        }
+        val scroll = ScrollView(this).apply {
+            alpha = 0f
+            translationX = -dp(24).toFloat()
+            clipToPadding = false
+            addView(panel)
+        }
+        chatDrawer = PopupWindow(scroll, dp(290), -1, true).apply {
+            isOutsideTouchable = true
+            elevation = dp(18).toFloat()
+            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.rgb(18,20,21)); cornerRadius = dp(18).toFloat() })
+            setOnDismissListener { chatDrawer = null }
+            showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
+        }
+        scroll.animate().alpha(1f).translationX(0f).setDuration(280)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        for (i in 0 until panel.childCount) {
+            val child = panel.getChildAt(i)
+            if (child is LinearLayout && child.childCount == 2) {
+                child.animate().alpha(1f).translationX(0f)
+                    .setStartDelay(55L + (i * 32L)).setDuration(220)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+            }
+        }
+    }
+
+    private fun addHistory(command: String, result: String) {
+        val old = prefs.getString("history", "") ?: ""
+        val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val line = "$time  ·  $command  ·  $result"
+        prefs.edit().putString("history", (line + "\n" + old).lines().take(5000).joinToString("\n")).apply()
+        prefs.edit().putString("last_transcript", "«$command»").apply()
+    }
+
+    private fun setStatus(value: String) {
+        statusText = value
+        statusView?.text = value
+        val activeId = prefs.getString("active_chain_id", "") ?: ""
+        if (activeId.isNotBlank()) {
+            val progress = currentChainProgress()
+            if (progress.optString("id") == activeId && progress.optString("state") == "running" &&
+                progress.optInt("activeIndex", -1) >= 0) {
+                progress.put("activity", value)
+                prefs.edit().putString("chain_run_progress", progress.toString()).apply()
+                chainActivityView?.text = value
+            }
+        }
+    }
+
+    private fun speak(text: String) {
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "vox-${System.currentTimeMillis()}")
+    }
+
+    override fun onInit(code: Int) {
+        if (code == TextToSpeech.SUCCESS) {
+            tts?.language = Locale("ru", "RU")
+            applyPreferredVoice()
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 100) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                setStatus("Микрофон разрешён. Можно говорить.")
+                startListening()
+            } else setStatus("Без микрофона голосовые команды недоступны")
+        }
+    }
+
+    override fun onDestroy() {
+        promptRunnable?.let { promptHandler.removeCallbacks(it) }
+        hourlyPromptRunnable?.let { promptHandler.removeCallbacks(it) }
+        homePromptView = null
+        speech?.cancel()
+        speech?.destroy()
+        isListening = false
+        tts?.shutdown()
+        super.onDestroy()
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        val scale = prefs.getInt("font_scale", 100).coerceIn(75,145) / 100f
+        textSize = size * scale
+        val family = prefs.getString("font_family", "sans-serif") ?: "sans-serif"
+        val chosenStyle = prefs.getInt("font_style", 0).coerceIn(0,3)
+        val style = when (chosenStyle) {
+            1 -> Typeface.BOLD
+            2 -> Typeface.ITALIC
+            3 -> Typeface.BOLD_ITALIC
+            else -> if (bold) Typeface.BOLD else Typeface.NORMAL
+        }
+        typeface = Typeface.create(family, if (bold && chosenStyle == 0) Typeface.BOLD else style)
+        val palette = intArrayOf(Color.rgb(240,242,243),Color.rgb(180,225,235),Color.rgb(170,225,205),Color.rgb(205,190,245),Color.rgb(245,220,190),Color.rgb(185,192,200))
+        setTextColor(if (color == white) palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)] else color)
+        tag = Triple(size, color, bold)
+        includeFontPadding = false
+    }
+
+    private fun applyTypography(view: View) {
+        if (view is TextView) {
+            val meta = view.tag as? Triple<*, *, *>
+            val baseSize = meta?.first as? Float
+            val originalColor = meta?.second as? Int
+            val originalBold = meta?.third as? Boolean ?: false
+            if (baseSize != null) view.textSize = baseSize * prefs.getInt("font_scale",100).coerceIn(75,145) / 100f
+            val family = prefs.getString("font_family","sans-serif") ?: "sans-serif"
+            val selectedStyle = prefs.getInt("font_style",0).coerceIn(0,3)
+            val boldByDefault = selectedStyle == 1 || selectedStyle == 3
+            val style = when (selectedStyle) { 1 -> Typeface.BOLD; 2 -> Typeface.ITALIC; 3 -> Typeface.BOLD_ITALIC; else -> if (originalBold) Typeface.BOLD else Typeface.NORMAL }
+            view.typeface = Typeface.create(family, style)
+            if (originalColor == white) {
+                val palette = intArrayOf(Color.rgb(240,242,243),Color.rgb(180,225,235),Color.rgb(170,225,205),Color.rgb(205,190,245),Color.rgb(245,220,190),Color.rgb(185,192,200))
+                view.setTextColor(palette[prefs.getInt("font_color_index",0).coerceIn(0,palette.lastIndex)])
+            }
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
+    }
+
+    private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(34, 230, 238, 242))
+    }
+
+    private fun orbGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(Color.argb(66, 255, 255, 255), Color.argb(30, 210, 220, 225), Color.argb(17, 130, 145, 154))
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(58, 240, 246, 248))
+    }
+
+    private fun selectableGlass(): android.graphics.drawable.Drawable =
+        android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+
+    private fun fullLp(top: Int = 0, bottom: Int = 0) =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(top); bottomMargin = dp(bottom)
+        }
+
+    private fun weightLp() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+}
