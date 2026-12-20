@@ -34,6 +34,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
+import android.view.KeyEvent
+import android.media.AudioManager
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraCharacteristics
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.CalendarContract
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 
@@ -41,6 +48,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
+    private var torchOn = false
+    private var lastAssistantReplyText = ""
+    private var lastUndoAction: (() -> String)? = null
     private val bg = Color.rgb(10, 11, 12)
     private val surface = Color.rgb(22, 24, 26)
     private val surface2 = Color.rgb(29, 32, 34)
@@ -1546,6 +1556,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun execute(raw: String) {
+        val multi = splitMultiCommands(raw)
+        if (multi.size > 1) {
+            setStatus("Выполняю шагов: ${multi.size}")
+            multi.forEachIndexed { idx, part ->
+                val delay = idx * 420L
+                if (delay == 0L) execute(part)
+                else Handler(Looper.getMainLooper()).postDelayed({ execute(part) }, delay)
+            }
+            return
+        }
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
         if (command.contains("проверка системы") || command.contains("проверь систему") ||
@@ -1633,7 +1653,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 (command.contains("напиши") || command.contains("отправь") || command.contains("сообщение")) ->
                 prepareTelegramMessage(raw)
             command.contains("напиши") || command.contains("отправь сообщение") -> prepareTelegramMessage(raw)
-            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
+            tryHandleMusicCommand(raw) -> Unit
+            tryHandleSmartCommand(command, raw) -> Unit
+            command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ||
+                command.startsWith("что такое ") || command.startsWith("кто такой ") || command.startsWith("кто такая ") ||
+                command.startsWith("сколько стоит ") || command.startsWith("сколько сейчас стоит ") ||
+                command.startsWith("как ") || command.startsWith("почему ") || command.startsWith("когда ") ||
+                command.startsWith("какие ") || command.startsWith("какая ") || command.startsWith("какой ") ||
+                command.startsWith("где находится ") || command.startsWith("новости ") || command.startsWith("что произошло ") ->
                 searchYandex(raw)
             command.contains("яндекс") && (command.contains("открой") || command.contains("запусти")) ->
                 openYandex()
@@ -1683,7 +1710,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             command.contains("открой почту") || command.contains("почту") || command.contains("gmail") -> launchByName("gmail")
             command.contains("открой галерею") || command.contains("открой фото") || command.contains("фотографии") -> launchByName("фото")
             command.contains("открой заметки") || command.contains("запусти заметки") -> launchByName("замет")
-            command.contains("открой музыку") || command.contains("включи музыку") -> launchByName("музык")
             command.contains("позвони") || command.contains("набери номер") -> {
                 val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
                 if (number != null) try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))); setStatus("Открываю набор номера") }
@@ -1701,6 +1727,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 return
             }
         }
+        lastAssistantReplyText = statusText
         addHistory(raw, statusText)
         appendChatMessage("assistant", statusText)
         if (currentTab == "conversation") showConversation()
@@ -2011,11 +2038,322 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+    private fun parseMusicQuery(raw: String): Pair<Boolean, String> {
+        val pattern = Regex("(?i)^\\s*(?:пожалуйста[\\s,]+)?(?:включи|включить|поставь|запусти|открой)\\s+(?:мне\\s+)?музык[уиа](?:[\\s,:-]+(.*))?$")
+        val match = pattern.find(raw.trim().trimEnd('.', '!', '?')) ?: return false to ""
+        val query = match.groupValues.getOrNull(1)
+            ?.trim()
+            ?.trim('"', '«', '»', '.', '!', '?')
+            .orEmpty()
+        return true to query
+    }
+
+    private fun openUrlInDefaultBrowser(url: String): Boolean {
+        val uri = Uri.parse(url)
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val browserPackage = try {
+            packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo
+                ?.packageName
+                ?.takeIf { it.isNotBlank() && it != "android" }
+        } catch (_: Exception) {
+            null
+        }
+        val intents = buildList {
+            if (browserPackage != null) {
+                add(Intent(Intent.ACTION_VIEW, uri).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setPackage(browserPackage)
+                })
+            }
+            add(Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (_: android.content.ActivityNotFoundException) {
+                continue
+            } catch (_: SecurityException) {
+                continue
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return false
+    }
+
+    private fun tryHandleMusicCommand(raw: String): Boolean {
+        val (matched, query) = parseMusicQuery(raw)
+        if (!matched) return false
+        val encoded = if (query.isNotEmpty()) Uri.encode(query) else ""
+        val primaryUrl = if (query.isEmpty()) "https://music.youtube.com/" else "https://music.youtube.com/search?q=$encoded"
+        val fallbackUrl = if (query.isEmpty()) "https://www.youtube.com/" else "https://www.youtube.com/results?search_query=$encoded"
+        val label = if (query.isEmpty()) "YouTube Music" else "YouTube Music: «$query»"
+        when {
+            openUrlInDefaultBrowser(primaryUrl) -> {
+                setStatus("Открываю $label в браузере")
+                speak(if (query.isEmpty()) "Открываю YouTube Music" else "Ищу $query в YouTube Music")
+            }
+            openUrlInDefaultBrowser(fallbackUrl) -> {
+                val ytLabel = if (query.isEmpty()) "YouTube" else "YouTube: «$query»"
+                setStatus("YouTube Music недоступен. Открываю $ytLabel в браузере")
+                speak(if (query.isEmpty()) "YouTube Music недоступен, открываю YouTube" else "Открываю $query на YouTube")
+            }
+            else -> {
+                setStatus("Не удалось открыть браузер. Проверь браузер по умолчанию.")
+                speak("Не удалось открыть браузер")
+            }
+        }
+        return true
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (Build.VERSION.SDK_INT >= 23) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun splitMultiCommands(raw: String): List<String> {
+        val text = raw.trim()
+        val explicit = Regex("(?i)\s+(?:и потом|а потом|потом|затем)\s+").split(text)
+            .map { it.trim().trimEnd('.', '!', '?') }
+            .filter { it.isNotBlank() }
+        return if (explicit.size > 1) explicit else listOf(text)
+    }
+
+    private fun setFlashlight(enable: Boolean): Boolean {
+        return try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return false
+            cm.setTorchMode(cameraId, enable)
+            torchOn = enable
+            lastUndoAction = {
+                setFlashlight(!enable)
+                if (!enable) "Фонарик снова включён" else "Фонарик выключен"
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sendMediaKey(keyCode: Int): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun evaluateSimpleCalc(raw: String): String? {
+        val pct = Regex("(?i)(\d+(?:[.,]\d+)?)\s*%\s*(?:от|of)\s*(\d+(?:[.,]\d+)?)").find(raw)
+        if (pct != null) {
+            val p = pct.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val b = pct.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+            val res = b * p / 100.0
+            return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+        }
+        val expr = Regex("(?i)(\d+(?:[.,]\d+)?)\s*([+\-*/×÷])\s*(\d+(?:[.,]\d+)?)").find(raw) ?: return null
+        val a = expr.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val op = expr.groupValues[2]
+        val b = expr.groupValues[3].replace(',', '.').toDoubleOrNull() ?: return null
+        val res = when (op) {
+            "+" -> a + b
+            "-" -> a - b
+            "*", "×" -> a * b
+            "/", "÷" -> if (b == 0.0) return "на ноль делить нельзя" else a / b
+            else -> return null
+        }
+        return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+    }
+
+    private fun tryHandleSmartCommand(c: String, raw: String): Boolean {
+        // Undo last reversible action
+        if (c == "отмени" || c.contains("отмени последнее") || c.contains("отменить последнее")) {
+            val undo = lastUndoAction
+            if (undo != null) {
+                lastUndoAction = null
+                val msg = undo()
+                setStatus(msg)
+                speak(msg)
+            } else {
+                setStatus("Нет действия для отмены")
+                speak("Нет действия для отмены")
+            }
+            return true
+        }
+        // Flashlight
+        if (c.contains("фонарик")) {
+            val turnOff = c.contains("выключи") || c.contains("отключи") || c.contains("погаси")
+            val target = if (turnOff) false else if (c.contains("включи") || c.contains("зажги")) true else !torchOn
+            if (setFlashlight(target)) {
+                val msg = if (target) "Фонарик включён" else "Фонарик выключен"
+                setStatus(msg); speak(msg)
+            } else {
+                setStatus("Фонарик недоступен на этом устройстве")
+            }
+            return true
+        }
+        // Volume control (real AudioManager)
+        if (c.contains("громче") || c.contains("прибавь звук") || c.contains("увеличь громкост")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул прежнюю громкость"
+            }
+            setStatus("Сделал громче"); return true
+        }
+        if (c.contains("тише") || c.contains("убавь звук") || c.contains("уменьши громкост")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул прежнюю громкость"
+            }
+            setStatus("Сделал тише"); return true
+        }
+        if (c.contains("выключи звук") || c == "без звука") {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул звук"
+            }
+            setStatus("Звук выключен"); return true
+        }
+        Regex("громкост[ьи]?\s*(?:на\s*)?(\d{1,3})\s*%?").find(c)?.let { m ->
+            val pct = m.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: 50
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val prev = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * pct / 100f).toInt(), AudioManager.FLAG_SHOW_UI)
+            lastUndoAction = {
+                am.setStreamVolume(AudioManager.STREAM_MUSIC, prev, AudioManager.FLAG_SHOW_UI)
+                "Вернул прежнюю громкость"
+            }
+            setStatus("Громкость: $pct%"); speak("Громкость $pct процентов"); return true
+        }
+        // Smart Android 10+ internet panel
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (c.contains("панель интернета") || c.contains("выключи wi-fi") || c.contains("включи wi-fi") || c.contains("выключи вайфай") || c.contains("включи вайфай"))) {
+            try {
+                startActivity(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
+                setStatus("Открываю панель интернета")
+                return true
+            } catch (_: Exception) {}
+        }
+        // Media controls
+        when {
+            c == "пауза" || c.contains("поставь на паузу") || c.contains("останови музык") || c == "стоп" -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                setStatus(if (ok) "Поставил на паузу" else "Не удалось управлять воспроизведением")
+                return true
+            }
+            c == "продолжи" || c.contains("возобнови") || c == "играй" -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+                setStatus(if (ok) "Продолжаю воспроизведение" else "Не удалось управлять воспроизведением")
+                return true
+            }
+            c.contains("следующий трек") || c.contains("переключи трек") || c.contains("дальше трек") -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+                setStatus(if (ok) "Переключил на следующий трек" else "Не удалось переключить трек")
+                return true
+            }
+            c.contains("предыдущий трек") || c.contains("прошлый трек") || c.contains("назад трек") -> {
+                val ok = sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+                setStatus(if (ok) "Вернул предыдущий трек" else "Не удалось переключить трек")
+                return true
+            }
+        }
+        // Calendar event creation
+        if (c.contains("добавь встречу") || c.contains("добавь событие") || c.contains("создай встречу") || c.contains("создай напоминание") || c.startsWith("напомни ")) {
+            val title = raw.replace(Regex("(?i)(добавь встречу|добавь событие|создай встречу|создай напоминание|напомни)"), "").trim()
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_INSERT)
+                        .setData(CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, title.ifBlank { "Событие VOX" })
+                )
+                setStatus("Открываю создание события: ${title.ifBlank { "Событие VOX" }}")
+            } catch (_: Exception) {
+                setStatus("Календарь недоступен")
+            }
+            return true
+        }
+        // Clipboard actions
+        if (c.contains("что в буфере") || c.contains("прочитай буфер")) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (clip.isBlank()) {
+                setStatus("Буфер обмена пуст"); speak("Буфер обмена пуст")
+            } else {
+                setStatus("В буфере: $clip"); speak(clip)
+            }
+            return true
+        }
+        if (c.contains("скопируй последний ответ") || c.contains("скопируй ответ")) {
+            if (lastAssistantReplyText.isBlank()) {
+                setStatus("Пока нечего копировать")
+            } else {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                val prev = cm.primaryClip
+                cm.setPrimaryClip(ClipData.newPlainText("VOX", lastAssistantReplyText))
+                lastUndoAction = {
+                    if (prev != null) cm.setPrimaryClip(prev)
+                    "Восстановил прежний буфер обмена"
+                }
+                setStatus("Ответ скопирован в буфер обмена")
+                speak("Скопировал ответ")
+            }
+            return true
+        }
+        // Voice calculator
+        if (c.contains("сколько будет") || c.contains("посчитай") || Regex("\d+\s*%\s*от\s*\d+").containsMatchIn(c)) {
+            evaluateSimpleCalc(raw)?.let { result ->
+                val msg = "Результат: $result"
+                setStatus(msg); speak(result)
+                return true
+            }
+        }
+        return false
+    }
+
     private fun searchYandex(raw: String) {
-        val query = raw.replace(Regex("(?i)\\b(найди|поищи|поиск|загугли|в яндексе|через яндекс)\\b"), "")
-            .trim().trim(',', '.', ' ')
+        // Preserve the complete spoken request, including its search-intent wording.
+        val query = raw.trim()
         if (query.isBlank()) {
             setStatus("Скажи, что именно найти")
+            return
+        }
+        if (!isNetworkAvailable()) {
+            setStatus("Нет интернета. Могу выполнить локальные команды или ответить через локальный ИИ.")
+            speak("Нет подключения к интернету")
             return
         }
         try {

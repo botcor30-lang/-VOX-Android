@@ -37,6 +37,16 @@ import android.animation.ObjectAnimator
 import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.net.Uri
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.KeyEvent
+import android.media.AudioManager
+import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CameraCharacteristics
+import android.content.ClipboardManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.provider.CalendarContract
 import java.util.Locale
 
 class FloatingService : Service() {
@@ -53,6 +63,10 @@ class FloatingService : Service() {
     private var stateLabel: TextView? = null
     private var mic: TextView? = null
     private var pulse: AnimatorSet? = null
+    private var idleAnim: AnimatorSet? = null
+    private var micIdleAnim: ObjectAnimator? = null
+    private var torchOn = false
+    private var isPressedDown = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun black(radius: Int) = GradientDrawable().apply {
@@ -151,11 +165,18 @@ class FloatingService : Service() {
         root.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    isPressedDown = true
                     moved = false
                     downX = event.rawX.toInt()
                     downY = event.rawY.toInt()
                     startX = params?.x ?: 0
                     startY = params?.y ?: 0
+                    pauseIdleAnimation()
+                    root.animate().cancel()
+                    root.animate().scaleX(0.92f).scaleY(0.92f).alpha(0.96f)
+                        .setDuration(90).setInterpolator(DecelerateInterpolator()).start()
+                    mic?.animate()?.scaleX(1.12f)?.scaleY(1.12f)?.alpha(1f)
+                        ?.setDuration(90)?.start()
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -169,8 +190,17 @@ class FloatingService : Service() {
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isPressedDown = false
+                    root.animate().cancel()
+                    root.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(260).setInterpolator(OvershootInterpolator(2.2f))
+                        .withEndAction { if (!listening && !isPressedDown) startIdleAnimation() }
+                        .start()
+                    if (!listening) {
+                        mic?.animate()?.scaleX(1f)?.scaleY(1f)?.alpha(1f)?.setDuration(180)?.start()
+                    }
+                    if (event.action == MotionEvent.ACTION_UP && !moved) {
                         if (event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()) showTextInput()
                         else root.performClick()
                     }
@@ -192,7 +222,9 @@ class FloatingService : Service() {
             island = root
             if (!scheduled.isNullOrBlank()) root.postDelayed({ handleCommand(scheduled) }, 350)
             root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
-                .setInterpolator(DecelerateInterpolator()).start()
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction { startIdleAnimation() }
+                .start()
         } catch (_: Exception) { stopSelf() }
         return START_STICKY
     }
@@ -212,7 +244,7 @@ class FloatingService : Service() {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             else SpeechRecognizer.createSpeechRecognizer(this)
             speech?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { listening = true; setState("СЛУШАЮ"); animateMic(true) }
+                override fun onReadyForSpeech(params: Bundle?) { listening = true; pauseIdleAnimation(); island?.scaleX = 1f; island?.scaleY = 1f; island?.alpha = 1f; setState("СЛУШАЮ"); animateMic(true) }
                 override fun onBeginningOfSpeech() { listening = true; setState("ГОВОРИ"); animateMic(true) }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
@@ -284,7 +316,54 @@ class FloatingService : Service() {
             pulse = AnimatorSet().apply { playTogether(x, y); start() }
         } else {
             target.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+            if (!isPressedDown) startIdleAnimation()
         }
+    }
+
+    private fun startIdleAnimation() {
+        val root = island ?: return
+        if (idleAnim?.isRunning == true || isPressedDown) return
+        pauseIdleAnimation()
+        val sx = ObjectAnimator.ofFloat(root, "scaleX", 1f, 1.032f).apply {
+            duration = 2400
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val sy = ObjectAnimator.ofFloat(root, "scaleY", 1f, 1.032f).apply {
+            duration = 2400
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        val al = ObjectAnimator.ofFloat(root, "alpha", 0.95f, 1f).apply {
+            duration = 2400
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = AccelerateDecelerateInterpolator()
+        }
+        idleAnim = AnimatorSet().apply {
+            playTogether(sx, sy, al)
+            start()
+        }
+        if (!listening) {
+            mic?.let { dot ->
+                micIdleAnim = ObjectAnimator.ofFloat(dot, "alpha", 0.68f, 1f).apply {
+                    duration = 1600
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    interpolator = AccelerateDecelerateInterpolator()
+                    start()
+                }
+            }
+        }
+    }
+
+    private fun pauseIdleAnimation() {
+        idleAnim?.cancel()
+        idleAnim = null
+        micIdleAnim?.cancel()
+        micIdleAnim = null
     }
 
 
@@ -364,6 +443,20 @@ class FloatingService : Service() {
 
     private fun handleCommand(raw: String) {
         if (scheduleIfRequested(raw)) return
+        val parts = splitMultiCommands(raw)
+        if (parts.size > 1) {
+            parts.forEachIndexed { idx, part ->
+                val delay = idx * 450L
+                val view = island
+                if (view != null && delay > 0L) view.postDelayed({ executeSingleFloatingCommand(part) }, delay)
+                else executeSingleFloatingCommand(part)
+            }
+            return
+        }
+        executeSingleFloatingCommand(raw)
+    }
+
+    private fun executeSingleFloatingCommand(raw: String) {
         val c = raw.lowercase(Locale("ru")).trim()
         setState("ВЫПОЛНЯЮ")
         try {
@@ -383,6 +476,8 @@ class FloatingService : Service() {
                         setState("ВЫБЕРИ ЧАТ И ОТПРАВЬ")
                     } else setState("TELEGRAM НЕ НАЙДЕН")
                 }
+                tryHandleMusicCommand(raw) -> Unit
+                tryHandleSmartDeviceCommand(c, raw) -> Unit
                 c.contains("telegram") || c.contains("телеграм") || c.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(c) ->
                     launchPackage("org.telegram.messenger", "TELEGRAM")
                 c.contains("whatsapp") || c.contains("вотсап") -> launchPackage("com.whatsapp", "WHATSAPP")
@@ -450,18 +545,300 @@ class FloatingService : Service() {
                     if (number.isNullOrBlank()) setState("НАЗОВИ НОМЕР")
                     else { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАБОР НОМЕРА") }
                 }
+                isWebSearchRequest(c) -> {
+                    openWebSearch(raw)
+                }
                 else -> {
                     val app = findApp(raw)
                     if (app != null) {
                         startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         setState("ОТКРЫВАЮ")
                     } else {
-                        setState("НЕ ЗНАЮ ЭТУ КОМАНДУ")
+                        openWebSearch(raw)
                     }
                 }
             }
         } catch (_: Exception) {
             setState("НЕ УДАЛОСЬ ВЫПОЛНИТЬ")
+        }
+    }
+
+    private fun isWebSearchRequest(command: String): Boolean {
+        val c = command.trim().lowercase(Locale("ru"))
+        return listOf(
+            "найди", "поищи", "поиск", "загугли", "найди в интернете",
+            "что такое ", "кто такой ", "кто такая ", "сколько стоит ",
+            "сколько сейчас стоит ", "как ", "почему ", "когда ",
+            "какие ", "какая ", "какой ", "где находится ",
+            "новости ", "что произошло "
+        ).any { c.startsWith(it) }
+    }
+
+    private fun parseMusicQuery(raw: String): Pair<Boolean, String> {
+        val pattern = Regex("(?i)^\\s*(?:пожалуйста[\\s,]+)?(?:включи|включить|поставь|запусти|открой)\\s+(?:мне\\s+)?музык[уиа](?:[\\s,:-]+(.*))?$")
+        val match = pattern.find(raw.trim().trimEnd('.', '!', '?')) ?: return false to ""
+        val query = match.groupValues.getOrNull(1)
+            ?.trim()
+            ?.trim('"', '«', '»', '.', '!', '?')
+            .orEmpty()
+        return true to query
+    }
+
+    private fun openUrlInDefaultBrowser(url: String): Boolean {
+        val uri = Uri.parse(url)
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        val browserPackage = try {
+            packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+                ?.activityInfo
+                ?.packageName
+                ?.takeIf { it.isNotBlank() && it != "android" }
+        } catch (_: Exception) {
+            null
+        }
+        val intents = buildList {
+            if (browserPackage != null) {
+                add(Intent(Intent.ACTION_VIEW, uri).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    setPackage(browserPackage)
+                })
+            }
+            add(Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        }
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return true
+            } catch (_: android.content.ActivityNotFoundException) {
+                continue
+            } catch (_: SecurityException) {
+                continue
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return false
+    }
+
+    private fun tryHandleMusicCommand(raw: String): Boolean {
+        val (matched, query) = parseMusicQuery(raw)
+        if (!matched) return false
+        val encoded = if (query.isNotEmpty()) Uri.encode(query) else ""
+        val primaryUrl = if (query.isEmpty()) "https://music.youtube.com/" else "https://music.youtube.com/search?q=$encoded"
+        val fallbackUrl = if (query.isEmpty()) "https://www.youtube.com/" else "https://www.youtube.com/results?search_query=$encoded"
+        when {
+            openUrlInDefaultBrowser(primaryUrl) -> {
+                setState(if (query.isEmpty()) "YOUTUBE MUSIC" else "ПОИСК МУЗЫКИ")
+            }
+            openUrlInDefaultBrowser(fallbackUrl) -> {
+                setState(if (query.isEmpty()) "YOUTUBE" else "YOUTUBE ПОИСК")
+            }
+            else -> {
+                setState("БРАУЗЕР НЕ НАЙДЕН")
+            }
+        }
+        return true
+    }
+
+    private fun isNetworkAvailable(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (Build.VERSION.SDK_INT >= 23) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                cm.activeNetworkInfo?.isConnected == true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun splitMultiCommands(raw: String): List<String> {
+        val text = raw.trim()
+        val explicit = Regex("(?i)\s+(?:и потом|а потом|потом|затем)\s+").split(text)
+            .map { it.trim().trimEnd('.', '!', '?') }
+            .filter { it.isNotBlank() }
+        return if (explicit.size > 1) explicit else listOf(text)
+    }
+
+    private fun setFlashlight(enable: Boolean): Boolean {
+        return try {
+            val cm = getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = cm.cameraIdList.firstOrNull { id ->
+                cm.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            } ?: return false
+            cm.setTorchMode(cameraId, enable)
+            torchOn = enable
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun sendMediaKey(keyCode: Int): Boolean {
+        return try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+            am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun evaluateSimpleCalc(raw: String): String? {
+        val pct = Regex("(?i)(\d+(?:[.,]\d+)?)\s*%\s*(?:от|of)\s*(\d+(?:[.,]\d+)?)").find(raw)
+        if (pct != null) {
+            val p = pct.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+            val b = pct.groupValues[2].replace(',', '.').toDoubleOrNull() ?: return null
+            val res = b * p / 100.0
+            return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+        }
+        val expr = Regex("(?i)(\d+(?:[.,]\d+)?)\s*([+\-*/×÷])\s*(\d+(?:[.,]\d+)?)").find(raw) ?: return null
+        val a = expr.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val op = expr.groupValues[2]
+        val b = expr.groupValues[3].replace(',', '.').toDoubleOrNull() ?: return null
+        val res = when (op) {
+            "+" -> a + b
+            "-" -> a - b
+            "*", "×" -> a * b
+            "/", "÷" -> if (b == 0.0) return "на ноль делить нельзя" else a / b
+            else -> return null
+        }
+        return if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.2f", res)
+    }
+
+    private fun tryHandleSmartDeviceCommand(c: String, raw: String): Boolean {
+        // Flashlight
+        if (c.contains("фонарик")) {
+            val turnOff = c.contains("выключи") || c.contains("отключи") || c.contains("погаси")
+            val target = if (turnOff) false else if (c.contains("включи") || c.contains("зажги")) true else !torchOn
+            setState(if (setFlashlight(target)) (if (target) "ФОНАРИК ВКЛ" else "ФОНАРИК ВЫКЛ") else "НЕТ ФОНАРИКА")
+            return true
+        }
+        // Volume controls
+        if (c.contains("громче") || c.contains("прибавь звук") || c.contains("увеличь громкост")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            setState("ГРОМЧЕ")
+            return true
+        }
+        if (c.contains("тише") || c.contains("убавь звук") || c.contains("уменьши громкост")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            setState("ТИШЕ")
+            return true
+        }
+        if (c.contains("выключи звук") || c.contains("без звука")) {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, AudioManager.FLAG_SHOW_UI)
+            setState("ЗВУК ВЫКЛ")
+            return true
+        }
+        Regex("громкост[ьи]?\s*(?:на\s*)?(\d{1,3})\s*%?").find(c)?.let { m ->
+            val pct = m.groupValues[1].toIntOrNull()?.coerceIn(0, 100) ?: 50
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, (max * pct / 100f).toInt(), AudioManager.FLAG_SHOW_UI)
+            setState("ГРОМКОСТЬ $pct%")
+            return true
+        }
+        // Media controls
+        when {
+            c == "пауза" || c.contains("поставь на паузу") || c.contains("останови музык") || c == "стоп" -> {
+                setState(if (sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)) "ПАУЗА" else "ОШИБКА МЕДИА"); return true
+            }
+            c == "продолжи" || c.contains("возобнови") || c == "играй" -> {
+                setState(if (sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)) "ВОСПРОИЗВЕДЕНИЕ" else "ОШИБКА МЕДИА"); return true
+            }
+            c.contains("следующий трек") || c.contains("переключи трек") || c.contains("дальше трек") -> {
+                setState(if (sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)) "СЛЕД. ТРЕК" else "ОШИБКА МЕДИА"); return true
+            }
+            c.contains("предыдущий трек") || c.contains("прошлый трек") || c.contains("назад трек") -> {
+                setState(if (sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)) "ПРЕД. ТРЕК" else "ОШИБКА МЕДИА"); return true
+            }
+        }
+        // Alarm
+        if (c.contains("будильник")) {
+            val tm = Regex("(\d{1,2})[:\s](\d{2})").find(c)
+            val hourOnly = Regex("на\s+(\d{1,2})\s*(утра|вечера|дня|ночи)?").find(c)
+            val hour = tm?.groupValues?.get(1)?.toIntOrNull()
+                ?: hourOnly?.groupValues?.get(1)?.toIntOrNull()?.let { h ->
+                    val mod = hourOnly.groupValues[2]
+                    if ((mod == "вечера" || mod == "дня") && h < 12) h + 12 else h
+                }
+            val minute = tm?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            if (hour != null && hour in 0..23 && minute in 0..59) {
+                try {
+                    startActivity(
+                        Intent(AlarmClock.ACTION_SET_ALARM)
+                            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+                            .putExtra(AlarmClock.EXTRA_MESSAGE, "VOX")
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    setState(String.format(Locale.getDefault(), "БУДИЛЬНИК %02d:%02d", hour, minute))
+                } catch (_: Exception) { setState("ОШИБКА БУДИЛЬНИКА") }
+            } else {
+                setState("УКАЖИ ВРЕМЯ")
+            }
+            return true
+        }
+        // Calendar event
+        if (c.contains("добавь встречу") || c.contains("добавь событие") || c.contains("напоминание") || c.contains("создай встречу")) {
+            val title = raw.replace(Regex("(?i)(добавь встречу|добавь событие|создай встречу|создай напоминание|напоминание)"), "").trim()
+            try {
+                startActivity(
+                    Intent(Intent.ACTION_INSERT)
+                        .setData(CalendarContract.Events.CONTENT_URI)
+                        .putExtra(CalendarContract.Events.TITLE, title.ifBlank { "Событие VOX" })
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                setState("КАЛЕНДАРЬ")
+            } catch (_: Exception) { setState("КАЛЕНДАРЬ НЕ НАЙДЕН") }
+            return true
+        }
+        // Clipboard
+        if (c.contains("что в буфере") || c.contains("прочитай буфер")) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val clip = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            setState(if (clip.isBlank()) "БУФЕР ПУСТ" else clip.take(24).uppercase(Locale("ru")))
+            return true
+        }
+        // Calculator
+        if (c.contains("сколько будет") || c.contains("посчитай") || Regex("\d+\s*%\s*от\s*\d+").containsMatchIn(c)) {
+            evaluateSimpleCalc(raw)?.let { result ->
+                setState("= $result")
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun openWebSearch(raw: String) {
+        val query = raw.trim()
+        if (query.isBlank()) {
+            setState("СКАЖИ, ЧТО НАЙТИ")
+            return
+        }
+        if (!isNetworkAvailable()) {
+            setState("НЕТ ИНТЕРНЕТА")
+            return
+        }
+        try {
+            val uri = Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            setState("ПОИСК В ИНТЕРНЕТЕ")
+        } catch (_: Exception) {
+            setState("НЕ УДАЛОСЬ ОТКРЫТЬ БРАУЗЕР")
         }
     }
 
@@ -497,6 +874,7 @@ class FloatingService : Service() {
     }
 
     override fun onDestroy() {
+        pauseIdleAnimation()
         stopListening()
         island?.let { view ->
             view.animate().alpha(0f).scaleX(.9f).scaleY(.9f).setDuration(120).withEndAction {
