@@ -48,7 +48,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
     private val commandRouter by lazy {
         VoxCommandRouter(this, object : IslandHost {
-            override fun setThinking(active: Boolean) { }
+            override fun setThinking(active: Boolean) {
+                try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_SET_THINKING).putExtra(FloatingService.EXTRA_THINKING, active)) } catch (_: Exception) { }
+            }
             override fun showIslandBanner(title: String, subtitle: String?, durationMs: Long) {
                 setStatus(if (subtitle.isNullOrBlank()) title else "$title: $subtitle")
             }
@@ -2867,18 +2869,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun searchMusicFromVoice(raw: String) {
-        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|поставь|воспроизведи|найди мне|музыку|песню|песни|трек|треков|послушать|на\\s+ютубе|на\\s+youtube)\\b"), " ")
+        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|вруби|поставь|воспроизведи|найди мне|музыку|музыка|песню|песня|песни|трек|треков|послушать|на\\s+ютубе|на\\s+youtube)\\b"), " ")
             .replace(Regex("\\s+"), " ").trim(' ', ',', '.', '—', '-')
         val target = if (query.isBlank()) "популярная музыка" else query
-        val url = "https://music.youtube.com/search?q=" + Uri.encode(target)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(target))).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            setStatus("Ищу музыку: $target")
-            speak("Ищу музыку")
-            addHistory(raw, "Открыт поиск музыки")
+            startActivity(intent)
+            setStatus("Ищу музыку в браузере: " + target)
+            speak("Ищу музыку в браузере")
+            addHistory(raw, "Открыт поиск музыки в браузере")
         } catch (_: Exception) {
-            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(target)))); setStatus("Ищу музыку на YouTube") }
-            catch (_: Exception) { setStatus("Не удалось открыть поиск музыки") }
+            setStatus("Не удалось открыть браузер для поиска музыки")
         }
     }
 
@@ -3046,7 +3049,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         try {
-            val uri = Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
+            val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
             startActivity(Intent(Intent.ACTION_VIEW, uri))
             setStatus("Ищу в Яндексе: $query")
             speak("Ищу в Яндексе")
@@ -3840,6 +3843,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
         body.addView(card().apply {
+            addView(label("ПЛАВАЮЩЕЕ ОКНО", 9f, muted, true))
+            addView(label("Внешний вид островка VOX", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Матовый стеклянный фон, прозрачность и радужный пиксель во время обработки.", 12f, muted))
+            setOnClickListener { showIslandCustomization() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
             addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
             addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Обои из галереи, цвета сообщений, акцент и прозрачность.", 12f, muted))
@@ -3907,6 +3918,81 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isClickable = true
         }, fullLp(bottom = 10))
         animateScreen()
+    }
+
+
+    private fun showIslandCustomization() {
+        val store = IslandPrefs(this)
+        val current = store.load()
+        val options = listOf(
+            IslandStyle.APPLE_GLASS,
+            IslandStyle.FROSTED_GLASS,
+            IslandStyle.GRAPHITE,
+            IslandStyle.CLASSIC_BLACK,
+            IslandStyle.LIGHT_MINIMAL,
+            IslandStyle.NEON
+        )
+        val names = listOf(
+            "Стандартное стекло",
+            "Прозрачное матовое стекло",
+            "Графит",
+            "Чёрное",
+            "Светлое",
+            "Неоновое"
+        )
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+        }
+        panel.addView(label("СТИЛЬ ОКНА", 10f, muted, true))
+        val spinner = android.widget.Spinner(this)
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, names).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        spinner.adapter = adapter
+        spinner.setSelection(options.indexOf(current.style).coerceAtLeast(0))
+        panel.addView(spinner, fullLp(top = 5, bottom = 16))
+
+        val pixelSwitch = android.widget.Switch(this).apply {
+            text = "Радужный пиксель по кругу"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = current.pixelOrbitEnabled
+        }
+        panel.addView(pixelSwitch, fullLp(bottom = 14))
+
+        val opacityLabel = label("Прозрачность стекла: " + current.glassOpacity, 12f, white)
+        panel.addView(opacityLabel, fullLp(bottom = 4))
+        val opacity = android.widget.SeekBar(this).apply {
+            max = 140
+            progress = (current.glassOpacity - 90).coerceIn(0, 140)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    opacityLabel.text = "Прозрачность стекла: " + (progress + 90)
+                }
+                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+            })
+        }
+        panel.addView(opacity, fullLp(bottom = 8))
+
+        AlertDialog.Builder(this)
+            .setTitle("Плавающее окно VOX")
+            .setView(panel)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Применить") { _, _ ->
+                val selected = options[spinner.selectedItemPosition.coerceIn(0, options.lastIndex)]
+                store.save(current.copy(
+                    style = selected,
+                    pixelOrbitEnabled = pixelSwitch.isChecked,
+                    glassOpacity = opacity.progress + 90
+                ))
+                try {
+                    startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED))
+                } catch (_: Exception) { }
+                setStatus("Настройки плавающего окна сохранены")
+            }
+            .show()
     }
 
     private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 
 enum class IslandStyle(val id: String) {
     APPLE_GLASS("glass"),
+    FROSTED_GLASS("frosted"),
     CLASSIC_BLACK("black"),
     NEON("neon"),
     GRAPHITE("graphite"),
@@ -41,7 +42,9 @@ data class IslandConfig(
     val style: IslandStyle = IslandStyle.APPLE_GLASS,
     val idleAnim: IdleAnim = IdleAnim.BREATHING,
     val pressAnim: PressAnim = PressAnim.SPRING,
-    val thinkingBorderEnabled: Boolean = true
+    val thinkingBorderEnabled: Boolean = true,
+    val glassOpacity: Int = 170,
+    val pixelOrbitEnabled: Boolean = true
 )
 
 class IslandPrefs(context: Context) {
@@ -52,7 +55,9 @@ class IslandPrefs(context: Context) {
         style = IslandStyle.fromId(prefs.getString(KEY_STYLE, IslandStyle.APPLE_GLASS.id)),
         idleAnim = IdleAnim.fromId(prefs.getString(KEY_IDLE_ANIM, IdleAnim.BREATHING.id)),
         pressAnim = PressAnim.fromId(prefs.getString(KEY_PRESS_ANIM, PressAnim.SPRING.id)),
-        thinkingBorderEnabled = prefs.getBoolean(KEY_THINKING_BORDER, true)
+        thinkingBorderEnabled = prefs.getBoolean(KEY_THINKING_BORDER, true),
+        glassOpacity = prefs.getInt(KEY_GLASS_OPACITY, 170).coerceIn(90, 230),
+        pixelOrbitEnabled = prefs.getBoolean(KEY_PIXEL_ORBIT, true)
     )
 
     fun save(config: IslandConfig) {
@@ -61,6 +66,8 @@ class IslandPrefs(context: Context) {
             .putString(KEY_IDLE_ANIM, config.idleAnim.id)
             .putString(KEY_PRESS_ANIM, config.pressAnim.id)
             .putBoolean(KEY_THINKING_BORDER, config.thinkingBorderEnabled)
+            .putInt(KEY_GLASS_OPACITY, config.glassOpacity.coerceIn(90, 230))
+            .putBoolean(KEY_PIXEL_ORBIT, config.pixelOrbitEnabled)
             .apply()
     }
 
@@ -70,5 +77,7 @@ class IslandPrefs(context: Context) {
         private const val KEY_IDLE_ANIM = "island_idle_anim"
         private const val KEY_PRESS_ANIM = "island_press_anim"
         private const val KEY_THINKING_BORDER = "island_thinking_border"
+        private const val KEY_GLASS_OPACITY = "island_glass_opacity"
+        private const val KEY_PIXEL_ORBIT = "island_pixel_orbit"
     }
 }

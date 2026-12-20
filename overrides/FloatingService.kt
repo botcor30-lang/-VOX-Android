@@ -10,6 +10,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.text.InputType
 import java.util.Calendar
 import android.content.Intent
@@ -52,6 +53,7 @@ class FloatingService : Service() {
     private var startY = 0
     private var stateLabel: TextView? = null
     private var mic: TextView? = null
+    private var pixelOrbit: RainbowPixelOrbitView? = null
     private var pulse: AnimatorSet? = null
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -63,6 +65,18 @@ class FloatingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_APPEARANCE_CHANGED) {
+            if (island != null) applyIslandAppearance() else stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_SET_THINKING) {
+            if (island != null) {
+                val active = intent.getBooleanExtra(EXTRA_THINKING, false)
+                setState(if (active) "ДУМАЮ" else "ГОТОВ")
+                pixelOrbit?.setActive(active && IslandPrefs(this).load().pixelOrbitEnabled)
+            } else stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val scheduled = intent?.getStringExtra("vox_scheduled_command")
         if (!scheduled.isNullOrBlank()) startScheduledForeground()
         if (island != null) {
@@ -88,6 +102,7 @@ class FloatingService : Service() {
             scaleX = .88f
             scaleY = .88f
         }
+        val markContainer = FrameLayout(this)
         val mark = TextView(this).apply {
             text = "V"
             textSize = 15f
@@ -100,7 +115,10 @@ class FloatingService : Service() {
                 setStroke(dp(1), Color.rgb(55, 57, 59))
             }
         }
-        root.addView(mark, LinearLayout.LayoutParams(dp(32), dp(32)))
+        markContainer.addView(mark, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
+        pixelOrbit = RainbowPixelOrbitView(this)
+        markContainer.addView(pixelOrbit, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+        root.addView(markContainer, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -190,11 +208,55 @@ class FloatingService : Service() {
         try {
             wm?.addView(root, params)
             island = root
+            applyIslandAppearance()
             if (!scheduled.isNullOrBlank()) root.postDelayed({ handleCommand(scheduled) }, 350)
             root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
                 .setInterpolator(DecelerateInterpolator()).start()
         } catch (_: Exception) { stopSelf() }
         return START_STICKY
+    }
+
+
+    private fun applyIslandAppearance() {
+        val root = island ?: return
+        val config = IslandPrefs(this).load()
+        val bg = when (config.style) {
+            IslandStyle.FROSTED_GLASS -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(
+                    Color.argb(config.glassOpacity.coerceIn(90, 230), 55, 65, 72),
+                    Color.argb((config.glassOpacity - 18).coerceAtLeast(70), 18, 24, 30)
+                )
+            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(150, 218, 231, 238)) }
+            IslandStyle.GRAPHITE -> GradientDrawable().apply {
+                cornerRadius = dp(30).toFloat(); setColor(Color.rgb(43, 48, 53)); setStroke(dp(1), Color.rgb(91, 101, 109))
+            }
+            IslandStyle.CLASSIC_BLACK -> GradientDrawable().apply {
+                cornerRadius = dp(30).toFloat(); setColor(Color.BLACK); setStroke(dp(1), Color.rgb(37, 39, 41))
+            }
+            IslandStyle.LIGHT_MINIMAL -> GradientDrawable().apply {
+                cornerRadius = dp(30).toFloat(); setColor(Color.argb(238, 225, 232, 236)); setStroke(dp(1), Color.rgb(190, 202, 209))
+            }
+            IslandStyle.NEON -> GradientDrawable().apply {
+                cornerRadius = dp(30).toFloat(); setColor(Color.rgb(12, 17, 22)); setStroke(dp(1), Color.rgb(119, 178, 190))
+            }
+            else -> GradientDrawable().apply {
+                cornerRadius = dp(30).toFloat(); setColor(Color.argb(224, 25, 30, 35)); setStroke(dp(1), Color.rgb(75, 88, 98))
+            }
+        }
+        root.background = bg
+        pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
+        val p = params
+        if (p != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (config.style == IslandStyle.FROSTED_GLASS) {
+                p.flags = p.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                p.blurBehindRadius = dp(20)
+            } else {
+                p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+                p.blurBehindRadius = 0
+            }
+            try { wm?.updateViewLayout(root, p) } catch (_: Exception) { }
+        }
     }
 
     private fun startListening() {
@@ -368,7 +430,25 @@ class FloatingService : Service() {
         setState("ВЫПОЛНЯЮ")
         try {
             when {
-
+                c.contains("следующ") || c.contains("дальше") -> {
+                    sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_NEXT); setState("СЛЕДУЮЩИЙ ТРЕК")
+                }
+                c.contains("предыдущ") || c.contains("назад трек") -> {
+                    sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS); setState("ПРЕДЫДУЩИЙ ТРЕК")
+                }
+                c.contains("пауза") -> {
+                    sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PAUSE); setState("ПАУЗА")
+                }
+                c.contains("продолж") || c == "плей" -> {
+                    sendMediaKey(android.view.KeyEvent.KEYCODE_MEDIA_PLAY); setState("ВОСПРОИЗВЕДЕНИЕ")
+                }
+                (c.contains("музык") || c.contains("песн") || c.contains("трек")) &&
+                    (c.contains("включи") || c.contains("вруби") || c.contains("поставь") || c.contains("найди") || c.contains("послушай") || c.contains("воспроизведи")) -> {
+                    val query = raw.replace(Regex("(?i)\\b(vox|вокс|включи|вруби|поставь|найди|найти|послушай|воспроизведи|музыку|музыка|песню|песня|песни|трек|треков|мне)\\b"), " ")
+                        .replace(Regex("\\s+"), " ").trim().ifBlank { "популярная музыка" }
+                    openBrowserSearch(query)
+                    setState("ПОИСК МУЗЫКИ В БРАУЗЕРЕ")
+                }
                 (c.contains("telegram") || c.contains("телеграм") || c.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(c)) &&
                     (c.contains("напиши") || c.contains("отправь") || c.contains("сообщение")) -> {
                     val msg = (Regex("(?i)(напиши|отправь|сообщение)").find(raw)?.let { raw.substring(it.range.last + 1) } ?: "").trim()
@@ -426,8 +506,8 @@ class FloatingService : Service() {
                 }
                 c.contains("найди") || c.contains("поищи") || c.contains("поиск") || c.contains("загугли") -> {
                     val q = raw.replace(Regex("(?i)(найди|поищи|поиск|загугли)"), "").trim()
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(q))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    setState("ПОИСК")
+                    openBrowserSearch(q)
+                    setState("ПОИСК В БРАУЗЕРЕ")
                 }
                 c.contains("открой браузер") || c.contains("интернет") -> {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -456,13 +536,31 @@ class FloatingService : Service() {
                         startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         setState("ОТКРЫВАЮ")
                     } else {
-                        setState("НЕ ЗНАЮ ЭТУ КОМАНДУ")
+                        openBrowserSearch(raw)
+                        setState("ИЩУ В БРАУЗЕРЕ")
                     }
                 }
             }
         } catch (_: Exception) {
             setState("НЕ УДАЛОСЬ ВЫПОЛНИТЬ")
         }
+    }
+
+
+    private fun openBrowserSearch(query: String) {
+        val target = query.trim().ifBlank { "поиск" }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(target))).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        startActivity(intent)
+    }
+
+    private fun sendMediaKey(keyCode: Int) {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val now = android.os.SystemClock.uptimeMillis()
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_DOWN, keyCode, 0))
+        audio.dispatchMediaKeyEvent(android.view.KeyEvent(now, now, android.view.KeyEvent.ACTION_UP, keyCode, 0))
     }
 
     private fun launchPackage(pkg: String, label: String) {
@@ -497,6 +595,7 @@ class FloatingService : Service() {
     }
 
     override fun onDestroy() {
+        pixelOrbit?.setActive(false)
         stopListening()
         island?.let { view ->
             view.animate().alpha(0f).scaleX(.9f).scaleY(.9f).setDuration(120).withEndAction {
@@ -508,4 +607,10 @@ class FloatingService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_SET_THINKING = "com.botcore.vox.action.SET_THINKING"
+        const val ACTION_APPEARANCE_CHANGED = "com.botcore.vox.action.APPEARANCE_CHANGED"
+        const val EXTRA_THINKING = "thinking"
+    }
 }

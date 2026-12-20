@@ -84,9 +84,9 @@ class VoxCommandRouter(
     private fun executeSingle(text: String): CommandResult {
         val lower = text.lowercase()
 
-        extractMusicQuery(text)?.let { query ->
-            val ok = playInYouTubeMusicWithFallback(query)
-            return if (ok) CommandResult.Ok("Музыка: $query") else CommandResult.NeedsAiOrSearch(text)
+        if (isMusicCommand(lower)) {
+            val query = extractMusicQuery(text).ifBlank { "популярная музыка" }
+            return if (openWebSearch(query)) CommandResult.Ok("Открываю поиск музыки в браузере: $query") else CommandResult.Ok("Не удалось открыть браузер")
         }
 
         if (lower.contains("фонарик")) {
@@ -137,45 +137,56 @@ class VoxCommandRouter(
             }
         }
 
-        if (lower.startsWith("найди ") || lower.startsWith("загугли ") || lower.startsWith("поиск ")) {
-            val q = text.substringAfter(" ").trim()
-            openWebSearch(q)
-            return CommandResult.Ok("Поиск: $q")
+        if (isSearchIntent(lower)) {
+            val q = extractSearchQuery(text)
+            return if (openWebSearch(q)) CommandResult.Ok("Открываю браузер: $q") else CommandResult.Ok("Не удалось открыть браузер")
         }
 
         return CommandResult.NeedsAiOrSearch(text)
     }
 
-    private fun extractMusicQuery(text: String): String? {
-        val patterns = listOf(
-            "(?i)^включи музыку\\s+(.+)$",
-            "(?i)^вруби музыку\\s+(.+)$",
-            "(?i)^поставь\\s+(.+)$"
-        )
-        for (p in patterns) {
-            val m = Pattern.compile(p).matcher(text.trim())
-            if (m.find()) return m.group(1)?.trim()
-        }
-        return null
+    private fun isMusicCommand(lower: String): Boolean {
+        val hasMusicTarget = lower.contains("музык") || lower.contains("песн") || lower.contains("трек")
+        val hasAction = listOf("включи", "вруби", "поставь", "найди", "найти", "послушай", "воспроизведи", "запусти").any { lower.contains(it) }
+        return hasMusicTarget && hasAction
     }
 
-    private fun playInYouTubeMusicWithFallback(query: String): Boolean {
+    private fun extractMusicQuery(text: String): String {
+        return text.replace(Regex("(?i)\\b(vox|вокс|включи|вруби|поставь|найди|найти|послушай|воспроизведи|запусти|мне|музыку|музыка|песню|песня|песни|трек|треков|послушать|на\\s+ютубе|на\\s+youtube)\\b"), " ")
+            .replace(Regex("\\s+"), " ").trim(' ', ',', '.', '—', '-')
+    }
+
+    private fun isSearchIntent(lower: String): Boolean {
+        val prefixes = listOf("найди ", "найти ", "поищи ", "поиск ", "загугли ", "посмотри в интернете ", "проверь в интернете ",
+            "что такое ", "кто такой ", "кто такая ", "где находится ", "где найти ", "сколько стоит ", "какая цена ",
+            "когда вышел ", "когда вышла ", "как называется ", "покажи в интернете ")
+        return prefixes.any { lower.startsWith(it) } || lower.contains("найди в интернете ") || lower.contains("поищи в интернете ")
+    }
+
+    private fun extractSearchQuery(text: String): String {
+        val prefixes = listOf("посмотри в интернете", "проверь в интернете", "покажи в интернете", "найди в интернете",
+            "поищи в интернете", "кто такой", "кто такая", "где находится", "где найти", "сколько стоит", "какая цена",
+            "когда вышел", "когда вышла", "как называется", "что такое", "найди", "найти", "поищи", "поиск", "загугли")
+        var query = text.trim()
+        for (prefix in prefixes) {
+            if (query.startsWith(prefix, ignoreCase = true)) {
+                query = query.substring(prefix.length).trim()
+                break
+            }
+        }
+        return query.ifBlank { text.trim() }
+    }
+
+    private fun openWebSearch(query: String): Boolean {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val ytmIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=$encoded")).apply {
-            setPackage("com.google.android.apps.youtube.music")
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$encoded")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addCategory(Intent.CATEGORY_BROWSABLE)
         }
-        if (ytmIntent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(ytmIntent)
-            return true
-        }
-        val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$encoded")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return if (ytIntent.resolveActivity(context.packageManager) != null) {
-            context.startActivity(ytIntent)
+        return try {
+            context.startActivity(intent)
             true
-        } else {
+        } catch (_: Exception) {
             false
         }
     }
