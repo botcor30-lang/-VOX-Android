@@ -274,20 +274,22 @@ class FloatingService : Service() {
                 SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
             else SpeechRecognizer.createSpeechRecognizer(this)
             speech?.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { listening = true; setState("СЛУШАЮ"); animateMic(true) }
-                override fun onBeginningOfSpeech() { listening = true; setState("ГОВОРИ"); animateMic(true) }
+                override fun onReadyForSpeech(params: Bundle?) { listening = true; setState("СЛУШАЮ"); animateMic(true); pixelOrbit?.setActive(IslandPrefs(this@FloatingService).load().pixelOrbitEnabled) }
+                override fun onBeginningOfSpeech() { listening = true; setState("ГОВОРИ"); animateMic(true); pixelOrbit?.setActive(IslandPrefs(this@FloatingService).load().pixelOrbitEnabled) }
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { setState("ОБРАБОТКА"); animateMic(false) }
                 override fun onError(error: Int) {
                     listening = false
                     animateMic(false)
+                    pixelOrbit?.setActive(false)
                     setState(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "НЕТ ДОСТУПА" else "ГОТОВ")
                     releaseSpeech()
                 }
                 override fun onResults(results: Bundle?) {
                     listening = false
                     animateMic(false)
+                    pixelOrbit?.setActive(false)
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     releaseSpeech()
                     if (spoken.isNullOrBlank()) setState("НЕ РАССЛЫШАЛ")
@@ -319,6 +321,7 @@ class FloatingService : Service() {
         try { speech?.cancel() } catch (_: Exception) {}
         listening = false
         animateMic(false)
+        pixelOrbit?.setActive(false)
         setState("ГОТОВ")
         releaseSpeech()
     }

@@ -48,9 +48,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
     private val commandRouter by lazy {
         VoxCommandRouter(this, object : IslandHost {
-            override fun setThinking(active: Boolean) {
-                try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_SET_THINKING).putExtra(FloatingService.EXTRA_THINKING, active)) } catch (_: Exception) { }
-            }
+            override fun setThinking(active: Boolean) { setIslandThinking(active) }
             override fun showIslandBanner(title: String, subtitle: String?, durationMs: Long) {
                 setStatus(if (subtitle.isNullOrBlank()) title else "$title: $subtitle")
             }
@@ -2292,6 +2290,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (currentTab == "conversation") showConversation() else if (currentTab == "plans") showPlans()
     }
 
+    private fun setIslandThinking(active: Boolean) {
+        try {
+            startService(Intent(this, FloatingService::class.java)
+                .setAction(FloatingService.ACTION_SET_THINKING)
+                .putExtra(FloatingService.EXTRA_THINKING, active))
+        } catch (_: Exception) { }
+    }
+
     private fun execute(raw: String) {
         val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
@@ -2565,6 +2571,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (activeChainRunToken != null) chainWaitingForAi = true
         stopAiProgress()
         updateAiProgress(3, "Подготовка локальной модели…")
+        setIslandThinking(true)
         setStatus("Локальная модель готовится к ответу…")
         homePromptView?.text = "Локальная модель готовится к ответу…"
         Thread {
@@ -2588,6 +2595,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
+                    setIslandThinking(false)
                     stopAiProgress()
                     updateAiProgress(100, "Готово")
                     val isCode = answer.contains("<html", ignoreCase = true) || answer.contains("markdown html", ignoreCase = true) ||
@@ -2610,6 +2618,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (error: Throwable) {
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
+                    setIslandThinking(false)
                     stopAiProgress()
                     aiProgressPercent = -1
                     generationProgressBar = null
@@ -3051,9 +3060,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try {
             val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
             startActivity(Intent(Intent.ACTION_VIEW, uri))
-            setStatus("Ищу в Яндексе: $query")
-            speak("Ищу в Яндексе")
-            addHistory(raw, "Открыт поиск Яндекса")
+            setStatus("Ищу в браузере: $query")
+            speak("Ищу в браузере")
+            addHistory(raw, "Открыт поиск в браузере")
         } catch (_: Exception) {
             setStatus("Не удалось открыть браузер")
         }
@@ -3961,14 +3970,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         panel.addView(pixelSwitch, fullLp(bottom = 14))
 
-        val opacityLabel = label("Прозрачность стекла: " + current.glassOpacity, 12f, white)
+        val initialTransparency = ((255 - current.glassOpacity) * 100 / 255).coerceIn(10, 65)
+        val opacityLabel = label("Прозрачность стекла: " + initialTransparency + "%", 12f, white)
         panel.addView(opacityLabel, fullLp(bottom = 4))
         val opacity = android.widget.SeekBar(this).apply {
-            max = 140
-            progress = (current.glassOpacity - 90).coerceIn(0, 140)
+            max = 65
+            progress = initialTransparency
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                    opacityLabel.text = "Прозрачность стекла: " + (progress + 90)
+                    opacityLabel.text = "Прозрачность стекла: " + progress + "%"
                 }
                 override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
@@ -3985,7 +3995,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 store.save(current.copy(
                     style = selected,
                     pixelOrbitEnabled = pixelSwitch.isChecked,
-                    glassOpacity = opacity.progress + 90
+                    glassOpacity = (255 - opacity.progress * 255 / 100).coerceIn(90, 230)
                 ))
                 try {
                     startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED))
