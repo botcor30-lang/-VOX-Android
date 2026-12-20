@@ -290,14 +290,6 @@ class VoxCommandRouter(
         return if (internet && validated) "$transport: доступ в интернет OK" else "$transport: нет доступа"
     }
 
-    private fun openWebSearch(query: String) {
-        val encoded = URLEncoder.encode(query, "UTF-8")
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$encoded")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }
-
     private fun extractMathExpression(lower: String): String? {
         val cleaned = lower
             .removePrefix("посчитай")
