@@ -450,6 +450,9 @@ class FloatingService : Service() {
                     if (number.isNullOrBlank()) setState("НАЗОВИ НОМЕР")
                     else { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАБОР НОМЕРА") }
                 }
+                isWebSearchRequest(c) -> {
+                    openWebSearch(raw)
+                }
                 else -> {
                     val app = findApp(raw)
                     if (app != null) {
@@ -462,6 +465,32 @@ class FloatingService : Service() {
             }
         } catch (_: Exception) {
             setState("НЕ УДАЛОСЬ ВЫПОЛНИТЬ")
+        }
+    }
+
+    private fun isWebSearchRequest(command: String): Boolean {
+        val c = command.trim().lowercase(Locale("ru"))
+        return listOf(
+            "найди", "поищи", "поиск", "загугли", "найди в интернете",
+            "что такое ", "кто такой ", "кто такая ", "сколько стоит ",
+            "сколько сейчас стоит ", "как ", "почему ", "когда ",
+            "какие ", "какая ", "какой ", "где находится ",
+            "новости ", "что произошло "
+        ).any { c.startsWith(it) }
+    }
+
+    private fun openWebSearch(raw: String) {
+        val query = raw.trim()
+        if (query.isBlank()) {
+            setState("СКАЖИ, ЧТО НАЙТИ")
+            return
+        }
+        try {
+            val uri = Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            setState("ПОИСК В ИНТЕРНЕТЕ")
+        } catch (_: Exception) {
+            setState("НЕ УДАЛОСЬ ОТКРЫТЬ БРАУЗЕР")
         }
     }
 
