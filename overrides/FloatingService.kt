@@ -250,7 +250,13 @@ class FloatingService : Service() {
             config.holidaySnowEnabled,
             config.holidayGarlandEnabled,
             config.holidaySparklesEnabled,
-            config.holidayPalette
+            config.holidayPalette,
+            config.holidaySnowIntensity,
+            config.holidaySnowSpeed,
+            config.holidaySnowAccumulation,
+            config.holidayGarlandBlinkSpeed,
+            config.holidayGarlandBulbSize,
+            config.holidaySnowClearToken
         )
         islandBorder?.setActive(listening || stateLabel?.text?.toString() == "ДУМАЮ")
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
@@ -345,13 +351,17 @@ class FloatingService : Service() {
         private val colors = intArrayOf(Color.rgb(66,210,255),Color.rgb(86,115,255),Color.rgb(177,91,255),Color.rgb(255,104,173),Color.rgb(255,190,91),Color.rgb(112,224,153),Color.rgb(66,210,255))
         private val paint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(2).toFloat() }
         private val glow = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(6).toFloat(); alpha=145; maskFilter=android.graphics.BlurMaskFilter(dp(5).toFloat(),android.graphics.BlurMaskFilter.Blur.NORMAL) }
-        private val snowPaint = android.graphics.Paint(3).apply { color=Color.WHITE; alpha=220 }
-        private val garlandPaint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(1.4f.toInt()).toFloat(); color=Color.rgb(35,75,52) }
+        private val snowPaint = android.graphics.Paint(3).apply { color=Color.WHITE; alpha=235 }
+        private val garlandWirePaint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(1).toFloat() }
         private val bulbPaint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.FILL }
         private val sparklePaint = android.graphics.Paint(3).apply { color=Color.rgb(255,231,174); alpha=220 }
         private val rect=android.graphics.RectF()
         private val matrix=android.graphics.Matrix()
         private val gradient=android.graphics.SweepGradient(0f,0f,colors,null)
+        private val snowX=FloatArray(180) { ((it*47)%179)/179f }
+        private val snowY=FloatArray(180) { -((it*71)%500).toFloat() }
+        private var snowDepth=0f
+        private var lastFrame=0L
         private var angle=0f
         private var active=false
         private var enabled=true
@@ -359,6 +369,12 @@ class FloatingService : Service() {
         private var garland=false
         private var sparkles=false
         private var palette=0
+        private var snowIntensity=55
+        private var snowSpeed=100
+        private var snowAccumulation=45
+        private var blinkSpeed=3
+        private var bulbSize=3
+        private var clearToken=0
         private var holidayAnimating=false
         private val animator=ValueAnimator.ofFloat(0f,360f).apply {
             duration=2600L; repeatCount=ValueAnimator.INFINITE
@@ -366,14 +382,16 @@ class FloatingService : Service() {
             addUpdateListener { angle=it.animatedValue as Float; invalidateSelf() }
         }
         fun setEnabled(v:Boolean) { enabled=v; if(!v)setActive(false) }
-        fun setHoliday(snowEnabled:Boolean, garlandEnabled:Boolean, sparkleEnabled:Boolean, colorPalette:Int) {
-            snow=snowEnabled; garland=garlandEnabled; sparkles=sparkleEnabled; palette=colorPalette.coerceIn(0,3)
+        fun setHoliday(snowEnabled:Boolean, garlandEnabled:Boolean, sparkleEnabled:Boolean, colorPalette:Int,
+                       intensity:Int, speed:Int, accumulation:Int, blink:Int, size:Int, resetToken:Int) {
+            snow=snowEnabled; garland=garlandEnabled; sparkles=sparkleEnabled; palette=colorPalette.coerceIn(0,5)
+            snowIntensity=intensity.coerceIn(5,100); snowSpeed=speed.coerceIn(30,250)
+            snowAccumulation=accumulation.coerceIn(0,100); blinkSpeed=blink.coerceIn(1,5); bulbSize=size.coerceIn(1,5)
+            if (resetToken != clearToken) { clearToken=resetToken; snowDepth=0f; for(i in snowY.indices) snowY[i]= -((i*71)%500).toFloat() }
             val shouldAnimate=snow || garland || sparkles
-            if (holidayAnimating != shouldAnimate) {
-                holidayAnimating=shouldAnimate
-                if (shouldAnimate || active) { if (!animator.isStarted) animator.start() }
-                else animator.cancel()
-            }
+            holidayAnimating=shouldAnimate
+            if (shouldAnimate || active) { if (!animator.isStarted) animator.start() }
+            else animator.cancel()
             invalidateSelf()
         }
         fun setActive(v:Boolean) {
@@ -384,6 +402,72 @@ class FloatingService : Service() {
             else animator.cancel()
             invalidateSelf()
         }
+        private fun bulbColors():IntArray = when(palette) {
+            1 -> intArrayOf(Color.rgb(255,70,70),Color.rgb(255,235,215),Color.rgb(255,70,70))
+            2 -> intArrayOf(Color.rgb(89,220,143),Color.rgb(255,211,91),Color.rgb(235,248,231))
+            3 -> intArrayOf(Color.rgb(255,204,89),Color.rgb(255,244,185),Color.rgb(255,156,61))
+            4 -> intArrayOf(Color.rgb(170,220,255),Color.rgb(245,250,255),Color.rgb(110,175,255))
+            else -> intArrayOf(Color.rgb(255,72,72),Color.rgb(255,213,74),Color.rgb(90,230,142),Color.rgb(95,174,255),Color.rgb(238,115,255))
+        }
+        private fun drawGarland(canvas:android.graphics.Canvas, now:Long) {
+            val inset=dp(5).toFloat()
+            val wireRect=android.graphics.RectF(rect.left+inset,rect.top+inset,rect.right-inset,rect.bottom-inset)
+            val wirePath=android.graphics.Path().apply { addRoundRect(wireRect, radius-inset, radius-inset, android.graphics.Path.Direction.CW) }
+            garlandWirePaint.color=if(palette==1) Color.rgb(118,38,43) else Color.rgb(38,83,56)
+            canvas.drawPath(wirePath,garlandWirePaint)
+            val measure=android.graphics.PathMeasure(wirePath,false)
+            val length=measure.length
+            val colorsForBulbs=bulbColors()
+            val count=26
+            val point=FloatArray(2)
+            val tangent=FloatArray(2)
+            for(i in 0 until count) {
+                val distance=length*i/count
+                measure.getPosTan(distance,point,tangent)
+                val phase=(now.toFloat()/ (1150f/blinkSpeed) + i*1.73f)
+                val pulse=(0.18f + 0.82f*((kotlin.math.sin(phase)+1f)/2f)).coerceIn(.12f,1f)
+                bulbPaint.color=colorsForBulbs[i%colorsForBulbs.size]
+                bulbPaint.alpha=(75+180*pulse).toInt().coerceIn(0,255)
+                val r=dp(bulbSize).toFloat()
+                bulbPaint.setShadowLayer(dp(2+bulbSize/2).toFloat(),0f,0f,bulbPaint.color)
+                canvas.drawCircle(point[0],point[1],r,bulbPaint)
+                bulbPaint.clearShadowLayer()
+            }
+        }
+        private fun drawSnow(canvas:android.graphics.Canvas, now:Long) {
+            val dt=if(lastFrame==0L)0f else ((now-lastFrame).coerceIn(0L,70L)/1000f)
+            val activeCount=(snowIntensity*1.8f).toInt().coerceIn(8,180)
+            val fallSpeed=dp((snowSpeed*0.42f).toInt().coerceAtLeast(12)).toFloat()
+            val floor=rect.bottom-snowDepth
+            for(i in 0 until activeCount) {
+                snowY[i]+=fallSpeed*dt*(0.78f+(i%5)*0.11f)
+                val x=rect.left+snowX[i]*rect.width()+kotlin.math.sin((now/700.0+i*0.7).toDouble()).toFloat()*dp(2)
+                if(snowY[i] < rect.top-dp(3)) snowY[i]=rect.top+((i*31)%maxOf(1,rect.height().toInt())).toFloat()
+                if(snowY[i] >= floor) {
+                    snowY[i]=rect.top-dp((i*17)%90+5).toFloat()
+                    if(snowAccumulation>0) snowDepth=(snowDepth+dp(.0f.toInt()+1)*0.018f*snowAccumulation/45f).coerceAtMost(rect.height()*.34f)
+                }
+                val radius=dp(1).toFloat()*(.65f+(i%4)*.22f)
+                snowPaint.alpha=(165+(i%4)*22).coerceIn(0,245)
+                canvas.drawCircle(x,snowY[i],radius,snowPaint)
+            }
+            if(snowDepth>dp(1)) {
+                val bank=android.graphics.Path()
+                val base=rect.bottom
+                bank.moveTo(rect.left,base)
+                bank.lineTo(rect.left,base-snowDepth*.55f)
+                val segments=12
+                for(i in 0..segments) {
+                    val x=rect.left+rect.width()*i/segments
+                    val wave= kotlin.math.sin(i*1.8+now/900.0).toFloat()*dp(1.5f)
+                    bank.lineTo(x,base-snowDepth*.72f+wave)
+                }
+                bank.lineTo(rect.right,base)
+                bank.close()
+                snowPaint.alpha=225
+                canvas.drawPath(bank,snowPaint)
+            }
+        }
         override fun draw(canvas:android.graphics.Canvas) {
             if(bounds.isEmpty || (!active && !holidayAnimating))return
             rect.set(bounds.left+dp(2).toFloat(),bounds.top+dp(2).toFloat(),bounds.right-dp(2).toFloat(),bounds.bottom-dp(2).toFloat())
@@ -391,46 +475,14 @@ class FloatingService : Service() {
             val save=canvas.save()
             canvas.clipPath(path)
             val now=System.currentTimeMillis()
-            if (snow) {
-                val count=if(rect.width()<dp(190)) 12 else 18
-                for(i in 0 until count) {
-                    val phase=(now/38L + i*173L) % 1200L
-                    val y=rect.top + ((phase/1200f) * rect.height())
-                    val x=rect.left + ((i*47 % 101)/100f)*rect.width() + kotlin.math.sin((now/520.0+i).toDouble()).toFloat()*dp(2)
-                    val r=dp(1).toFloat() * (0.65f + (i%3)*0.25f)
-                    canvas.drawCircle(x,y,r,snowPaint)
-                }
-            }
-            if (garland) {
-                val wire=android.graphics.Path()
-                val left=rect.left+dp(12); val right=rect.right-dp(12)
-                val top=rect.top+dp(5)
-                wire.moveTo(left,top)
-                wire.cubicTo(left+rect.width()*.22f,top+dp(9),right-rect.width()*.22f,top+dp(9),right,top)
-                garlandPaint.color=if(palette==1) Color.rgb(115,38,43) else Color.rgb(39,91,61)
-                canvas.drawPath(wire,garlandPaint)
-                val bulbColors=when(palette) {
-                    1 -> intArrayOf(Color.rgb(255,90,82),Color.rgb(255,215,120),Color.rgb(245,245,230))
-                    2 -> intArrayOf(Color.rgb(120,225,164),Color.rgb(255,220,130),Color.rgb(220,245,235))
-                    3 -> intArrayOf(Color.rgb(255,210,115),Color.rgb(255,239,190),Color.rgb(255,175,75))
-                    else -> intArrayOf(Color.rgb(255,91,91),Color.rgb(255,216,105),Color.rgb(116,211,154),Color.rgb(132,190,255))
-                }
-                for(i in 0..6) {
-                    val t=i/6f
-                    val x=left+(right-left)*t
-                    val y=top+dp(9)*kotlin.math.sin(Math.PI*t).toFloat()
-                    bulbPaint.color=bulbColors[i%bulbColors.size]
-                    bulbPaint.setShadowLayer(dp(3).toFloat(),0f,0f,bulbPaint.color)
-                    canvas.drawCircle(x,y+dp(2),dp(2).toFloat(),bulbPaint)
-                    bulbPaint.clearShadowLayer()
-                }
-            }
-            if (sparkles) {
-                for(i in 0..3) {
-                    val x=rect.left+rect.width()*(.18f+i*.21f)
+            if(snow) drawSnow(canvas,now)
+            if(garland) drawGarland(canvas,now)
+            if(sparkles) {
+                for(i in 0..5) {
+                    val x=rect.left+rect.width()*(.12f+i*.15f)
                     val y=rect.bottom-dp(7)-(i%2)*dp(3)
-                    val pulse=0.65f+0.35f*kotlin.math.sin(now/260.0+i).toFloat()
-                    sparklePaint.alpha=(150+100*pulse).toInt().coerceIn(0,250)
+                    val pulse=0.55f+0.45f*kotlin.math.sin(now/230.0+i*1.7).toFloat()
+                    sparklePaint.alpha=(120+130*pulse).toInt().coerceIn(0,250)
                     canvas.drawCircle(x,y,dp(1).toFloat(),sparklePaint)
                 }
             }
@@ -441,6 +493,7 @@ class FloatingService : Service() {
                 paint.shader=gradient; glow.shader=gradient
                 canvas.drawPath(path,glow); canvas.drawPath(path,paint)
             }
+            lastFrame=now
         }
         override fun setAlpha(a:Int) { paint.alpha=a; glow.alpha=a; invalidateSelf() }
         override fun setColorFilter(filter:android.graphics.ColorFilter?) { paint.colorFilter=filter; glow.colorFilter=filter; invalidateSelf() }
