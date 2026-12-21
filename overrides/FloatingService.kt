@@ -445,7 +445,7 @@ class FloatingService : Service() {
                 if(snowY[i] < rect.top-dp(3)) snowY[i]=rect.top+((i*31)%maxOf(1,rect.height().toInt())).toFloat()
                 if(snowY[i] >= floor) {
                     snowY[i]=rect.top-dp((i*17)%90+5).toFloat()
-                    if(snowAccumulation>0) snowDepth=(snowDepth+dp(.0f.toInt()+1)*0.018f*snowAccumulation/45f).coerceAtMost(rect.height()*.34f)
+                    if(snowAccumulation>0) snowDepth=(snowDepth+dp(1).toFloat()*0.018f*snowAccumulation/45f).coerceAtMost(rect.height()*.34f)
                 }
                 val radius=dp(1).toFloat()*(.65f+(i%4)*.22f)
                 snowPaint.alpha=(165+(i%4)*22).coerceIn(0,245)
@@ -459,7 +459,7 @@ class FloatingService : Service() {
                 val segments=12
                 for(i in 0..segments) {
                     val x=rect.left+rect.width()*i/segments
-                    val wave= kotlin.math.sin(i*1.8+now/900.0).toFloat()*dp(1.5f)
+                    val wave= kotlin.math.sin(i*1.8+now/900.0).toFloat()*dp(2).toFloat()
                     bank.lineTo(x,base-snowDepth*.72f+wave)
                 }
                 bank.lineTo(rect.right,base)
