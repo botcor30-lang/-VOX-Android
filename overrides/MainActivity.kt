@@ -3997,14 +3997,73 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isChecked = current.pixelOrbitEnabled
         }
         panel.addView(pixelSwitch, fullLp(bottom = 6))
-        panel.addView(label("Радужная окантовка будет двигаться по краю окна во время прослушивания и обработки.", 11f, muted))
+        panel.addView(label("НОВОГОДНЕЕ ОФОРМЛЕНИЕ", 10f, muted, true), fullLp(top = 16, bottom = 8))
+        val snowSwitch = android.widget.Switch(this).apply {
+            text = "Падающий снег внутри окна"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = current.holidaySnowEnabled
+        }
+        panel.addView(snowSwitch, fullLp(bottom = 3))
+        val garlandSwitch = android.widget.Switch(this).apply {
+            text = "Миниатюрная гирлянда сверху"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = current.holidayGarlandEnabled
+        }
+        panel.addView(garlandSwitch, fullLp(bottom = 3))
+        val sparkleSwitch = android.widget.Switch(this).apply {
+            text = "Мерцающие огоньки"
+            textSize = 14f
+            setTextColor(white)
+            isChecked = current.holidaySparklesEnabled
+        }
+        panel.addView(sparkleSwitch, fullLp(bottom = 7))
+        panel.addView(label("ЦВЕТ ГИРЛЯНДЫ", 10f, muted, true), fullLp(bottom = 6))
+        var holidayPalette = current.holidayPalette.coerceIn(0, 3)
+        val paletteNames = listOf("Разноцветная", "Красно-белая", "Лесная", "Золотая")
+        val paletteRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val paletteViews = mutableListOf<TextView>()
+        paletteNames.forEachIndexed { index, name ->
+            val chip = label(name, 10f, white, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(5), dp(10), dp(5), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (index == holidayPalette) Color.argb(75,180,205,170) else Color.argb(20,255,255,255))
+                    setStroke(dp(1), if (index == holidayPalette) Color.argb(210,205,225,190) else Color.argb(40,255,255,255))
+                }
+                setOnClickListener {
+                    holidayPalette = index
+                    paletteViews.forEachIndexed { i, view ->
+                        val chosen = i == holidayPalette
+                        view.background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(if (chosen) Color.argb(75,180,205,170) else Color.argb(20,255,255,255))
+                            setStroke(dp(1), if (chosen) Color.argb(210,205,225,190) else Color.argb(40,255,255,255))
+                        }
+                    }
+                }
+            }
+            paletteViews.add(chip)
+            paletteRow.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (index > 0) leftMargin = dp(4)
+                if (index < paletteNames.lastIndex) rightMargin = dp(4)
+            })
+        }
+        panel.addView(paletteRow, fullLp(bottom = 8))
+        panel.addView(label("Все эффекты рисуются только внутри островка и не меняют его размер или положение.", 11f, muted), fullLp(bottom = 4))
         val dialog = AlertDialog.Builder(this).setView(panel)
             .setNegativeButton("Отмена", null)
             .setPositiveButton("Сохранить") { _, _ ->
                 store.save(current.copy(
                     style = selected,
                     pixelOrbitEnabled = pixelSwitch.isChecked,
-                    glassOpacity = (230 - opacity.progress).coerceIn(90,230)
+                    glassOpacity = (230 - opacity.progress).coerceIn(90,230),
+                    holidaySnowEnabled = snowSwitch.isChecked,
+                    holidayGarlandEnabled = garlandSwitch.isChecked,
+                    holidaySparklesEnabled = sparkleSwitch.isChecked,
+                    holidayPalette = holidayPalette
                 ))
                 try { startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
                 setStatus("Внешний вид плавающего окна обновлён")
