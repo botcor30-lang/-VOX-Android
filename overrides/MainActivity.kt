@@ -3927,9 +3927,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val options = listOf(IslandStyle.APPLE_GLASS, IslandStyle.FROSTED_GLASS, IslandStyle.GRAPHITE, IslandStyle.CLASSIC_BLACK, IslandStyle.LIGHT_MINIMAL, IslandStyle.NEON)
         val names = listOf("Стандартное", "Матовое стекло", "Графит", "Чёрное", "Светлое", "Контур")
         var selected = current.style
+        var holidayPalette = current.holidayPalette.coerceIn(0,5)
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), dp(18))
+            setPadding(dp(18), dp(18), dp(18), dp(16))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(34,39,44), Color.rgb(12,15,19))).apply {
                 cornerRadius = dp(26).toFloat()
@@ -3937,9 +3938,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         panel.addView(label("ПЛАВАЮЩЕЕ ОКНО", 10f, accent, true), fullLp(bottom = 5))
-        panel.addView(label("Внешний вид VOX", 22f, white, true), fullLp(bottom = 5))
-        panel.addView(label("Настрой внешний вид островка. Изменения применятся после сохранения.", 12f, muted), fullLp(bottom = 16))
-        panel.addView(label("СТИЛЬ", 10f, muted, true), fullLp(bottom = 8))
+        panel.addView(label("Внешний вид VOX", 23f, white, true), fullLp(bottom = 5))
+        panel.addView(label("Настройки островка. Само окно сохраняет прежние размер, форму и положение.", 12f, muted), fullLp(bottom = 14))
+        fun section(title:String) {
+            panel.addView(label(title,10f,accent,true).apply { setPadding(0,dp(14),0,dp(7)) },fullLp())
+        }
+        section("СТИЛЬ ОКНА")
         val styleViews = mutableListOf<Pair<TextView, IslandStyle>>()
         val styleGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (rowStart in options.indices step 2) {
@@ -3951,125 +3955,156 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setPadding(dp(8), dp(13), dp(8), dp(13))
                     setOnClickListener {
                         selected = style
-                        styleViews.forEach { (view, item) ->
-                            val chosen = item == selected
-                            view.background = GradientDrawable().apply {
-                                cornerRadius = dp(13).toFloat()
-                                setColor(if (chosen) Color.argb(65,150,205,220) else Color.argb(20,255,255,255))
-                                setStroke(dp(1), if (chosen) Color.argb(190,170,220,235) else Color.argb(40,255,255,255))
+                        styleViews.forEach { (view,item) ->
+                            val chosen=item==selected
+                            view.background=GradientDrawable().apply {
+                                cornerRadius=dp(13).toFloat()
+                                setColor(if(chosen)Color.argb(65,150,205,220) else Color.argb(20,255,255,255))
+                                setStroke(dp(1),if(chosen)Color.argb(190,170,220,235) else Color.argb(40,255,255,255))
                             }
                         }
                     }
                 }
-                chip.background = GradientDrawable().apply {
-                    cornerRadius = dp(13).toFloat()
-                    setColor(if (style == selected) Color.argb(65,150,205,220) else Color.argb(20,255,255,255))
-                    setStroke(dp(1), if (style == selected) Color.argb(190,170,220,235) else Color.argb(40,255,255,255))
+                chip.background=GradientDrawable().apply {
+                    cornerRadius=dp(13).toFloat()
+                    setColor(if(style==selected)Color.argb(65,150,205,220) else Color.argb(20,255,255,255))
+                    setStroke(dp(1),if(style==selected)Color.argb(190,170,220,235) else Color.argb(40,255,255,255))
                 }
                 styleViews.add(chip to style)
-                row.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    if (index == rowStart) rightMargin = dp(5) else leftMargin = dp(5)
+                row.addView(chip,LinearLayout.LayoutParams(0,-2,1f).apply {
+                    if(index==rowStart)rightMargin=dp(5) else leftMargin=dp(5)
                 })
             }
-            styleGrid.addView(row, fullLp(bottom = 7))
+            styleGrid.addView(row,fullLp(bottom=7))
         }
-        panel.addView(styleGrid, fullLp(bottom = 12))
-        panel.addView(label("ПРОЗРАЧНОСТЬ СТЕКЛА", 10f, muted, true), fullLp(bottom = 4))
-        val transparency = ((230 - current.glassOpacity.coerceIn(90,230)) * 100 / 140).coerceIn(0,100)
-        val opacityLabel = label("Прозрачность: " + transparency + "%", 13f, white, true)
-        panel.addView(opacityLabel, fullLp(bottom = 2))
-        val opacity = android.widget.SeekBar(this).apply {
-            max = 140
-            progress = (230 - current.glassOpacity).coerceIn(0,140)
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                    opacityLabel.text = "Прозрачность: " + (progress * 100 / 140) + "%"
+        panel.addView(styleGrid,fullLp(bottom=8))
+        section("ПРОЗРАЧНОСТЬ И ЭФФЕКТЫ")
+        val opacityLabel=label("",13f,white,true)
+        val opacity=android.widget.SeekBar(this).apply {
+            max=140; progress=(230-current.glassOpacity).coerceIn(0,140)
+            setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar:android.widget.SeekBar?,value:Int,fromUser:Boolean) {
+                    opacityLabel.text="Прозрачность: ${value*100/140}%"
                 }
-                override fun onStartTrackingTouch(seekBar: android.widget.SeekBar?) {}
-                override fun onStopTrackingTouch(seekBar: android.widget.SeekBar?) {}
+                override fun onStartTrackingTouch(bar:android.widget.SeekBar?) {}
+                override fun onStopTrackingTouch(bar:android.widget.SeekBar?) {}
             })
         }
-        panel.addView(opacity, fullLp(bottom = 10))
-        val pixelSwitch = android.widget.Switch(this).apply {
-            text = "Радужный пиксель по кругу"
-            textSize = 14f
-            setTextColor(white)
-            isChecked = current.pixelOrbitEnabled
+        opacityLabel.text="Прозрачность: ${opacity.progress*100/140}%"
+        panel.addView(opacityLabel,fullLp(bottom=2)); panel.addView(opacity,fullLp(bottom=5))
+        val pixelSwitch=android.widget.Switch(this).apply { text="Радужный контур во время работы";textSize=14f;setTextColor(white);isChecked=current.pixelOrbitEnabled }
+        val snowSwitch=android.widget.Switch(this).apply { text="Снег внутри окна";textSize=14f;setTextColor(white);isChecked=current.holidaySnowEnabled }
+        val garlandSwitch=android.widget.Switch(this).apply { text="Гирлянда вокруг всего окна";textSize=14f;setTextColor(white);isChecked=current.holidayGarlandEnabled }
+        val sparkleSwitch=android.widget.Switch(this).apply { text="Дополнительные мерцающие искры";textSize=14f;setTextColor(white);isChecked=current.holidaySparklesEnabled }
+        panel.addView(pixelSwitch,fullLp(bottom=3))
+        section("СНЕГОПАД И СНЕЖНЫЙ СЛОЙ")
+        panel.addView(snowSwitch,fullLp(bottom=3))
+        fun addSlider(title:String,min:Int,max:Int,value:Int,suffix:String,onChange:(Int)->Unit):SeekBar {
+            val labelView=label("",12f,muted)
+            fun update(v:Int){labelView.text="$title: $v$suffix"}
+            update(value)
+            panel.addView(labelView,fullLp(top=5,bottom=1))
+            val bar=android.widget.SeekBar(this).apply {
+                this.max=max-min; progress=(value-min).coerceIn(0,max-min)
+                progressTintList=android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList=android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(seekBar:android.widget.SeekBar?,progress:Int,fromUser:Boolean) {
+                        val v=progress+min;update(v);if(fromUser)onChange(v)
+                    }
+                    override fun onStartTrackingTouch(seekBar:android.widget.SeekBar?) {}
+                    override fun onStopTrackingTouch(seekBar:android.widget.SeekBar?) {}
+                })
+            }
+            panel.addView(bar,fullLp(bottom=3))
+            return bar
         }
-        panel.addView(pixelSwitch, fullLp(bottom = 6))
-        panel.addView(label("НОВОГОДНЕЕ ОФОРМЛЕНИЕ", 10f, muted, true), fullLp(top = 16, bottom = 8))
-        val snowSwitch = android.widget.Switch(this).apply {
-            text = "Падающий снег внутри окна"
-            textSize = 14f
-            setTextColor(white)
-            isChecked = current.holidaySnowEnabled
-        }
-        panel.addView(snowSwitch, fullLp(bottom = 3))
-        val garlandSwitch = android.widget.Switch(this).apply {
-            text = "Миниатюрная гирлянда сверху"
-            textSize = 14f
-            setTextColor(white)
-            isChecked = current.holidayGarlandEnabled
-        }
-        panel.addView(garlandSwitch, fullLp(bottom = 3))
-        val sparkleSwitch = android.widget.Switch(this).apply {
-            text = "Мерцающие огоньки"
-            textSize = 14f
-            setTextColor(white)
-            isChecked = current.holidaySparklesEnabled
-        }
-        panel.addView(sparkleSwitch, fullLp(bottom = 7))
-        panel.addView(label("ЦВЕТ ГИРЛЯНДЫ", 10f, muted, true), fullLp(bottom = 6))
-        var holidayPalette = current.holidayPalette.coerceIn(0, 3)
-        val paletteNames = listOf("Разноцветная", "Красно-белая", "Лесная", "Золотая")
-        val paletteRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val paletteViews = mutableListOf<TextView>()
-        paletteNames.forEachIndexed { index, name ->
-            val chip = label(name, 10f, white, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(5), dp(10), dp(5), dp(10))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(if (index == holidayPalette) Color.argb(75,180,205,170) else Color.argb(20,255,255,255))
-                    setStroke(dp(1), if (index == holidayPalette) Color.argb(210,205,225,190) else Color.argb(40,255,255,255))
-                }
-                setOnClickListener {
-                    holidayPalette = index
-                    paletteViews.forEachIndexed { i, view ->
-                        val chosen = i == holidayPalette
-                        view.background = GradientDrawable().apply {
-                            cornerRadius = dp(10).toFloat()
-                            setColor(if (chosen) Color.argb(75,180,205,170) else Color.argb(20,255,255,255))
-                            setStroke(dp(1), if (chosen) Color.argb(210,205,225,190) else Color.argb(40,255,255,255))
+        val snowIntensity=addSlider("Количество снежинок",5,100,current.holidaySnowIntensity,"%"){}
+        val snowSpeed=addSlider("Скорость падения",30,250,current.holidaySnowSpeed,"%"){}
+        val snowAccumulation=addSlider("Скорость накопления снега",0,100,current.holidaySnowAccumulation,"%"){}
+        panel.addView(actionChip("ОЧИСТИТЬ НАКОПИВШИЙСЯ СНЕГ") { 
+            store.save(store.load().copy(holidaySnowClearToken=store.load().holidaySnowClearToken+1))
+            try { startService(Intent(this,FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_:Exception) {}
+            setStatus("Снег внутри островка очищен")
+        },fullLp(top=5,bottom=6))
+        section("ГИРЛЯНДА")
+        panel.addView(garlandSwitch,fullLp(bottom=3))
+        val blinkSpeed=addSlider("Скорость мигания огоньков",1,5,current.holidayGarlandBlinkSpeed,""){}
+        val bulbSize=addSlider("Размер лампочек",1,5,current.holidayGarlandBulbSize,""){}
+        panel.addView(label("ЦВЕТОВАЯ СХЕМА",11f,muted,true),fullLp(top=8,bottom=6))
+        val paletteNames=listOf("Радужная","Красно-белая","Лесная","Золотая","Ледяная","Классическая")
+        val paletteRow=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+        val paletteViews=mutableListOf<TextView>()
+        for(rowStart in paletteNames.indices step 3) {
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+            for(index in rowStart until minOf(rowStart+3,paletteNames.size)) {
+                val chip=label(paletteNames[index],11f,white,true).apply {
+                    gravity=Gravity.CENTER;setPadding(dp(5),dp(11),dp(5),dp(11))
+                    fun paintSelected(chosen:Boolean) {
+                        background=GradientDrawable().apply {
+                            cornerRadius=dp(10).toFloat()
+                            setColor(if(chosen)Color.argb(75,180,205,170) else Color.argb(20,255,255,255))
+                            setStroke(dp(1),if(chosen)Color.argb(210,205,225,190) else Color.argb(40,255,255,255))
+                        }
+                    }
+                    paintSelected(index==holidayPalette)
+                    setOnClickListener {
+                        holidayPalette=index
+                        paletteViews.forEachIndexed { i,v ->
+                            v.background=GradientDrawable().apply {
+                                cornerRadius=dp(10).toFloat()
+                                setColor(if(i==holidayPalette)Color.argb(75,180,205,170) else Color.argb(20,255,255,255))
+                                setStroke(dp(1),if(i==holidayPalette)Color.argb(210,205,225,190) else Color.argb(40,255,255,255))
+                            }
                         }
                     }
                 }
+                paletteViews.add(chip)
+                row.addView(chip,LinearLayout.LayoutParams(0,-2,1f).apply {
+                    if(index>rowStart)leftMargin=dp(3)
+                    if(index<minOf(rowStart+3,paletteNames.size)-1)rightMargin=dp(3)
+                })
             }
-            paletteViews.add(chip)
-            paletteRow.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                if (index > 0) leftMargin = dp(4)
-                if (index < paletteNames.lastIndex) rightMargin = dp(4)
-            })
+            paletteRow.addView(row,fullLp(bottom=5))
         }
-        panel.addView(paletteRow, fullLp(bottom = 8))
-        panel.addView(label("Все эффекты рисуются только внутри островка и не меняют его размер или положение.", 11f, muted), fullLp(bottom = 4))
-        val dialog = AlertDialog.Builder(this).setView(panel)
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Сохранить") { _, _ ->
-                store.save(current.copy(
-                    style = selected,
-                    pixelOrbitEnabled = pixelSwitch.isChecked,
-                    glassOpacity = (230 - opacity.progress).coerceIn(90,230),
-                    holidaySnowEnabled = snowSwitch.isChecked,
-                    holidayGarlandEnabled = garlandSwitch.isChecked,
-                    holidaySparklesEnabled = sparkleSwitch.isChecked,
-                    holidayPalette = holidayPalette
+        panel.addView(paletteRow,fullLp(bottom=8))
+        panel.addView(sparkleSwitch,fullLp(bottom=8))
+        panel.addView(label("Эффекты рисуются внутри контура и не двигают окно. Все параметры можно изменить позже.",11f,muted),fullLp(top=5,bottom=6))
+        val scroll=android.widget.ScrollView(this).apply {
+            isFillViewport=true
+            clipToPadding=false
+            setPadding(dp(5),dp(5),dp(5),dp(5))
+            addView(panel,android.widget.ScrollView.LayoutParams(-1,-2))
+            background=android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        }
+        val dialog=AlertDialog.Builder(this).setView(scroll)
+            .setNegativeButton("Отмена",null)
+            .setPositiveButton("Сохранить") { _,_ ->
+                val latest=store.load()
+                store.save(latest.copy(
+                    style=selected,
+                    pixelOrbitEnabled=pixelSwitch.isChecked,
+                    glassOpacity=(230-opacity.progress).coerceIn(90,230),
+                    holidaySnowEnabled=snowSwitch.isChecked,
+                    holidayGarlandEnabled=garlandSwitch.isChecked,
+                    holidaySparklesEnabled=sparkleSwitch.isChecked,
+                    holidayPalette=holidayPalette,
+                    holidaySnowIntensity=snowIntensity.progress+5,
+                    holidaySnowSpeed=snowSpeed.progress+30,
+                    holidaySnowAccumulation=snowAccumulation.progress,
+                    holidayGarlandBlinkSpeed=blinkSpeed.progress+1,
+                    holidayGarlandBulbSize=bulbSize.progress+1
                 ))
-                try { startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
+                try { startService(Intent(this,FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_:Exception) {}
                 setStatus("Внешний вид плавающего окна обновлён")
             }.create()
         dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            val width=(resources.displayMetrics.widthPixels-dp(24)).coerceAtLeast(dp(280))
+            val height=(resources.displayMetrics.heightPixels*0.88f).toInt()
+            setLayout(width,height)
+        }
     }
 
     private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)
