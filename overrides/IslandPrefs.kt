@@ -44,7 +44,11 @@ data class IslandConfig(
     val pressAnim: PressAnim = PressAnim.SPRING,
     val thinkingBorderEnabled: Boolean = true,
     val glassOpacity: Int = 170,
-    val pixelOrbitEnabled: Boolean = true
+    val pixelOrbitEnabled: Boolean = true,
+    val holidaySnowEnabled: Boolean = false,
+    val holidayGarlandEnabled: Boolean = false,
+    val holidaySparklesEnabled: Boolean = false,
+    val holidayPalette: Int = 0
 )
 
 class IslandPrefs(context: Context) {
@@ -57,7 +61,11 @@ class IslandPrefs(context: Context) {
         pressAnim = PressAnim.fromId(prefs.getString(KEY_PRESS_ANIM, PressAnim.SPRING.id)),
         thinkingBorderEnabled = prefs.getBoolean(KEY_THINKING_BORDER, true),
         glassOpacity = prefs.getInt(KEY_GLASS_OPACITY, 170).coerceIn(90, 230),
-        pixelOrbitEnabled = prefs.getBoolean(KEY_PIXEL_ORBIT, true)
+        pixelOrbitEnabled = prefs.getBoolean(KEY_PIXEL_ORBIT, true),
+        holidaySnowEnabled = prefs.getBoolean(KEY_HOLIDAY_SNOW, false),
+        holidayGarlandEnabled = prefs.getBoolean(KEY_HOLIDAY_GARLAND, false),
+        holidaySparklesEnabled = prefs.getBoolean(KEY_HOLIDAY_SPARKLES, false),
+        holidayPalette = prefs.getInt(KEY_HOLIDAY_PALETTE, 0).coerceIn(0, 3)
     )
 
     fun save(config: IslandConfig) {
@@ -68,6 +76,10 @@ class IslandPrefs(context: Context) {
             .putBoolean(KEY_THINKING_BORDER, config.thinkingBorderEnabled)
             .putInt(KEY_GLASS_OPACITY, config.glassOpacity.coerceIn(90, 230))
             .putBoolean(KEY_PIXEL_ORBIT, config.pixelOrbitEnabled)
+            .putBoolean(KEY_HOLIDAY_SNOW, config.holidaySnowEnabled)
+            .putBoolean(KEY_HOLIDAY_GARLAND, config.holidayGarlandEnabled)
+            .putBoolean(KEY_HOLIDAY_SPARKLES, config.holidaySparklesEnabled)
+            .putInt(KEY_HOLIDAY_PALETTE, config.holidayPalette.coerceIn(0, 3))
             .apply()
     }
 
@@ -79,5 +91,9 @@ class IslandPrefs(context: Context) {
         private const val KEY_THINKING_BORDER = "island_thinking_border"
         private const val KEY_GLASS_OPACITY = "island_glass_opacity"
         private const val KEY_PIXEL_ORBIT = "island_pixel_orbit"
+        private const val KEY_HOLIDAY_SNOW = "island_holiday_snow"
+        private const val KEY_HOLIDAY_GARLAND = "island_holiday_garland"
+        private const val KEY_HOLIDAY_SPARKLES = "island_holiday_sparkles"
+        private const val KEY_HOLIDAY_PALETTE = "island_holiday_palette"
     }
 }
