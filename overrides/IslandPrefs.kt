@@ -48,7 +48,13 @@ data class IslandConfig(
     val holidaySnowEnabled: Boolean = false,
     val holidayGarlandEnabled: Boolean = false,
     val holidaySparklesEnabled: Boolean = false,
-    val holidayPalette: Int = 0
+    val holidayPalette: Int = 0,
+    val holidaySnowIntensity: Int = 55,
+    val holidaySnowSpeed: Int = 100,
+    val holidaySnowAccumulation: Int = 45,
+    val holidayGarlandBlinkSpeed: Int = 3,
+    val holidayGarlandBulbSize: Int = 3,
+    val holidaySnowClearToken: Int = 0
 )
 
 class IslandPrefs(context: Context) {
@@ -65,7 +71,13 @@ class IslandPrefs(context: Context) {
         holidaySnowEnabled = prefs.getBoolean(KEY_HOLIDAY_SNOW, false),
         holidayGarlandEnabled = prefs.getBoolean(KEY_HOLIDAY_GARLAND, false),
         holidaySparklesEnabled = prefs.getBoolean(KEY_HOLIDAY_SPARKLES, false),
-        holidayPalette = prefs.getInt(KEY_HOLIDAY_PALETTE, 0).coerceIn(0, 3)
+        holidayPalette = prefs.getInt(KEY_HOLIDAY_PALETTE, 0).coerceIn(0, 5),
+        holidaySnowIntensity = prefs.getInt(KEY_HOLIDAY_SNOW_INTENSITY, 55).coerceIn(5, 100),
+        holidaySnowSpeed = prefs.getInt(KEY_HOLIDAY_SNOW_SPEED, 100).coerceIn(30, 250),
+        holidaySnowAccumulation = prefs.getInt(KEY_HOLIDAY_SNOW_ACCUMULATION, 45).coerceIn(0, 100),
+        holidayGarlandBlinkSpeed = prefs.getInt(KEY_HOLIDAY_GARLAND_BLINK, 3).coerceIn(1, 5),
+        holidayGarlandBulbSize = prefs.getInt(KEY_HOLIDAY_GARLAND_SIZE, 3).coerceIn(1, 5),
+        holidaySnowClearToken = prefs.getInt(KEY_HOLIDAY_SNOW_CLEAR, 0)
     )
 
     fun save(config: IslandConfig) {
@@ -79,7 +91,13 @@ class IslandPrefs(context: Context) {
             .putBoolean(KEY_HOLIDAY_SNOW, config.holidaySnowEnabled)
             .putBoolean(KEY_HOLIDAY_GARLAND, config.holidayGarlandEnabled)
             .putBoolean(KEY_HOLIDAY_SPARKLES, config.holidaySparklesEnabled)
-            .putInt(KEY_HOLIDAY_PALETTE, config.holidayPalette.coerceIn(0, 3))
+            .putInt(KEY_HOLIDAY_PALETTE, config.holidayPalette.coerceIn(0, 5))
+            .putInt(KEY_HOLIDAY_SNOW_INTENSITY, config.holidaySnowIntensity.coerceIn(5, 100))
+            .putInt(KEY_HOLIDAY_SNOW_SPEED, config.holidaySnowSpeed.coerceIn(30, 250))
+            .putInt(KEY_HOLIDAY_SNOW_ACCUMULATION, config.holidaySnowAccumulation.coerceIn(0, 100))
+            .putInt(KEY_HOLIDAY_GARLAND_BLINK, config.holidayGarlandBlinkSpeed.coerceIn(1, 5))
+            .putInt(KEY_HOLIDAY_GARLAND_SIZE, config.holidayGarlandBulbSize.coerceIn(1, 5))
+            .putInt(KEY_HOLIDAY_SNOW_CLEAR, config.holidaySnowClearToken)
             .apply()
     }
 
@@ -95,5 +113,11 @@ class IslandPrefs(context: Context) {
         private const val KEY_HOLIDAY_GARLAND = "island_holiday_garland"
         private const val KEY_HOLIDAY_SPARKLES = "island_holiday_sparkles"
         private const val KEY_HOLIDAY_PALETTE = "island_holiday_palette"
+        private const val KEY_HOLIDAY_SNOW_INTENSITY = "island_holiday_snow_intensity"
+        private const val KEY_HOLIDAY_SNOW_SPEED = "island_holiday_snow_speed"
+        private const val KEY_HOLIDAY_SNOW_ACCUMULATION = "island_holiday_snow_accumulation"
+        private const val KEY_HOLIDAY_GARLAND_BLINK = "island_holiday_garland_blink"
+        private const val KEY_HOLIDAY_GARLAND_SIZE = "island_holiday_garland_size"
+        private const val KEY_HOLIDAY_SNOW_CLEAR = "island_holiday_snow_clear"
     }
 }
