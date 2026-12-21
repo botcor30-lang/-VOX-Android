@@ -181,11 +181,7 @@ class FloatingService : Service() {
                     val dx = event.rawX.toInt() - downX
                     val dy = event.rawY.toInt() - downY
                     if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) moved = true
-                    params?.let { p ->
-                        p.x = (startX - dx).coerceAtLeast(0)
-                        p.y = (startY + dy).coerceAtLeast(0)
-                        try { wm?.updateViewLayout(root, p) } catch (_: Exception) {}
-                    }
+                    // The island is fixed in place. Movement only cancels click detection.
                     true
                 }
                 MotionEvent.ACTION_UP -> {
@@ -250,6 +246,12 @@ class FloatingService : Service() {
         }
         root.background = bg
         islandBorder?.setEnabled(config.pixelOrbitEnabled)
+        islandBorder?.setHoliday(
+            config.holidaySnowEnabled,
+            config.holidayGarlandEnabled,
+            config.holidaySparklesEnabled,
+            config.holidayPalette
+        )
         islandBorder?.setActive(listening || stateLabel?.text?.toString() == "ДУМАЮ")
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
         val p = params
@@ -343,12 +345,103 @@ class FloatingService : Service() {
         private val colors = intArrayOf(Color.rgb(66,210,255),Color.rgb(86,115,255),Color.rgb(177,91,255),Color.rgb(255,104,173),Color.rgb(255,190,91),Color.rgb(112,224,153),Color.rgb(66,210,255))
         private val paint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(2).toFloat() }
         private val glow = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(6).toFloat(); alpha=145; maskFilter=android.graphics.BlurMaskFilter(dp(5).toFloat(),android.graphics.BlurMaskFilter.Blur.NORMAL) }
-        private val rect=android.graphics.RectF(); private val matrix=android.graphics.Matrix(); private val gradient=android.graphics.SweepGradient(0f,0f,colors,null)
-        private var angle=0f; private var active=false; private var enabled=true
-        private val animator=ValueAnimator.ofFloat(0f,360f).apply { duration=2600L; repeatCount=ValueAnimator.INFINITE; interpolator=android.view.animation.LinearInterpolator(); addUpdateListener { angle=it.animatedValue as Float; invalidateSelf() } }
+        private val snowPaint = android.graphics.Paint(3).apply { color=Color.WHITE; alpha=220 }
+        private val garlandPaint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.STROKE; strokeWidth=dp(1.4f.toInt()).toFloat(); color=Color.rgb(35,75,52) }
+        private val bulbPaint = android.graphics.Paint(3).apply { style=android.graphics.Paint.Style.FILL }
+        private val sparklePaint = android.graphics.Paint(3).apply { color=Color.rgb(255,231,174); alpha=220 }
+        private val rect=android.graphics.RectF()
+        private val matrix=android.graphics.Matrix()
+        private val gradient=android.graphics.SweepGradient(0f,0f,colors,null)
+        private var angle=0f
+        private var active=false
+        private var enabled=true
+        private var snow=false
+        private var garland=false
+        private var sparkles=false
+        private var palette=0
+        private var holidayAnimating=false
+        private val animator=ValueAnimator.ofFloat(0f,360f).apply {
+            duration=2600L; repeatCount=ValueAnimator.INFINITE
+            interpolator=android.view.animation.LinearInterpolator()
+            addUpdateListener { angle=it.animatedValue as Float; invalidateSelf() }
+        }
         fun setEnabled(v:Boolean) { enabled=v; if(!v)setActive(false) }
-        fun setActive(v:Boolean) { val next=v && enabled; if(active==next)return; active=next; if(next)animator.start() else animator.cancel(); invalidateSelf() }
-        override fun draw(canvas:android.graphics.Canvas) { if(!active || bounds.isEmpty)return; rect.set(bounds.left+dp(2).toFloat(),bounds.top+dp(2).toFloat(),bounds.right-dp(2).toFloat(),bounds.bottom-dp(2).toFloat()); val path=android.graphics.Path().apply { addRoundRect(rect,radius,radius,android.graphics.Path.Direction.CW) }; matrix.setRotate(angle,rect.centerX(),rect.centerY()); gradient.setLocalMatrix(matrix); paint.shader=gradient; glow.shader=gradient; canvas.drawPath(path,glow); canvas.drawPath(path,paint) }
+        fun setHoliday(snowEnabled:Boolean, garlandEnabled:Boolean, sparkleEnabled:Boolean, colorPalette:Int) {
+            snow=snowEnabled; garland=garlandEnabled; sparkles=sparkleEnabled; palette=colorPalette.coerceIn(0,3)
+            val shouldAnimate=snow || garland || sparkles
+            if (holidayAnimating != shouldAnimate) {
+                holidayAnimating=shouldAnimate
+                if (shouldAnimate || active) { if (!animator.isStarted) animator.start() }
+                else animator.cancel()
+            }
+            invalidateSelf()
+        }
+        fun setActive(v:Boolean) {
+            val next=v && enabled
+            if(active==next)return
+            active=next
+            if(next || holidayAnimating) { if(!animator.isStarted)animator.start() }
+            else animator.cancel()
+            invalidateSelf()
+        }
+        override fun draw(canvas:android.graphics.Canvas) {
+            if(bounds.isEmpty || (!active && !holidayAnimating))return
+            rect.set(bounds.left+dp(2).toFloat(),bounds.top+dp(2).toFloat(),bounds.right-dp(2).toFloat(),bounds.bottom-dp(2).toFloat())
+            val path=android.graphics.Path().apply { addRoundRect(rect,radius,radius,android.graphics.Path.Direction.CW) }
+            val save=canvas.save()
+            canvas.clipPath(path)
+            val now=System.currentTimeMillis()
+            if (snow) {
+                val count=if(rect.width()<dp(190)) 12 else 18
+                for(i in 0 until count) {
+                    val phase=(now/38L + i*173L) % 1200L
+                    val y=rect.top + ((phase/1200f) * rect.height())
+                    val x=rect.left + ((i*47 % 101)/100f)*rect.width() + kotlin.math.sin((now/520.0+i).toDouble()).toFloat()*dp(2)
+                    val r=dp(1).toFloat() * (0.65f + (i%3)*0.25f)
+                    canvas.drawCircle(x,y,r,snowPaint)
+                }
+            }
+            if (garland) {
+                val wire=android.graphics.Path()
+                val left=rect.left+dp(12); val right=rect.right-dp(12)
+                val top=rect.top+dp(5)
+                wire.moveTo(left,top)
+                wire.cubicTo(left+rect.width()*.22f,top+dp(9),right-rect.width()*.22f,top+dp(9),right,top)
+                garlandPaint.color=if(palette==1) Color.rgb(115,38,43) else Color.rgb(39,91,61)
+                canvas.drawPath(wire,garlandPaint)
+                val bulbColors=when(palette) {
+                    1 -> intArrayOf(Color.rgb(255,90,82),Color.rgb(255,215,120),Color.rgb(245,245,230))
+                    2 -> intArrayOf(Color.rgb(120,225,164),Color.rgb(255,220,130),Color.rgb(220,245,235))
+                    3 -> intArrayOf(Color.rgb(255,210,115),Color.rgb(255,239,190),Color.rgb(255,175,75))
+                    else -> intArrayOf(Color.rgb(255,91,91),Color.rgb(255,216,105),Color.rgb(116,211,154),Color.rgb(132,190,255))
+                }
+                for(i in 0..6) {
+                    val t=i/6f
+                    val x=left+(right-left)*t
+                    val y=top+dp(9)*kotlin.math.sin(Math.PI*t).toFloat()
+                    bulbPaint.color=bulbColors[i%bulbColors.size]
+                    bulbPaint.setShadowLayer(dp(3).toFloat(),0f,0f,bulbPaint.color)
+                    canvas.drawCircle(x,y+dp(2),dp(2).toFloat(),bulbPaint)
+                    bulbPaint.clearShadowLayer()
+                }
+            }
+            if (sparkles) {
+                for(i in 0..3) {
+                    val x=rect.left+rect.width()*(.18f+i*.21f)
+                    val y=rect.bottom-dp(7)-(i%2)*dp(3)
+                    val pulse=0.65f+0.35f*kotlin.math.sin(now/260.0+i).toFloat()
+                    sparklePaint.alpha=(150+100*pulse).toInt().coerceIn(0,250)
+                    canvas.drawCircle(x,y,dp(1).toFloat(),sparklePaint)
+                }
+            }
+            canvas.restoreToCount(save)
+            if(active) {
+                matrix.setRotate(angle,rect.centerX(),rect.centerY())
+                gradient.setLocalMatrix(matrix)
+                paint.shader=gradient; glow.shader=gradient
+                canvas.drawPath(path,glow); canvas.drawPath(path,paint)
+            }
+        }
         override fun setAlpha(a:Int) { paint.alpha=a; glow.alpha=a; invalidateSelf() }
         override fun setColorFilter(filter:android.graphics.ColorFilter?) { paint.colorFilter=filter; glow.colorFilter=filter; invalidateSelf() }
         override fun getOpacity()=PixelFormat.TRANSLUCENT
