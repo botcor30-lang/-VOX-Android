@@ -4074,7 +4074,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isFillViewport=true
             clipToPadding=false
             setPadding(dp(5),dp(5),dp(5),dp(5))
-            addView(panel,android.widget.ScrollView.LayoutParams(-1,-2))
+            addView(panel,android.widget.FrameLayout.LayoutParams(-1,-2))
             background=android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
         val dialog=AlertDialog.Builder(this).setView(scroll)
