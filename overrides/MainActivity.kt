@@ -4024,7 +4024,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         page.addView(actionChip("ОЧИСТИТЬ СНЕЖНЫЙ СЛОЙ") {
             val latest = store.load()
             store.save(latest.copy(holidaySnowClearToken = latest.holidaySnowClearToken + 1))
-            try { startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
+            try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
             setStatus("Снег очищен")
         }, fullLp(top = 5, bottom = 8))
 
@@ -4060,7 +4060,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     holidayGarlandBlinkSpeed = 3,
                     holidayGarlandBulbSize = bulbSize.progress + 1
                 ))
-                try { startService(Intent(this, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
+                try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
                 setStatus("Внешний вид островка сохранён")
             })
         }, fullLp(top = 14, bottom = 12))
