@@ -133,7 +133,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scroll.addView(body)
         val contentFrame = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
+            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = true; isFocusable = false }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
