@@ -264,7 +264,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(dp(5), dp(4), dp(5), dp(4))
+            clipChildren = false; clipToPadding = false
+            setPadding(dp(5), dp(2), dp(5), dp(2))
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
         val navPill = GlassNavIndicator(this)
@@ -321,7 +322,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             clipChildren = false
             clipToPadding = false
         }
-        navigationRow.addView(dock, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+        navigationRow.addView(dock, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
             rightMargin = dp(8)
         })
         val historySearchButton = FrameLayout(this).apply {
@@ -340,8 +341,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 showHistorySearch()
             }
         }
-        navigationRow.addView(historySearchButton, LinearLayout.LayoutParams(dp(50), dp(50)))
-        bottom.addView(navigationRow, LinearLayout.LayoutParams(-1, dp(58)))
+        navigationRow.addView(historySearchButton, LinearLayout.LayoutParams(dp(54), dp(54)))
+        bottom.addView(navigationRow, LinearLayout.LayoutParams(-1, dp(64)))
         root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
         root.isFocusableInTouchMode = true
@@ -1892,18 +1893,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = buttonOutlineDrawable(glyph, 12)
+        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         elevation = 0f
-        setPadding(dp(2), dp(2), dp(2), dp(2))
+        setPadding(0, 0, 0, 0)
+        clipChildren = false
+        clipToPadding = false
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { gravity = Gravity.CENTER }
+            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { gravity = Gravity.CENTER }
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(1), 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, dp(14))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(15))
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
@@ -4455,7 +4458,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         snowSlider("Скорость падения", "snow_speed", 30, 300, 100, "%")
         snowSlider("Размер снежинок", "snow_size", 1, 8, 3, " dp")
-        snowSlider("Накопление снега", "snow_accumulation_rate", 0, 100, 35, "%")
         body.addView(label("КАЧЕСТВО / КОЛИЧЕСТВО ЧАСТИЦ", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(6)) })
         val qualityOptions = listOf("Экономное · 35", "Стандартное · 75", "Высокое · 130", "Максимальное · 180")
         val qualityPicker = Spinner(this).apply {
@@ -4565,32 +4567,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val flakes = mutableListOf<SnowFlake>()
         private var lastFrame = 0L
         private var randomSeed = 9173
-        private var contactCharge = 0f
-        private var gestureActive = false
-        private var gestureStartX = 0f
-        private var gestureStartY = 0f
-        private var lastTouchX = 0f
-        private var lastTouchY = 0f
-        private var gestureDistance = 0f
-        private var snowballX = 0f
-        private var snowballY = 0f
-        private var snowballRadius = 0f
-        private var snowballAlpha = 0
-        private var snowballAnimator: android.animation.ValueAnimator? = null
-        private val snowballTrailPath = android.graphics.Path()
-        private val snowballClearPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.TRANSPARENT
-            style = android.graphics.Paint.Style.STROKE
-            strokeCap = android.graphics.Paint.Cap.ROUND
-            strokeJoin = android.graphics.Paint.Join.ROUND
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
-        }
-        private val snowballPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = android.graphics.Paint.Style.FILL }
-        private val snowballHighlightPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 255, 255, 255); style = android.graphics.Paint.Style.FILL }
 
         init {
             setWillNotDraw(false)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            isClickable = false
+            isFocusable = false
             visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
         }
 
@@ -4602,132 +4583,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         fun resetAnimation() {
             flakes.clear()
             lastFrame = 0L
-            contactCharge = 0f
-            gestureActive = false
-            snowballAnimator?.cancel()
-            gestureActive = false
             invalidate()
         }
 
-        private fun snowSurfaceY(x: Float, level: Int): Float {
-            val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-            val surfaceFactor = .98f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .015f
-            val snowDepth = dp(2) + dp(34) * (level.coerceIn(0, 100) / 100f)
-            return height - snowDepth * surfaceFactor
-        }
-
-        override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return false
-            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
-            if (level <= 0 && snowballRadius <= 0f) return false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    val surface = snowSurfaceY(event.x, level)
-                    if (event.y < surface - dp(30)) return false
-                    snowballAnimator?.cancel()
-                    gestureActive = true
-                    gestureStartX = event.x
-                    gestureStartY = event.y
-                    lastTouchX = event.x
-                    lastTouchY = event.y
-                    gestureDistance = 0f
-                    if (snowballRadius <= 0f) {
-                        snowballX = event.x.coerceIn(dp(6).toFloat(), width - dp(6).toFloat())
-                        snowballRadius = dp(5).toFloat()
-                        snowballTrailPath.moveTo(snowballX, snowballY)
-                    }
-                    snowballY = snowSurfaceY(snowballX, level) - snowballRadius
-                    snowballTrailPath.moveTo(snowballX, snowballY)
-                    snowballAlpha = 255
-                    invalidate()
-                    return true
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!gestureActive) return false
-                    val dx = event.x - lastTouchX
-                    val dy = event.y - lastTouchY
-                    gestureDistance += kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
-                    lastTouchX = event.x
-                    lastTouchY = event.y
-                    val previousX = snowballX
-                    val targetX = event.x.coerceIn(dp(2).toFloat(), width - dp(2).toFloat())
-                    val travel = kotlin.math.abs(targetX - previousX)
-                    snowballRadius += travel * .055f
-                    snowballX = targetX
-                    val currentLevel = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
-                    snowballY = snowSurfaceY(snowballX, currentLevel) - snowballRadius
-                    snowballTrailPath.lineTo(snowballX, snowballY)
-                    snowballClearPaint.strokeWidth = (snowballRadius * 2.2f).coerceAtLeast(dp(10).toFloat())
-                    invalidate()
-                    return true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!gestureActive) return false
-                    gestureActive = false
-                    if (event.x < 0f || event.x > width.toFloat()) {
-                        setStatus("Снежок скатился с края")
-                        throwSnowball(if (event.x < 0f) -1 else 1)
-                    } else {
-                        snowballAlpha = 255
-                        invalidate()
-                    }
-                    performClick()
-                    return true
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    gestureActive = false
-                    snowballAlpha = if (snowballRadius > 0f) 255 else 0
-                    invalidate()
-                    return true
-                }
-            }
-            return gestureActive
-        }
-
-        override fun performClick(): Boolean {
-            super.performClick()
-            return true
-        }
-
-        private fun throwSnowball(side: Int) {
-            snowballAnimator?.cancel()
-            val startX = snowballX
-            val endX = if (side < 0) -snowballRadius * 2f else width + snowballRadius * 2f
-            val startRadius = snowballRadius.coerceAtLeast(dp(6).toFloat())
-            snowballAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 420L
-                interpolator = android.view.animation.AccelerateInterpolator()
-                addUpdateListener { animation ->
-                    val t = animation.animatedValue as Float
-                    snowballX = startX + (endX - startX) * t
-                    snowballY = snowSurfaceY(snowballX.coerceIn(0f, width.toFloat()), prefs.getInt("snow_accumulation", 0)) - startRadius * (1f - .2f * t)
-                    snowballRadius = startRadius * (1f - .2f * t)
-                    snowballAlpha = (255f * (1f - t)).toInt().coerceIn(0, 255)
-                    invalidate()
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        snowballAlpha = 0
-                        snowballAnimator = null
-                        invalidate()
-                    }
-                })
-                start()
-            }
-        }
-
-        private fun targetCount(): Int = when (prefs.getInt("snow_quality", 1).coerceIn(0,3)) {
+        private fun targetCount(): Int = when (prefs.getInt("snow_quality", 1).coerceIn(0, 3)) {
             0 -> 35
             1 -> 75
             2 -> 130
             else -> 180
         }
 
-        private fun createFlake(): SnowFlake {
+        private fun createFlake(startAbove: Boolean = true): SnowFlake {
             val w = width.coerceAtLeast(1).toFloat()
             val h = height.coerceAtLeast(1).toFloat()
-            val size = prefs.getInt("snow_size", 3).coerceIn(1,8) * resources.displayMetrics.density
-            return SnowFlake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
+            val density = resources.displayMetrics.density
+            val size = prefs.getInt("snow_size", 3).coerceIn(1, 8) * density
+            return SnowFlake(
+                randomUnit() * w,
+                if (startAbove) -randomUnit() * h else randomUnit() * h,
+                (randomUnit() - .5f) * 22f,
+                (18f + randomUnit() * 52f) * density,
+                randomUnit() * 6.28f,
+                size * (.45f + randomUnit() * .9f)
+            )
         }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
@@ -4735,136 +4613,60 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
 
             val now = System.nanoTime()
-            val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
+            val dt = if (lastFrame == 0L) .016f else ((now - lastFrame) / 1_000_000_000f).coerceIn(0f, .05f)
             lastFrame = now
             val density = resources.displayMetrics.density
-            val speed = prefs.getInt("snow_speed", 100).coerceIn(30,300) / 100f
+            val speed = prefs.getInt("snow_speed", 100).coerceIn(30, 300) / 100f
             val count = targetCount()
             while (flakes.size < count) flakes.add(createFlake())
             while (flakes.size > count) flakes.removeAt(flakes.lastIndex)
 
-            var level = prefs.getInt("snow_accumulation", 0).coerceIn(0,100)
-            val growthRate = prefs.getInt("snow_accumulation_rate",35).coerceIn(0,100)
-            val style = prefs.getInt("snow_style", 0).coerceIn(0,3)
-            val alpha = if (style == 3) 125 else 220
-            paint.color = Color.argb(alpha, 245, 250, 255)
+            val style = prefs.getInt("snow_style", 0).coerceIn(0, 3)
+            paint.color = Color.argb(if (style == 3) 145 else 225, 245, 250, 255)
             paint.style = android.graphics.Paint.Style.FILL
 
             flakes.forEachIndexed { index, flake ->
-                flake.phase += dt * (1.2f + index%5*.18f)
-                flake.x += (flake.vx + kotlin.math.sin(flake.phase)*10f) * dt * speed * density
+                flake.phase += dt * (1.2f + index % 5 * .18f)
+                flake.x += (flake.vx + kotlin.math.sin(flake.phase) * 10f) * dt * speed * density
                 flake.y += flake.vy * dt * speed
 
-                if (flake.x < -20f || flake.x > width+20f) {
+                if (flake.y - flake.radius > height || flake.x < -dp(20) || flake.x > width + dp(20)) {
                     val fresh = createFlake()
-                    flake.x = fresh.x; flake.y = -fresh.radius*2
-                    flake.vx = fresh.vx; flake.vy = fresh.vy; flake.phase = fresh.phase; flake.radius = fresh.radius
-                } else {
-                    val xRatio = (flake.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceY = snowSurfaceY(flake.x, level)
-                    if (flake.y + flake.radius >= surfaceY) {
-                        // Accumulation is driven only by actual flake-to-surface collisions.
-                        if (growthRate > 0 && level < 100) {
-                            contactCharge += growthRate / 350f
-                            if (contactCharge >= 1f) {
-                                val increase = contactCharge.toInt()
-                                contactCharge -= increase
-                                level = (level + increase).coerceAtMost(100)
-                                prefs.edit().putInt("snow_accumulation", level).apply()
-                            }
-                        }
-                        val fresh = createFlake()
-                        flake.x = fresh.x
-                        flake.y = -fresh.radius * 2f
-                        flake.vx = fresh.vx
-                        flake.vy = fresh.vy
-                        flake.phase = fresh.phase
-                        flake.radius = fresh.radius
-                    }
+                    flake.x = fresh.x
+                    flake.y = -fresh.radius * 2f
+                    flake.vx = fresh.vx
+                    flake.vy = fresh.vy
+                    flake.phase = fresh.phase
+                    flake.radius = fresh.radius
                 }
 
                 when (style) {
                     1 -> {
-                        paint.strokeWidth = (flake.radius*.42f).coerceAtLeast(1f)
+                        paint.strokeWidth = (flake.radius * .42f).coerceAtLeast(1f)
                         paint.strokeCap = android.graphics.Paint.Cap.ROUND
                         paint.style = android.graphics.Paint.Style.STROKE
                         canvas.save()
-                        canvas.rotate(flake.phase*18f, flake.x, flake.y)
-                        canvas.drawLine(flake.x-flake.radius,flake.y,flake.x+flake.radius,flake.y,paint)
-                        canvas.drawLine(flake.x,flake.y-flake.radius,flake.x,flake.y+flake.radius,paint)
-                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y-flake.radius*.7f,flake.x+flake.radius*.7f,flake.y+flake.radius*.7f,paint)
-                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y+flake.radius*.7f,flake.x+flake.radius*.7f,flake.y-flake.radius*.7f,paint)
+                        canvas.rotate(flake.phase * 18f, flake.x, flake.y)
+                        canvas.drawLine(flake.x - flake.radius, flake.y, flake.x + flake.radius, flake.y, paint)
+                        canvas.drawLine(flake.x, flake.y - flake.radius, flake.x, flake.y + flake.radius, paint)
+                        canvas.drawLine(flake.x - flake.radius * .7f, flake.y - flake.radius * .7f, flake.x + flake.radius * .7f, flake.y + flake.radius * .7f, paint)
+                        canvas.drawLine(flake.x - flake.radius * .7f, flake.y + flake.radius * .7f, flake.x + flake.radius * .7f, flake.y - flake.radius * .7f, paint)
                         canvas.restore()
                         paint.style = android.graphics.Paint.Style.FILL
                     }
                     2 -> {
                         val path = android.graphics.Path()
                         for (p in 0 until 10) {
-                            val radius = if (p%2==0) flake.radius*1.5f else flake.radius*.55f
-                            val angle = -Math.PI/2 + p*Math.PI/5
-                            val px = flake.x + kotlin.math.cos(angle).toFloat()*radius
-                            val py = flake.y + kotlin.math.sin(angle).toFloat()*radius
-                            if (p==0) path.moveTo(px,py) else path.lineTo(px,py)
+                            val radius = if (p % 2 == 0) flake.radius * 1.5f else flake.radius * .55f
+                            val angle = -Math.PI / 2 + p * Math.PI / 5
+                            val px = flake.x + kotlin.math.cos(angle).toFloat() * radius
+                            val py = flake.y + kotlin.math.sin(angle).toFloat() * radius
+                            if (p == 0) path.moveTo(px, py) else path.lineTo(px, py)
                         }
                         path.close()
-                        canvas.drawPath(path,paint)
+                        canvas.drawPath(path, paint)
                     }
-                    else -> canvas.drawCircle(flake.x, flake.y, flake.radius*(if(style==3) 1.25f else 1f), paint)
-                }
-            }
-
-            if (level > 0) {
-                val mound = android.graphics.Path()
-                for (step in 0..48) {
-                    val x = width * (step / 48f)
-                    val y = snowSurfaceY(x, level)
-                    if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
-                }
-                mound.lineTo(width.toFloat(), height.toFloat())
-                mound.lineTo(0f, height.toFloat())
-                mound.close()
-                val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-                paint.setStyle(android.graphics.Paint.Style.FILL)
-                paint.color = Color.argb(215,238,247,255)
-                canvas.drawPath(mound,paint)
-                if (!snowballTrailPath.isEmpty) {
-                    snowballClearPaint.strokeWidth = (snowballRadius * 2.2f).coerceAtLeast(dp(10).toFloat())
-                    canvas.drawPath(snowballTrailPath, snowballClearPaint)
-                }
-                canvas.restoreToCount(layer)
-
-            }
-            if (snowballAlpha > 0 && snowballRadius > 0f) {
-                snowballPaint.alpha = snowballAlpha
-                snowballPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(snowballAlpha, 150, 175, 195))
-                val ballPath = android.graphics.Path()
-                val lobes = 36
-                for (i in 0 until lobes) {
-                    val angle = (i.toFloat() / lobes) * (Math.PI.toFloat() * 2f)
-                    val rough = 1f + kotlin.math.sin(angle * 3.1f + 0.7f) * .035f +
-                        kotlin.math.sin(angle * 7.7f + 1.9f) * .022f +
-                        kotlin.math.sin(angle * 13.3f + 0.4f) * .012f
-                    val radius = snowballRadius * rough
-                    val px = snowballX + kotlin.math.cos(angle) * radius
-                    val py = snowballY + kotlin.math.sin(angle) * radius
-                    if (i == 0) ballPath.moveTo(px, py) else ballPath.lineTo(px, py)
-                }
-                ballPath.close()
-                canvas.drawPath(ballPath, snowballPaint)
-                snowballPaint.clearShadowLayer()
-                snowballHighlightPaint.alpha = (snowballAlpha * .42f).toInt()
-                canvas.drawCircle(snowballX - snowballRadius * .24f, snowballY - snowballRadius * .29f,
-                    snowballRadius * .20f, snowballHighlightPaint)
-                val grainPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb((snowballAlpha * .62f).toInt(), 205, 220, 235)
-                    this.setStyle(android.graphics.Paint.Style.FILL)
-                }
-                for (i in 0 until 18) {
-                    val angle = i * 2.3999632f
-                    val radial = snowballRadius * (.18f + ((i * 37) % 71) / 100f)
-                    val gx = snowballX + kotlin.math.cos(angle) * radial
-                    val gy = snowballY + kotlin.math.sin(angle) * radial
-                    canvas.drawCircle(gx, gy, (snowballRadius * (.012f + (i % 3) * .004f)).coerceAtLeast(density), grainPaint)
+                    else -> canvas.drawCircle(flake.x, flake.y, flake.radius * if (style == 3) 1.25f else 1f, paint)
                 }
             }
             postInvalidateOnAnimation()
