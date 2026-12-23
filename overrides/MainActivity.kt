@@ -322,7 +322,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 navPill.moveTo(0, false)
             }
         }
-        bottom.addView(dock, LinearLayout.LayoutParams(-1, dp(58)))
+        val navigationRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            clipChildren = false
+            clipToPadding = false
+        }
+        navigationRow.addView(dock, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
+            rightMargin = dp(8)
+        })
+        val historySearchButton = FrameLayout(this).apply {
+            background = glassCircle(25, 50)
+            elevation = dp(5).toFloat()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Поиск по истории"
+            addView(NavGlyphView(this@MainActivity, "search"), FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER))
+            setOnClickListener {
+                animate().cancel()
+                animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
+                    .withEndAction {
+                        animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
+                    }.start()
+                showHistorySearch()
+            }
+        }
+        navigationRow.addView(historySearchButton, LinearLayout.LayoutParams(dp(50), dp(50)))
+        bottom.addView(navigationRow, LinearLayout.LayoutParams(-1, dp(58)))
         root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
         root.isFocusableInTouchMode = true
@@ -1953,6 +1979,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     canvas.drawPath(spark, paint)
                     paint.style = Paint.Style.FILL
                     canvas.drawCircle(12f, 12f, 1.5f, paint)
+                }
+                "search" -> {
+                    paint.style = Paint.Style.STROKE
+                    canvas.drawCircle(10.2f, 10.2f, 6.1f, paint)
+                    canvas.drawLine(14.7f, 14.7f, 20f, 20f, paint)
                 }
                 else -> {
                     paint.style = Paint.Style.FILL
