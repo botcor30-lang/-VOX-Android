@@ -4632,8 +4632,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val colors=palettes[prefs.getInt("interface_garland_style",0).coerceIn(0,8)]
             val mode=prefs.getInt("interface_garland_animation",0); val bright=prefs.getInt("interface_garland_brightness",85).coerceIn(10,100)/100f
             pts.forEachIndexed{i,p->
-                val wave=(kotlin.math.sin(phase*2-i*.5f)+1)/2
-                val pulse=when(mode){1->1f;2->wave;3->.2f+.8f*wave;4->if((i*7+(phase*9).toInt())%5==0)1f else .2f;5->if(i%2==(phase*2).toInt()%2)1f else .2f;else->if(kotlin.math.sin(phase*4+i*1.7f)>.0f)1f else .2f}
+                val wave=(kotlin.math.sin(phase*2f-i.toFloat()*.5f)+1f)/2f
+                val pulse=when(mode){1->1f;2->wave;3->.2f+.8f*wave;4->if((i*7+(phase*9f).toInt())%5==0)1f else .2f;5->if(i%2==(phase*2f).toInt()%2)1f else .2f;else->if(kotlin.math.sin(phase*4f+i.toFloat()*1.7f)>0f)1f else .2f}
                 val color=colors[(i+(phase*1.5f).toInt())%colors.size]
                 bulb.color=android.graphics.Color.argb((255*bright*pulse).toInt(),Color.red(color),Color.green(color),Color.blue(color))
                 bulb.setShadowLayer(dp(5f),0f,0f,color)
@@ -4676,8 +4676,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         private fun createFlake(startAbove: Boolean = true): SnowFlake {
-            val w = width.coerceAtLeast(1).toFloat()
-            val h = height.coerceAtLeast(1).toFloat()
+            val w = this@SnowOverlay.width.toFloat().coerceAtLeast(1f)
+            val h = this@SnowOverlay.height.toFloat().coerceAtLeast(1f)
             val density = resources.displayMetrics.density
             val size = prefs.getInt("snow_size", 3).coerceIn(1, 8) * density
             return SnowFlake(
@@ -5673,4 +5673,5 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Float) = (value * resources.displayMetrics.density).toInt()
 }
