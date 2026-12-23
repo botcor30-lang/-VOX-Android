@@ -4036,7 +4036,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val snowSwitch = addSwitch("Снег внутри окна", current.holidaySnowEnabled)
         val snowAmount = addSlider("Количество снежинок", 5, 100, current.holidaySnowIntensity, "%")
         val snowSpeed = addSlider("Скорость падения", 30, 250, current.holidaySnowSpeed, "%")
-        val snowAccumulation = addSlider("Накопление снега", 0, 100, current.holidaySnowAccumulation, "%")
         page.addView(actionChip("ОЧИСТИТЬ СНЕЖНЫЙ СЛОЙ") {
             val latest = store.load()
             store.save(latest.copy(holidaySnowClearToken = latest.holidaySnowClearToken + 1))
