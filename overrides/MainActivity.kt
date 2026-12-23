@@ -4649,9 +4649,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     lastTouchY = event.y
                     gestureDistance = 0f
                     snowballX = event.x.coerceIn(dp(6).toFloat(), width - dp(6).toFloat())
-                    snowballRadius = dp(5).toFloat()
+                    if (snowballRadius <= 0f) snowballRadius = dp(5).toFloat()
                     snowballY = snowSurfaceY(snowballX, level) - snowballRadius
-                    snowballTrailPath.reset()
                     snowballTrailPath.moveTo(snowballX, snowballY)
                     snowballAlpha = 255
                     invalidate()
