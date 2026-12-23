@@ -4857,7 +4857,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     snowballRadius * .20f, snowballHighlightPaint)
                 val grainPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.argb((snowballAlpha * .62f).toInt(), 205, 220, 235)
-                    style = android.graphics.Paint.Style.FILL
+                    this.setStyle(android.graphics.Paint.Style.FILL)
                 }
                 for (i in 0 until 18) {
                     val angle = i * 2.3999632f
