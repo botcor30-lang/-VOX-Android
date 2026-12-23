@@ -96,7 +96,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var sendButtonView: TextView? = null
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
-    private var snowMachineButton: TextView? = null
     private var generationProgressBar: ProgressBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
@@ -123,7 +122,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun updateSnowControls() {
         val enabled = prefs.getBoolean("snow_enabled", false)
         snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
-        snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
         snowOverlay?.invalidate()
     }
 
@@ -137,13 +135,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
             snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
-            snowMachineButton = TextView(this@MainActivity).apply {
-                text = "🚜"; textSize = 36f; gravity = Gravity.CENTER
-                visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); elevation = 0f
-                setOnClickListener { snowOverlay?.startSnowRemoval() }
-            }
-            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -4571,8 +4562,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private var lastFrame = 0L
         private var randomSeed = 9173
         private var contactCharge = 0f
-        private var sweepX = -1f
-        private var removalAnimator: android.animation.ValueAnimator? = null
+        private var gestureActive = false
+        private var gestureStartX = 0f
+        private var gestureStartY = 0f
+        private var lastTouchX = 0f
+        private var lastTouchY = 0f
+        private var gestureDistance = 0f
+        private var snowballX = 0f
+        private var snowballY = 0f
+        private var snowballRadius = 0f
+        private var snowballAlpha = 0
+        private var snowballAnimator: android.animation.ValueAnimator? = null
+        private val snowballPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = android.graphics.Paint.Style.FILL }
+        private val snowballHighlightPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 255, 255, 255); style = android.graphics.Paint.Style.FILL }
 
         init {
             setWillNotDraw(false)
@@ -4589,36 +4591,102 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             flakes.clear()
             lastFrame = 0L
             contactCharge = 0f
+            gestureActive = false
+            snowballAnimator?.cancel()
+            snowballAlpha = 0
             invalidate()
         }
 
-        fun startSnowRemoval() {
-            if (removalAnimator?.isRunning == true) return
-            if (prefs.getInt("snow_accumulation", 0) <= 0) {
-                setStatus("Снег ещё не накопился")
-                return
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return false
+            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+            if (level <= 0) return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val ratio = (event.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
+                    val surface = height - height * (.004f + level / 100f * .12f) * surfaceFactor
+                    if (event.y < surface - dp(24)) return false
+                    snowballAnimator?.cancel()
+                    gestureActive = true
+                    gestureStartX = event.x
+                    gestureStartY = event.y
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    gestureDistance = 0f
+                    snowballX = event.x
+                    snowballY = event.y
+                    snowballRadius = dp(5).toFloat()
+                    snowballAlpha = 255
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!gestureActive) return false
+                    val dx = event.x - lastTouchX
+                    val dy = event.y - lastTouchY
+                    gestureDistance += kotlin.math.sqrt(dx * dx + dy * dy)
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    snowballX = event.x
+                    snowballY = event.y
+                    val growth = (gestureDistance / dp(65).toFloat()).coerceIn(0f, 1f)
+                    snowballRadius = dp(5) + dp(15) * growth
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!gestureActive) return false
+                    gestureActive = false
+                    val downward = event.y - gestureStartY
+                    if (downward > dp(24) && gestureDistance > dp(18).toFloat()) {
+                        val current = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+                        val removed = (10 + gestureDistance / dp(2).toFloat()).toInt().coerceIn(1, current)
+                        prefs.edit().putInt("snow_accumulation", current - removed).apply()
+                        setStatus("Снежок скатан")
+                        throwSnowball()
+                    } else {
+                        snowballAlpha = 0
+                        invalidate()
+                    }
+                    performClick()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    gestureActive = false
+                    snowballAlpha = 0
+                    invalidate()
+                    return true
+                }
             }
-            if (width <= 0) return
-            removalAnimator?.cancel()
-            val density = resources.displayMetrics.density
-            sweepX = width.toFloat() + dp(12)
-            removalAnimator = android.animation.ValueAnimator.ofFloat(width.toFloat() + dp(12), -dp(70).toFloat()).apply {
-                duration = 2100L
-                interpolator = android.view.animation.LinearInterpolator()
+            return gestureActive
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+
+        private fun throwSnowball() {
+            snowballAnimator?.cancel()
+            val startY = snowballY
+            val endY = height + dp(90).toFloat()
+            val startRadius = snowballRadius.coerceAtLeast(dp(6).toFloat())
+            snowballAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 420L
+                interpolator = android.view.animation.AccelerateInterpolator()
                 addUpdateListener { animation ->
-                    sweepX = animation.animatedValue as Float
-                    snowMachineButton?.translationX = sweepX - width + dp(68).toFloat()
+                    val t = animation.animatedValue as Float
+                    snowballY = startY + (endY - startY) * t
+                    snowballRadius = startRadius * (1f - .35f * t)
+                    snowballAlpha = (255f * (1f - t)).toInt().coerceIn(0, 255)
                     invalidate()
                 }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
-                        prefs.edit().putInt("snow_accumulation", 0).apply()
-                        contactCharge = 0f
-                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
-                        sweepX = -1f
-                        snowMachineButton?.translationX = 0f
+                        snowballAlpha = 0
+                        snowballAnimator = null
                         invalidate()
-                        setStatus("Снег убран")
                     }
                 })
                 start()
@@ -4675,7 +4743,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val surfaceY = height - snowBase * surfaceFactor
                     if (flake.y + flake.radius >= surfaceY) {
                         // Accumulation is driven only by actual flake-to-surface collisions.
-                        if (removalAnimator?.isRunning != true && growthRate > 0 && level < 100) {
+                        if (growthRate > 0 && level < 100) {
                             contactCharge += growthRate / 350f
                             if (contactCharge >= 1f) {
                                 val increase = contactCharge.toInt()
@@ -4731,12 +4799,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val x = width * (step / 48f)
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) {
-                        val behindTractor = x - sweepX
-                        remaining = (1f - behindTractor / dp(72).toFloat()).coerceIn(0f, 1f)
-                    }
-                    val y = height - base * surfaceFactor * remaining
+                    val y = height - base * surfaceFactor
                     if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
                 }
                 mound.lineTo(width.toFloat(), height.toFloat())
@@ -4751,30 +4814,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) remaining = (1f - (x-sweepX)/dp(72).toFloat()).coerceIn(0f,1f)
-                    val y = height - base * surfaceFactor * remaining
-                    if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
+                    val y = height - base * surfaceFactor
+                    canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
                 }
             }
-            if (sweepX >= 0f) {
-                // The tractor moves right-to-left and throws loose snow forward, to the left.
-                paint.color = Color.argb(225, 245, 250, 255)
-                paint.strokeWidth = (1.2f * density).coerceAtLeast(1f)
-                paint.strokeCap = android.graphics.Paint.Cap.ROUND
-                paint.style = android.graphics.Paint.Style.STROKE
-                val snowBase = height * (.004f + level/100f*.12f)
-                for (i in 0 until 22) {
-                    val travel = ((i * 31f + now / 5_000_000f) % dp(125).toFloat())
-                    val x = sweepX - dp(8).toFloat() - travel
-                    if (x < 0f || x > width) continue
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    val y = height - snowBase * surfaceFactor - dp(3 + i % 5).toFloat()
-                    val length = dp(8 + i % 7).toFloat()
-                    canvas.drawLine(x, y, x - length, y - dp(1 + i % 3).toFloat(), paint)
-                }
-                paint.style = android.graphics.Paint.Style.FILL
+            if (snowballAlpha > 0 && snowballRadius > 0f) {
+                snowballPaint.alpha = snowballAlpha
+                snowballPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(snowballAlpha, 150, 175, 195))
+                canvas.drawCircle(snowballX, snowballY, snowballRadius, snowballPaint)
+                snowballPaint.clearShadowLayer()
+                snowballHighlightPaint.alpha = (snowballAlpha * .78f).toInt()
+                canvas.drawCircle(snowballX - snowballRadius * .28f, snowballY - snowballRadius * .3f,
+                    snowballRadius * .27f, snowballHighlightPaint)
             }
             postInvalidateOnAnimation()
         }
