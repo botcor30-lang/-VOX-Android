@@ -32,6 +32,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -96,7 +97,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var sendButtonView: TextView? = null
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
-    private var snowMachineButton: TextView? = null
     private var generationProgressBar: ProgressBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
@@ -123,7 +123,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun updateSnowControls() {
         val enabled = prefs.getBoolean("snow_enabled", false)
         snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
-        snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
         snowOverlay?.invalidate()
     }
 
@@ -135,15 +134,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scroll.addView(body)
         val contentFrame = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
+            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = true; isFocusable = false }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
-            snowMachineButton = TextView(this@MainActivity).apply {
-                text = "🚜"; textSize = 36f; gravity = Gravity.CENTER
-                visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); elevation = 0f
-                setOnClickListener { snowOverlay?.startSnowRemoval() }
-            }
-            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -151,7 +143,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val bottomWidth = minOf(dp(420), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)))
         val moreTray = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            background = solidGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = bottomPanelGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
             visibility = View.GONE; alpha = 0f; scaleX = 0.96f; scaleY = 0.96f
             elevation = dp(6).toFloat()
         }
@@ -180,7 +172,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = solidGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
+            background = bottomPanelGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
         }
         val modelButton = TextView(this).apply {
             text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
@@ -268,7 +260,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
 
         val dock = FrameLayout(this).apply {
-            background = solidGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
+            background = bottomPanelGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
         }
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -1904,14 +1896,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { gravity = Gravity.CENTER }
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(3), 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(14))
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
@@ -3382,6 +3374,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
         body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { showButtonCustomization() }, fullLp(bottom = 10))
 
+        body.addView(dividerLine(), fullLp(top = 5, bottom = 8))
+        body.addView(label("СТЕКЛО НИЖНЕЙ ПАНЕЛИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val dockStyleNames = listOf("Графитовое матовое", "Полностью прозрачное", "Холодное стекло", "Красное матовое", "Бордовый дым", "Изумрудное стекло", "Янтарное стекло", "Серебряный металл", "Тёмно-синее стекло", "Розовый кварц", "Чёрный обсидиан", "Молочное стекло", "Оливковое матовое", "Кофейное стекло", "Ледяное прозрачное")
+        val dockStylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, dockStyleNames)
+            setSelection(prefs.getInt("dock_glass_style", 0).coerceIn(0, dockStyleNames.lastIndex))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("dock_glass_style", 0) != position) { prefs.edit().putInt("dock_glass_style", position).apply(); buildUi(); showStyles() }
+                }
+            }
+        }
+        body.addView(dockStylePicker, fullLp(bottom = 7))
+        val dockAlphaLabel = label("", 12f, muted)
+        fun updateDockAlpha(value: Int) { dockAlphaLabel.text = "Насыщенность стекла: $value%" }
+        updateDockAlpha(prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100))
+        body.addView(dockAlphaLabel, fullLp(top = 5, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { updateDockAlpha(value); if (fromUser) prefs.edit().putInt("dock_glass_alpha", value).apply() }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) { buildUi(); showStyles() }
+            })
+        }, fullLp(bottom = 10))
+        body.addView(label("Оформление применяется к строке ввода, нижней навигации и меню «Ещё».", 11f, muted).apply { setPadding(0, 0, 0, dp(8)) })
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -4571,8 +4593,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private var lastFrame = 0L
         private var randomSeed = 9173
         private var contactCharge = 0f
-        private var sweepX = -1f
-        private var removalAnimator: android.animation.ValueAnimator? = null
+        private var gestureActive = false
+        private var gestureStartX = 0f
+        private var gestureStartY = 0f
+        private var lastTouchX = 0f
+        private var lastTouchY = 0f
+        private var gestureDistance = 0f
+        private var snowballX = 0f
+        private var snowballY = 0f
+        private var snowballRadius = 0f
+        private var snowballAlpha = 0
+        private var snowballAnimator: android.animation.ValueAnimator? = null
+        private val snowballPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = android.graphics.Paint.Style.FILL }
+        private val snowballHighlightPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 255, 255, 255); style = android.graphics.Paint.Style.FILL }
 
         init {
             setWillNotDraw(false)
@@ -4589,36 +4622,102 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             flakes.clear()
             lastFrame = 0L
             contactCharge = 0f
+            gestureActive = false
+            snowballAnimator?.cancel()
+            snowballAlpha = 0
             invalidate()
         }
 
-        fun startSnowRemoval() {
-            if (removalAnimator?.isRunning == true) return
-            if (prefs.getInt("snow_accumulation", 0) <= 0) {
-                setStatus("Снег ещё не накопился")
-                return
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return false
+            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+            if (level <= 0) return false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val ratio = (event.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
+                    val surface = height - height * (.004f + level / 100f * .12f) * surfaceFactor
+                    if (event.y < surface - dp(24)) return false
+                    snowballAnimator?.cancel()
+                    gestureActive = true
+                    gestureStartX = event.x
+                    gestureStartY = event.y
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    gestureDistance = 0f
+                    snowballX = event.x
+                    snowballY = event.y
+                    snowballRadius = dp(5).toFloat()
+                    snowballAlpha = 255
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!gestureActive) return false
+                    val dx = event.x - lastTouchX
+                    val dy = event.y - lastTouchY
+                    gestureDistance += kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    snowballX = event.x
+                    snowballY = event.y
+                    val growth = (gestureDistance / dp(65).toFloat()).coerceIn(0f, 1f)
+                    snowballRadius = dp(5) + dp(15) * growth
+                    invalidate()
+                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!gestureActive) return false
+                    gestureActive = false
+                    val downward = event.y - gestureStartY
+                    if (downward > dp(24) && gestureDistance > dp(18).toFloat()) {
+                        val current = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+                        val removed = (10 + gestureDistance / dp(2).toFloat()).toInt().coerceIn(1, current)
+                        prefs.edit().putInt("snow_accumulation", current - removed).apply()
+                        setStatus("Снежок скатан")
+                        throwSnowball()
+                    } else {
+                        snowballAlpha = 0
+                        invalidate()
+                    }
+                    performClick()
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    gestureActive = false
+                    snowballAlpha = 0
+                    invalidate()
+                    return true
+                }
             }
-            if (width <= 0) return
-            removalAnimator?.cancel()
-            val density = resources.displayMetrics.density
-            sweepX = width.toFloat() + dp(12)
-            removalAnimator = android.animation.ValueAnimator.ofFloat(width.toFloat() + dp(12), -dp(70).toFloat()).apply {
-                duration = 2100L
-                interpolator = android.view.animation.LinearInterpolator()
+            return gestureActive
+        }
+
+        override fun performClick(): Boolean {
+            super.performClick()
+            return true
+        }
+
+        private fun throwSnowball() {
+            snowballAnimator?.cancel()
+            val startY = snowballY
+            val endY = height + dp(90).toFloat()
+            val startRadius = snowballRadius.coerceAtLeast(dp(6).toFloat())
+            snowballAnimator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 420L
+                interpolator = android.view.animation.AccelerateInterpolator()
                 addUpdateListener { animation ->
-                    sweepX = animation.animatedValue as Float
-                    snowMachineButton?.translationX = sweepX - width + dp(68).toFloat()
+                    val t = animation.animatedValue as Float
+                    snowballY = startY + (endY - startY) * t
+                    snowballRadius = startRadius * (1f - .35f * t)
+                    snowballAlpha = (255f * (1f - t)).toInt().coerceIn(0, 255)
                     invalidate()
                 }
                 addListener(object : android.animation.AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
-                        prefs.edit().putInt("snow_accumulation", 0).apply()
-                        contactCharge = 0f
-                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
-                        sweepX = -1f
-                        snowMachineButton?.translationX = 0f
+                        snowballAlpha = 0
+                        snowballAnimator = null
                         invalidate()
-                        setStatus("Снег убран")
                     }
                 })
                 start()
@@ -4675,7 +4774,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val surfaceY = height - snowBase * surfaceFactor
                     if (flake.y + flake.radius >= surfaceY) {
                         // Accumulation is driven only by actual flake-to-surface collisions.
-                        if (removalAnimator?.isRunning != true && growthRate > 0 && level < 100) {
+                        if (growthRate > 0 && level < 100) {
                             contactCharge += growthRate / 350f
                             if (contactCharge >= 1f) {
                                 val increase = contactCharge.toInt()
@@ -4731,12 +4830,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val x = width * (step / 48f)
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) {
-                        val behindTractor = x - sweepX
-                        remaining = (1f - behindTractor / dp(72).toFloat()).coerceIn(0f, 1f)
-                    }
-                    val y = height - base * surfaceFactor * remaining
+                    val y = height - base * surfaceFactor
                     if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
                 }
                 mound.lineTo(width.toFloat(), height.toFloat())
@@ -4751,30 +4845,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) remaining = (1f - (x-sweepX)/dp(72).toFloat()).coerceIn(0f,1f)
-                    val y = height - base * surfaceFactor * remaining
-                    if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
+                    val y = height - base * surfaceFactor
+                    canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
                 }
             }
-            if (sweepX >= 0f) {
-                // The tractor moves right-to-left and throws loose snow forward, to the left.
-                paint.color = Color.argb(225, 245, 250, 255)
-                paint.strokeWidth = (1.2f * density).coerceAtLeast(1f)
-                paint.strokeCap = android.graphics.Paint.Cap.ROUND
-                paint.style = android.graphics.Paint.Style.STROKE
-                val snowBase = height * (.004f + level/100f*.12f)
-                for (i in 0 until 22) {
-                    val travel = ((i * 31f + now / 5_000_000f) % dp(125).toFloat())
-                    val x = sweepX - dp(8).toFloat() - travel
-                    if (x < 0f || x > width) continue
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    val y = height - snowBase * surfaceFactor - dp(3 + i % 5).toFloat()
-                    val length = dp(8 + i % 7).toFloat()
-                    canvas.drawLine(x, y, x - length, y - dp(1 + i % 3).toFloat(), paint)
-                }
-                paint.style = android.graphics.Paint.Style.FILL
+            if (snowballAlpha > 0 && snowballRadius > 0f) {
+                snowballPaint.alpha = snowballAlpha
+                snowballPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(snowballAlpha, 150, 175, 195))
+                canvas.drawCircle(snowballX, snowballY, snowballRadius, snowballPaint)
+                snowballPaint.clearShadowLayer()
+                snowballHighlightPaint.alpha = (snowballAlpha * .78f).toInt()
+                canvas.drawCircle(snowballX - snowballRadius * .28f, snowballY - snowballRadius * .3f,
+                    snowballRadius * .27f, snowballHighlightPaint)
             }
             postInvalidateOnAnimation()
         }
@@ -5586,6 +5668,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
+    private fun bottomPanelGlass(radius: Int): GradientDrawable {
+        val style = prefs.getInt("dock_glass_style", 0).coerceIn(0, 14)
+        val alpha = prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100)
+        val colors = when (style) {
+            1 -> intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT)
+            2 -> intArrayOf(Color.argb(48,235,244,250), Color.argb(24,180,198,210), Color.argb(42,225,235,242))
+            3 -> intArrayOf(Color.argb(170,105,24,30), Color.argb(145,145,32,40), Color.argb(170,75,16,23))
+            4 -> intArrayOf(Color.argb(160,75,22,38), Color.argb(135,105,30,52), Color.argb(165,48,15,29))
+            5 -> intArrayOf(Color.argb(155,20,75,58), Color.argb(130,25,100,75), Color.argb(160,12,48,39))
+            6 -> intArrayOf(Color.argb(160,105,67,24), Color.argb(135,145,91,30), Color.argb(165,72,43,16))
+            7 -> intArrayOf(Color.argb(145,100,108,116), Color.argb(125,68,75,82), Color.argb(155,42,48,54))
+            8 -> intArrayOf(Color.argb(160,20,42,72), Color.argb(135,28,58,95), Color.argb(165,12,27,49))
+            9 -> intArrayOf(Color.argb(150,115,64,82), Color.argb(125,145,85,105), Color.argb(160,75,40,58))
+            10 -> intArrayOf(Color.argb(185,12,14,17), Color.argb(160,27,30,34), Color.argb(190,5,6,8))
+            11 -> intArrayOf(Color.argb(150,220,228,232), Color.argb(125,185,198,205), Color.argb(155,235,240,243))
+            12 -> intArrayOf(Color.argb(155,63,72,40), Color.argb(130,85,95,48), Color.argb(165,38,45,25))
+            13 -> intArrayOf(Color.argb(160,82,54,39), Color.argb(135,105,69,48), Color.argb(165,50,33,25))
+            14 -> intArrayOf(Color.argb(65,205,230,245), Color.argb(32,140,190,220), Color.argb(55,225,242,250))
+            else -> intArrayOf(Color.argb(158,24,34,33), Color.argb(142,30,40,40), Color.argb(158,15,22,23))
+        }
+        val adjusted = colors.map { color -> if (color == Color.TRANSPARENT) color else Color.argb((Color.alpha(color) * alpha / 72).coerceIn(0,255), Color.red(color), Color.green(color), Color.blue(color)) }.toIntArray()
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, adjusted).apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), if (style == 1) Color.argb(0,255,255,255) else Color.argb(55,235,243,248))
+        }
+    }
     private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
         object : android.graphics.drawable.Drawable() {
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(158, 24, 34, 33) }
