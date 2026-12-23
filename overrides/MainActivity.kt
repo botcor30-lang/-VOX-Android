@@ -196,38 +196,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val modelButton = TextView(this).apply {
             text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setTextColor(white); background = glassCircle(20, 46); contentDescription = "Выбор локальной модели"
-            setOnClickListener {
-                val models = VoxLocalAi.catalog()
-                val current = VoxLocalAi.selectedModelId(this@MainActivity)
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Локальная модель")
-                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this@MainActivity, it.id)) " · установлена" else " · скачать" }.toTypedArray(),
-                        models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
-                        val model = models[which]
-                        VoxLocalAi.selectModel(this@MainActivity, model.id)
-                        dialog.dismiss()
-                        if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
-                            Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
-                        } else {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Установить " + model.name + "?")
-                                .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
-                                .setNegativeButton("Позже", null)
-                                .setPositiveButton("Установить") { _, _ ->
-                                    Thread {
-                                        try {
-                                            runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
-                                                runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
-                                            } }
-                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, "Модель установлена", Toast.LENGTH_LONG).show() }
-                                        } catch (e: Throwable) {
-                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
-                                        }
-                                    }.start()
-                                }.show()
-                        }
-                    }.setNegativeButton("Закрыть", null).show()
-            }
+            setOnClickListener { showLocalModelPicker() }
         }
         composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(8) })
 
@@ -344,23 +313,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         navigationRow.addView(dock, LinearLayout.LayoutParams(0, dp(62), 1f).apply {
             rightMargin = dp(8)
         })
-        val historySearchButton = FrameLayout(this).apply {
+        val modelSwitchButton = FrameLayout(this).apply {
             background = bottomPanelGlass(999)
             elevation = dp(5).toFloat()
             isClickable = true
             isFocusable = true
-            contentDescription = "Поиск по истории"
-            addView(NavGlyphView(this@MainActivity, "search").apply { setActiveState(true) }, FrameLayout.LayoutParams(dp(33), dp(33), Gravity.CENTER))
+            contentDescription = "Сменить нейросеть"
+            addView(TextView(this@MainActivity).apply {
+                text = "AI"
+                textSize = 13f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(white)
+                setShadowLayer(dp(5).toFloat(), 0f, 0f, Color.argb(110, 190, 225, 235))
+            }, FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER))
             setOnClickListener {
                 animate().cancel()
                 animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
                     .withEndAction {
                         animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
                     }.start()
-                showHistorySearch()
+                showLocalModelPicker()
             }
         }
-        navigationRow.addView(historySearchButton, LinearLayout.LayoutParams(dp(54), dp(54)))
+        navigationRow.addView(modelSwitchButton, LinearLayout.LayoutParams(dp(54), dp(54)))
         bottom.addView(navigationRow, LinearLayout.LayoutParams(-1, dp(64)))
         root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
@@ -1583,6 +1559,166 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } else {
             runActionChainStep(commands, commands.size, token)
         }
+    }
+
+    private fun showLocalModelPicker() {
+        val models = VoxLocalAi.catalog()
+        val selectedId = VoxLocalAi.selectedModelId(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        content.addView(label("ЛОКАЛЬНЫЙ ИНТЕЛЛЕКТ", 10f, accent, true))
+        content.addView(label("Выбор нейросети", 25f, white, true).apply { setPadding(0, dp(4), 0, dp(4)) })
+        content.addView(label("Модель работает прямо на телефоне. Выбери подходящую по мощности и назначению.", 12f, muted).apply {
+            setPadding(0, 0, 0, dp(12))
+        })
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val progressCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.argb(28, 255, 255, 255))
+                setStroke(dp(1), Color.argb(55, 255, 255, 255))
+            }
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+        }
+        val progressText = label("Подготовка модели…", 11f, accent, true)
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+        }
+        progressCard.addView(progressText)
+        progressCard.addView(progressBar, fullLp(top = 8))
+        content.addView(progressCard, fullLp(bottom = 9))
+
+        val dialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply {
+                isFillViewport = false
+                addView(content.apply { addView(list, fullLp()) })
+            })
+            .setNegativeButton("Закрыть", null)
+            .create()
+
+        fun install(model: VoxModelInfo) {
+            VoxLocalAi.selectModel(this, model.id)
+            progressCard.visibility = View.VISIBLE
+            progressText.text = "Загружаю " + model.name + "…"
+            progressBar.progress = 0
+            list.isEnabled = false
+            Thread {
+                try {
+                    runBlocking {
+                        VoxLocalAi.installModel(applicationContext, model.id) { stage, percent ->
+                            runOnUiThread {
+                                if (!isFinishing && !isDestroyed && dialog.isShowing) {
+                                    progressText.text = stage
+                                    progressBar.progress = percent
+                                }
+                            }
+                        }
+                    }
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this, model.name + " установлена и выбрана", Toast.LENGTH_LONG).show()
+                            if (dialog.isShowing) dialog.dismiss()
+                        }
+                    }
+                } catch (error: Throwable) {
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) {
+                            progressText.text = "Не удалось установить: " + (error.message ?: "ошибка загрузки")
+                            list.isEnabled = true
+                        }
+                    }
+                }
+            }.start()
+        }
+
+        models.forEach { model ->
+            val installed = VoxLocalAi.isInstalled(this, model.id)
+            val selected = model.id == selectedId
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(17).toFloat()
+                    setColor(if (selected) Color.argb(48, 170, 215, 225) else Color.argb(22, 255, 255, 255))
+                    setStroke(dp(1), if (selected) Color.argb(145, 170, 220, 230) else Color.argb(42, 255, 255, 255))
+                }
+                setPadding(dp(13), dp(12), dp(13), dp(11))
+                isClickable = true
+                isFocusable = true
+            }
+            val top = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            top.addView(TextView(this).apply {
+                text = model.icon
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setTextColor(white)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(model.iconColor)
+                    setStroke(dp(1), Color.argb(95, 255, 255, 255))
+                }
+            }, LinearLayout.LayoutParams(dp(42), dp(42)))
+            val titleBox = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), 0, dp(4), 0)
+                addView(label(model.name, 14f, white, true))
+                addView(label(model.parameterLabel + "  ·  " + model.sizeLabel, 10f, accent, true).apply {
+                    setPadding(0, dp(3), 0, 0)
+                })
+            }
+            top.addView(titleBox, LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(label(if (selected) "ВЫБРАНА" else if (installed) "УСТАНОВЛЕНА" else "ДОСТУПНА", 9f,
+                if (selected) accent else if (installed) Color.rgb(91, 220, 139) else muted, true))
+            tile.addView(top)
+            tile.addView(label(model.description, 11f, muted).apply { setPadding(0, dp(9), 0, dp(5)) })
+            tile.addView(label(model.requirements, 10f, muted))
+            val action = actionChip(
+                when {
+                    selected && installed -> "АКТИВНАЯ МОДЕЛЬ"
+                    installed -> "ВЫБРАТЬ ЭТУ МОДЕЛЬ"
+                    else -> "ВЫБРАТЬ И ЗАГРУЗИТЬ · " + model.sizeLabel
+                }
+            ) {
+                if (installed) {
+                    VoxLocalAi.selectModel(this@MainActivity, model.id)
+                    Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
+                    dialog.dismiss()
+                } else {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Загрузить " + model.name + "?")
+                        .setMessage("Потребуется скачать " + model.sizeLabel + ". Загрузка выполняется один раз и занимает место в памяти телефона.")
+                        .setNegativeButton("Отмена", null)
+                        .setPositiveButton("Загрузить") { _, _ -> install(model) }
+                        .show()
+                }
+            }
+            tile.addView(action, fullLp(top = 10))
+            list.addView(tile, fullLp(bottom = 9))
+        }
+        dialog.setOnShowListener {
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.window?.setLayout(
+                (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(280)),
+                (resources.displayMetrics.heightPixels * 0.78f).toInt()
+            )
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+            cornerRadius = dp(24).toFloat()
+            setColor(Color.rgb(20, 23, 27))
+            setStroke(dp(1), Color.argb(65, 255, 255, 255))
+        })
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(280)),
+            (resources.displayMetrics.heightPixels * 0.78f).toInt()
+        )
     }
 
     private fun showHistorySearch() {
@@ -4659,10 +4795,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val count = (2 * (width + height) / dp(spacing).coerceAtLeast(dp(18))).coerceIn(20, 180)
             val points = ArrayList<Pair<Float, Float>>(count)
             for (i in 0 until count) {
-                val t = i.toFloat() / count
+                // Uneven spacing and small hanging loops make the wire feel hand-wrapped, not mechanically perfect.
+                val jitter = kotlin.math.sin(i * 12.9898f) * .19f + kotlin.math.sin(i * 4.173f + 1.7f) * .09f
+                val t = ((i + jitter) / count).coerceIn(0f, .999f)
                 val side = t * 4f
                 val fraction = side - side.toInt()
-                val wobble = kotlin.math.sin(i * 2.37f) * dp(5f) + kotlin.math.sin(i * .71f) * dp(3f)
+                val broadWave = kotlin.math.sin(i * .73f + .4f) * dp(4f) + kotlin.math.sin(i * 1.91f) * dp(2.5f)
+                val occasionalLoop = if (i % 11 == 3 || i % 17 == 8) dp(5f).toFloat() else 0f
+                val wobble = broadWave + occasionalLoop
                 val x: Float
                 val y: Float
                 when (side.toInt()) {
@@ -4705,7 +4845,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val radius = dp((1.5f + bulbSize * .55f)).toFloat()
 
             points.forEachIndexed { i, point ->
-                val wave = (kotlin.math.sin(phase * 2f - i * .5f) + 1f) / 2f
+                val sizeJitter = .72f + ((kotlin.math.sin(i * 8.31f) + 1f) * .5f) * .58f
+                val clusterBoost = if (i % 13 == 4 || i % 13 == 5) 1.22f else 1f
+                val localRadius = radius * sizeJitter * clusterBoost
+                val wave = (kotlin.math.sin(phase * 2f - i * .5f + kotlin.math.sin(i * .8f) * .3f) + 1f) / 2f
                 val pulse = when (mode) {
                     1 -> 1f
                     2 -> wave
@@ -4718,12 +4861,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val alpha = (255f * brightness * pulse).toInt().coerceIn(0, 255)
                 glow.color = Color.argb((alpha * .42f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
                 glow.setShadowLayer(dp(7f).toFloat(), 0f, 0f, color)
-                canvas.drawCircle(point.first, point.second, radius * 1.65f, glow)
+                canvas.drawCircle(point.first, point.second, localRadius * 1.85f, glow)
                 glow.clearShadowLayer()
                 bulb.color = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
-                canvas.drawCircle(point.first, point.second, radius, bulb)
+                canvas.drawCircle(point.first, point.second, localRadius, bulb)
                 bulb.color = Color.argb((alpha * .8f).toInt(), 255, 255, 255)
-                canvas.drawCircle(point.first - radius * .25f, point.second - radius * .25f, radius * .28f, bulb)
+                canvas.drawCircle(point.first - localRadius * .25f, point.second - localRadius * .25f, localRadius * .28f, bulb)
             }
             if (mode != 1) postInvalidateOnAnimation()
         }
