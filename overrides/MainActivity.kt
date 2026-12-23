@@ -135,10 +135,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scroll.addView(body)
         val contentFrame = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+            snowOverlay = SnowOverlay(this@MainActivity).apply {
+                isClickable = false
+                isLongClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isEnabled = false
+                setOnTouchListener { _, _ -> false }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
-            garlandOverlay = GarlandOverlay(this@MainActivity).apply { isClickable=false; isFocusable=false }
-            addView(garlandOverlay, FrameLayout.LayoutParams(-1,-1))
+            garlandOverlay = GarlandOverlay(this@MainActivity).apply {
+                isClickable = false
+                isLongClickable = false
+                isFocusable = false
+                isFocusableInTouchMode = false
+                isEnabled = false
+                setOnTouchListener { _, _ -> false }
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            addView(garlandOverlay, FrameLayout.LayoutParams(-1, -1))
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -1901,15 +1917,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setPadding(0, 0, 0, 0)
         clipChildren = false
         clipToPadding = false
+
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { gravity = Gravity.CENTER }
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+                gravity = Gravity.CENTER
+                bottomMargin = dp(1)
+            }
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
             setPadding(0, 0, 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, dp(16))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(17)).apply {
+                gravity = Gravity.CENTER
+            }
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
