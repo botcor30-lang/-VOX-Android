@@ -32,6 +32,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -4625,7 +4626,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (!gestureActive) return false
                     val dx = event.x - lastTouchX
                     val dy = event.y - lastTouchY
-                    gestureDistance += kotlin.math.sqrt(dx * dx + dy * dy)
+                    gestureDistance += kotlin.math.sqrt((dx * dx + dy * dy).toDouble()).toFloat()
                     lastTouchX = event.x
                     lastTouchY = event.y
                     snowballX = event.x
