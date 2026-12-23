@@ -175,7 +175,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Triple("settings", "Настрой", { showSettings() })
         )
         trayActions.forEach { item -> moreTray.addView(trayItem(item.first, item.second, item.third), LinearLayout.LayoutParams(0, -2, 1f)) }
-        bottom.addView(moreTray, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        bottom.addView(moreTray, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -332,7 +332,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rightMargin = dp(8)
         })
         val historySearchButton = FrameLayout(this).apply {
-            background = glassCircle(25, 50)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(158, 24, 34, 33)) }
             elevation = dp(5).toFloat()
             isClickable = true
             isFocusable = true
@@ -2050,18 +2050,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private inner class GlassNavIndicator(context: Context) : View(context) {
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(31, 255, 255, 255) }
-        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(43, 255, 255, 255)
-        }
         private var selectedIndex = 0
         private var pillLeft = 0f
         private var pillWidth = 0f
-        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(66, 255, 255, 255)
-        }
-        private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(56, 0, 0, 0)
-        }
         private var pillTop = dp(4).toFloat()
         private var pillBottom = 0f
         private var positionAnimator: ValueAnimator? = null
@@ -2113,13 +2104,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val radius = dp(999).toFloat()
             val rect = android.graphics.RectF(pillLeft, pillTop, pillLeft + pillWidth, pillBottom)
             canvas.drawRoundRect(rect, radius, radius, pillPaint)
-            canvas.drawRoundRect(rect, radius, radius, edgePaint)
-            val save = canvas.save()
-            val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
-            canvas.clipPath(clip)
-            canvas.drawLine(rect.left + radius * 0.45f, rect.top + dp(1), rect.right - radius * 0.45f, rect.top + dp(1), highlightPaint)
-            canvas.drawLine(rect.left + radius * 0.45f, rect.bottom - dp(1), rect.right - radius * 0.45f, rect.bottom - dp(1), shadePaint)
-            canvas.restoreToCount(save)
+
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -5602,38 +5587,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
         object : android.graphics.drawable.Drawable() {
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(158, 24, 34, 33) }
-            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(33, 255, 255, 255)
-            }
-            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(51, 255, 255, 255)
-            }
-            private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(102, 0, 0, 0)
-            }
             override fun draw(canvas: Canvas) {
-                val rect = android.graphics.RectF(bounds).apply { inset(0.5f, 0.5f) }
-                val r = dp(radius).toFloat()
-                canvas.drawRoundRect(rect, r, r, fillPaint)
-                canvas.drawRoundRect(rect, r, r, borderPaint)
-                val save = canvas.save()
-                val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
-                canvas.clipPath(clip)
-                canvas.drawLine(rect.left + r * 0.45f, rect.top + dp(1), rect.right - r * 0.45f, rect.top + dp(1), highlightPaint)
-                canvas.drawLine(rect.left + r * 0.45f, rect.bottom - dp(1), rect.right - r * 0.45f, rect.bottom - dp(1), shadePaint)
-                canvas.restoreToCount(save)
+                val rect = android.graphics.RectF(bounds)
+                canvas.drawRoundRect(rect, dp(radius).toFloat(), dp(radius).toFloat(), fillPaint)
             }
-            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; borderPaint.alpha = alpha; invalidateSelf() }
-            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-                fillPaint.colorFilter = colorFilter; borderPaint.colorFilter = colorFilter; invalidateSelf()
-            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; invalidateSelf() }
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { fillPaint.colorFilter = colorFilter; invalidateSelf() }
             override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
 
     private fun glassCircle(fillAlpha: Int = 18, borderAlpha: Int = 38): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(Color.argb(fillAlpha, 255, 255, 255))
-        setStroke(dp(1), Color.argb(borderAlpha, 255, 255, 255))
+        // Frameless glass surface.
     }
 
     private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
