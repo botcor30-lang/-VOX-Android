@@ -4633,7 +4633,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val mode=prefs.getInt("interface_garland_animation",0); val bright=prefs.getInt("interface_garland_brightness",85).coerceIn(10,100)/100f
             pts.forEachIndexed{i,p->
                 val wave=(kotlin.math.sin(phase*2f-i.toFloat()*.5f)+1f)/2f
-                val pulse=when(mode){1->1f;2->wave;3->.2f+.8f*wave;4->if((i*7+(phase*9f).toInt())%5==0)1f else .2f;5->if(i%2==(phase*2f).toInt()%2)1f else .2f;else->if(kotlin.math.sin(phase*4f+i.toFloat()*1.7f)>0f)1f else .2f}
+                val pulse: Float = when (mode) {
+                    1 -> 1.0f
+                    2 -> wave
+                    3 -> 0.2f + 0.8f * wave
+                    4 -> if ((i * 7 + (phase * 9.0f).toInt()) % 5 == 0) 1.0f else 0.2f
+                    5 -> if (i % 2 == (phase * 2.0f).toInt() % 2) 1.0f else 0.2f
+                    else -> if (kotlin.math.sin(phase * 4.0f + i.toFloat() * 1.7f) > 0.0f) 1.0f else 0.2f
+                }
                 val color=colors[(i+(phase*1.5f).toInt())%colors.size]
                 bulb.color=android.graphics.Color.argb((255*bright*pulse).toInt(),Color.red(color),Color.green(color),Color.blue(color))
                 bulb.setShadowLayer(dp(5f),0f,0f,color)
@@ -4676,8 +4683,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         private fun createFlake(startAbove: Boolean = true): SnowFlake {
-            val w = this@SnowOverlay.width.toFloat().coerceAtLeast(1f)
-            val h = this@SnowOverlay.height.toFloat().coerceAtLeast(1f)
+            val w: Float = maxOf(1.0f, this@SnowOverlay.width * 1.0f)
+            val h: Float = maxOf(1.0f, this@SnowOverlay.height * 1.0f)
             val density = resources.displayMetrics.density
             val size = prefs.getInt("snow_size", 3).coerceIn(1, 8) * density
             return SnowFlake(
