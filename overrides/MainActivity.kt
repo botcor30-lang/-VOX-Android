@@ -3383,7 +3383,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (prefs.getInt("dock_glass_style", 0) != position) { prefs.edit().putInt("dock_glass_style", position).apply(); buildUi() }
+                    if (prefs.getInt("dock_glass_style", 0) != position) { prefs.edit().putInt("dock_glass_style", position).apply(); buildUi(); showStyles() }
                 }
             }
         }
@@ -3400,7 +3400,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { updateDockAlpha(value); if (fromUser) prefs.edit().putInt("dock_glass_alpha", value).apply() }
                 override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) { buildUi(); showStyles() }
             })
         }, fullLp(bottom = 10))
         body.addView(label("Оформление применяется к строке ввода, нижней навигации и меню «Ещё».", 11f, muted).apply { setPadding(0, 0, 0, dp(8)) })
