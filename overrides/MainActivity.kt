@@ -97,6 +97,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var sendButtonView: TextView? = null
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
+    private var garlandOverlay: GarlandOverlay? = null
     private var generationProgressBar: ProgressBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
@@ -136,6 +137,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
             snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = true; isFocusable = false }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
+            garlandOverlay = GarlandOverlay(this@MainActivity).apply { isClickable=false; isFocusable=false }
+            addView(garlandOverlay, FrameLayout.LayoutParams(-1,-1))
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -4070,7 +4073,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     holidayPalette = selectedPalette,
                     holidaySnowIntensity = snowAmount.progress + 5,
                     holidaySnowSpeed = snowSpeed.progress + 30,
-                    holidaySnowAccumulation = snowAccumulation.progress,
                     holidayGarlandBlinkIntervalMs = interval.progress + 250,
                     holidayGarlandBlinkSpeed = 3,
                     holidayGarlandBulbSize = bulbSize.progress + 1
@@ -4417,6 +4419,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             applyBackdrop(); showInterfaceCustomization()
         }, fullLp(top = 8))
         body.addView(dividerLine(), fullLp(top = 14, bottom = 12))
+        body.addView(dividerLine(), fullLp(top=12,bottom=12))
+        body.addView(label("НОВОГОДНЕЕ НАСТРОЕНИЕ",10f,accent,true).apply{setPadding(0,dp(8),0,dp(8))})
+        val garlandEnabled=Switch(this).apply{text="Гирлянда по контуру экрана";setTextColor(white);isChecked=prefs.getBoolean("interface_garland_enabled",false)}
+        body.addView(garlandEnabled,fullLp(bottom=6))
+        val garlandStyles=listOf("Классическая разноцветная","Тёплые золотистые","Красно-зелёная","Холодная бело-голубая","Миниатюрные LED","Крупные круглые","Ретро-продолговатые","Премиальная мягкая","RGB")
+        val garlandModes=listOf("Мерцание","Постоянное свечение","Переливание","Волна","Хаотичное свечение","Попеременное мигание")
+        body.addView(label("Стиль гирлянды",12f,muted))
+        val garlandStyle=Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,garlandStyles);setSelection(prefs.getInt("interface_garland_style",0).coerceIn(0,8))}
+        body.addView(garlandStyle,fullLp(bottom=6))
+        body.addView(label("Анимация",12f,muted))
+        val garlandMode=Spinner(this).apply{adapter=ArrayAdapter(this@MainActivity,android.R.layout.simple_spinner_dropdown_item,garlandModes);setSelection(prefs.getInt("interface_garland_animation",0).coerceIn(0,5))}
+        body.addView(garlandMode,fullLp(bottom=6))
+        fun garlandTune(title:String,key:String,min:Int,max:Int,initial:Int,suffix:String=""){
+            val value=label("$title: ${prefs.getInt(key,initial)}$suffix",12f,muted);body.addView(value,fullLp(top=5,bottom=2))
+            body.addView(SeekBar(this).apply{this.max=max-min;progress=(prefs.getInt(key,initial)-min).coerceIn(0,max-min);progressTintList=android.content.res.ColorStateList.valueOf(accent);thumbTintList=android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onProgressChanged(bar:SeekBar?,v:Int,fromUser:Boolean){value.text="$title: ${v+min}$suffix";if(fromUser)prefs.edit().putInt(key,v+min).apply()}
+                    override fun onStartTrackingTouch(bar:SeekBar?){}
+                    override fun onStopTrackingTouch(bar:SeekBar?){}
+                })},fullLp(bottom=3))
+        }
+        garlandTune("Скорость мигания","interface_garland_speed",25,300,100,"%")
+        garlandTune("Яркость","interface_garland_brightness",10,100,85,"%")
+        garlandTune("Расстояние между огоньками","interface_garland_spacing",18,70,34," dp")
+        garlandTune("Размер лампочек","interface_garland_bulb",1,8,3)
+        body.addView(actionChip("ПРИМЕНИТЬ ГИРЛЯНДУ"){
+            prefs.edit().putBoolean("interface_garland_enabled",garlandEnabled.isChecked).putInt("interface_garland_style",garlandStyle.selectedItemPosition).putInt("interface_garland_animation",garlandMode.selectedItemPosition).apply()
+            garlandOverlay?.invalidate();setStatus("Новогодняя гирлянда обновлена")
+        },fullLp(top=8,bottom=10))
         body.addView(label("СНЕГОПАД", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
         val snowSwitch = Switch(this).apply {
             text = "Включить снегопад"
@@ -4560,6 +4591,58 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
+
+    private inner class GarlandOverlay(context: Context) : View(context) {
+        private val wire = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style=android.graphics.Paint.Style.STROKE; strokeCap=android.graphics.Paint.Cap.ROUND; strokeWidth=dp(1.5f) }
+        private val bulb = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private var phase=0f
+        private var last=0L
+        override fun onDraw(canvas:android.graphics.Canvas) {
+            super.onDraw(canvas)
+            if(!prefs.getBoolean("interface_garland_enabled",false) || width<=0 || height<=0) return
+            val now=System.nanoTime(); val dt=if(last==0L).016f else ((now-last)/1e9f).coerceIn(0f,.05f); last=now
+            phase+=dt*prefs.getInt("interface_garland_speed",100)/100f
+            val d=resources.displayMetrics.density; val inset=dp(9).toFloat(); val count=(2*(width+height)/dp(34).coerceAtLeast(18)).coerceIn(16,100)
+            val path=android.graphics.Path(); val pts=ArrayList<Pair<Float,Float>>()
+            for(i in 0 until count) {
+                val t=i.toFloat()/count; val side=t*4; val f=side-side.toInt()
+                val wobble=kotlin.math.sin(i*2.37f)*dp(5)+kotlin.math.sin(i*.71f)*dp(3)
+                val x:Float; val y:Float
+                when(side.toInt()) {
+                    0->{x=inset+f*(width-2*inset); y=inset+wobble}
+                    1->{x=width-inset+wobble; y=inset+f*(height-2*inset)}
+                    2->{x=width-inset-f*(width-2*inset); y=height-inset+wobble}
+                    else->{x=inset+wobble; y=height-inset-f*(height-2*inset)}
+                }
+                pts.add(x to y)
+            }
+            if(pts.isNotEmpty()){path.moveTo(pts[0].first,pts[0].second); for(i in 1 until pts.size){val a=pts[i-1];val b=pts[i];path.quadTo(a.first,a.second,(a.first+b.first)/2,(a.second+b.second)/2)};path.close()}
+            wire.color=0xFF344238.toInt(); canvas.drawPath(path,wire)
+            val palettes=arrayOf(
+                intArrayOf(0xFFFF4545.toInt(),0xFF42C978.toInt(),0xFFFFD65C.toInt(),0xFF65BFFF.toInt()),
+                intArrayOf(0xFFFFD27A.toInt(),0xFFFFE9B8.toInt(),0xFFFFB94D.toInt()),
+                intArrayOf(0xFFE84242.toInt(),0xFF39B96B.toInt(),0xFFFFF1D0.toInt()),
+                intArrayOf(0xFFBDEBFF.toInt(),Color.WHITE,0xFF70BFFF.toInt()),
+                intArrayOf(0xFFFFD166.toInt(),0xFFFF5D73.toInt(),0xFF68D8FF.toInt(),0xFF9BFF8A.toInt()),
+                intArrayOf(0xFFFFD166.toInt(),0xFFFF5D73.toInt(),0xFF68D8FF.toInt()),
+                intArrayOf(0xFFFFE0A3.toInt(),0xFFFFC56B.toInt()),
+                intArrayOf(0xFFFFDDA0.toInt(),0xFFFFC56B.toInt()),
+                intArrayOf(0xFFFF4545.toInt(),0xFF49D17D.toInt(),0xFF6CBFFF.toInt(),0xFFB58AFF.toInt())
+            )
+            val colors=palettes[prefs.getInt("interface_garland_style",0).coerceIn(0,8)]
+            val mode=prefs.getInt("interface_garland_animation",0); val bright=prefs.getInt("interface_garland_brightness",85).coerceIn(10,100)/100f
+            pts.forEachIndexed{i,p->
+                val wave=(kotlin.math.sin(phase*2-i*.5f)+1)/2
+                val pulse=when(mode){1->1f;2->wave;3->.2f+.8f*wave;4->if((i*7+(phase*9).toInt())%5==0)1f else .2f;5->if(i%2==(phase*2).toInt()%2)1f else .2f;else->if(kotlin.math.sin(phase*4+i*1.7f)>.0f)1f else .2f}
+                val color=colors[(i+(phase*1.5f).toInt())%colors.size]
+                bulb.color=android.graphics.Color.argb((255*bright*pulse).toInt(),Color.red(color),Color.green(color),Color.blue(color))
+                bulb.setShadowLayer(dp(5f),0f,0f,color)
+                canvas.drawCircle(p.first,p.second,dp(if(prefs.getInt("interface_garland_style",0)==5)4f else 2.7f),bulb)
+                bulb.clearShadowLayer()
+            }
+            if(mode!=1) postInvalidateOnAnimation()
+        }
+    }
 
     private inner class SnowOverlay(context: Context) : View(context) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
