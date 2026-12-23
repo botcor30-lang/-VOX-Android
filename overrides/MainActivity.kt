@@ -154,7 +154,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setOnTouchListener { _, _ -> false }
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            addView(garlandOverlay, FrameLayout.LayoutParams(-1, -1))
+            // Garland is attached to the full window decor below, not only the scrolling content.
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -350,7 +350,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isClickable = true
             isFocusable = true
             contentDescription = "Поиск по истории"
-            addView(NavGlyphView(this@MainActivity, "search").apply { setActiveState(true) }, FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER))
+            addView(NavGlyphView(this@MainActivity, "search").apply { setActiveState(true) }, FrameLayout.LayoutParams(dp(33), dp(33), Gravity.CENTER))
             setOnClickListener {
                 animate().cancel()
                 animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
@@ -364,6 +364,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         bottom.addView(navigationRow, LinearLayout.LayoutParams(-1, dp(64)))
         root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
+        (window.decorView as? FrameLayout)?.addView(
+            garlandOverlay,
+            FrameLayout.LayoutParams(-1, -1)
+        )
+        garlandOverlay?.bringToFront()
         root.isFocusableInTouchMode = true
         root.requestFocus()
         showConversation()
@@ -1919,7 +1924,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         clipToPadding = false
 
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
                 gravity = Gravity.CENTER
                 bottomMargin = dp(1)
             }
@@ -1930,7 +1935,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, dp(17)).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(16)).apply {
                 gravity = Gravity.CENTER
             }
         }
@@ -4616,67 +4621,111 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
 
     private inner class GarlandOverlay(context: Context) : View(context) {
-        private val wire = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style=android.graphics.Paint.Style.STROKE; strokeCap=android.graphics.Paint.Cap.ROUND; strokeWidth=dp(1.5f).toFloat() }
-        private val bulb = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private var phase=0f
-        private var last=0L
-        override fun onDraw(canvas:android.graphics.Canvas) {
+        private val wire = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val bulb = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var phase = 0f
+        private var last = 0L
+
+        init {
+            setWillNotDraw(false)
+            isClickable = false
+            isLongClickable = false
+            isFocusable = false
+            isFocusableInTouchMode = false
+            isEnabled = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setOnTouchListener { _, _ -> false }
+            visibility = View.VISIBLE
+        }
+
+        override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            if(!prefs.getBoolean("interface_garland_enabled",false) || width<=0 || height<=0) return
-            val now=System.nanoTime(); val dt=if(last==0L).016f else ((now-last)/1e9f).coerceIn(0f,.05f); last=now
-            phase+=dt*prefs.getInt("interface_garland_speed",100)/100f
-            val d=resources.displayMetrics.density; val inset=dp(9).toFloat(); val count=(2*(width+height)/dp(34).coerceAtLeast(18)).coerceIn(16,100)
-            val path=android.graphics.Path(); val pts=ArrayList<Pair<Float,Float>>()
-            for(i in 0 until count) {
-                val t=i.toFloat()/count; val side=t*4; val f=side-side.toInt()
-                val wobble=kotlin.math.sin(i*2.37f)*dp(5)+kotlin.math.sin(i*.71f)*dp(3)
-                val x:Float; val y:Float
-                when(side.toInt()) {
-                    0->{x=inset+f*(width-2*inset); y=inset+wobble}
-                    1->{x=width-inset+wobble; y=inset+f*(height-2*inset)}
-                    2->{x=width-inset-f*(width-2*inset); y=height-inset+wobble}
-                    else->{x=inset+wobble; y=height-inset-f*(height-2*inset)}
+            if (!prefs.getBoolean("interface_garland_enabled", false) || width <= 0 || height <= 0) return
+
+            val now = System.nanoTime()
+            val dt = if (last == 0L) .016f else ((now - last) / 1_000_000_000f).coerceIn(0f, .05f)
+            last = now
+            val speed = prefs.getInt("interface_garland_speed", 100).coerceIn(25, 300) / 100f
+            phase += dt * speed
+
+            val inset = dp(7f).toFloat()
+            val spacing = prefs.getInt("interface_garland_spacing", 34).coerceIn(18, 70)
+            val bulbSize = prefs.getInt("interface_garland_bulb", 3).coerceIn(1, 8)
+            val count = (2 * (width + height) / dp(spacing).coerceAtLeast(dp(18))).coerceIn(20, 180)
+            val points = ArrayList<Pair<Float, Float>>(count)
+            for (i in 0 until count) {
+                val t = i.toFloat() / count
+                val side = t * 4f
+                val fraction = side - side.toInt()
+                val wobble = kotlin.math.sin(i * 2.37f) * dp(5f) + kotlin.math.sin(i * .71f) * dp(3f)
+                val x: Float
+                val y: Float
+                when (side.toInt()) {
+                    0 -> { x = inset + fraction * (width - 2f * inset); y = inset + wobble }
+                    1 -> { x = width - inset + wobble; y = inset + fraction * (height - 2f * inset) }
+                    2 -> { x = width - inset - fraction * (width - 2f * inset); y = height - inset + wobble }
+                    else -> { x = inset + wobble; y = height - inset - fraction * (height - 2f * inset) }
                 }
-                pts.add(x to y)
+                points.add(x to y)
             }
-            if(pts.isNotEmpty()){path.moveTo(pts[0].first,pts[0].second); for(i in 1 until pts.size){val a=pts[i-1];val b=pts[i];path.quadTo(a.first,a.second,(a.first+b.first)/2,(a.second+b.second)/2)};path.close()}
-            wire.color=0xFF344238.toInt(); canvas.drawPath(path,wire)
-            val palettes=arrayOf(
-                intArrayOf(0xFFFF4545.toInt(),0xFF42C978.toInt(),0xFFFFD65C.toInt(),0xFF65BFFF.toInt()),
-                intArrayOf(0xFFFFD27A.toInt(),0xFFFFE9B8.toInt(),0xFFFFB94D.toInt()),
-                intArrayOf(0xFFE84242.toInt(),0xFF39B96B.toInt(),0xFFFFF1D0.toInt()),
-                intArrayOf(0xFFBDEBFF.toInt(),Color.WHITE,0xFF70BFFF.toInt()),
-                intArrayOf(0xFFFFD166.toInt(),0xFFFF5D73.toInt(),0xFF68D8FF.toInt(),0xFF9BFF8A.toInt()),
-                intArrayOf(0xFFFFD166.toInt(),0xFFFF5D73.toInt(),0xFF68D8FF.toInt()),
-                intArrayOf(0xFFFFE0A3.toInt(),0xFFFFC56B.toInt()),
-                intArrayOf(0xFFFFDDA0.toInt(),0xFFFFC56B.toInt()),
-                intArrayOf(0xFFFF4545.toInt(),0xFF49D17D.toInt(),0xFF6CBFFF.toInt(),0xFFB58AFF.toInt())
+
+            val path = Path()
+            if (points.isNotEmpty()) {
+                path.moveTo(points[0].first, points[0].second)
+                for (i in 1 until points.size) {
+                    val a = points[i - 1]
+                    val b = points[i]
+                    path.quadTo(a.first, a.second, (a.first + b.first) / 2f, (a.second + b.second) / 2f)
+                }
+                path.close()
+            }
+            wire.strokeWidth = dp(1.7f).toFloat()
+            wire.color = Color.argb(235, 65, 75, 58)
+            canvas.drawPath(path, wire)
+
+            val palettes = arrayOf(
+                intArrayOf(0xFFFF4545.toInt(), 0xFF42C978.toInt(), 0xFFFFD65C.toInt(), 0xFF65BFFF.toInt()),
+                intArrayOf(0xFFFFD27A.toInt(), 0xFFFFE9B8.toInt(), 0xFFFFB94D.toInt()),
+                intArrayOf(0xFFE84242.toInt(), 0xFF39B96B.toInt(), 0xFFFFF1D0.toInt()),
+                intArrayOf(0xFFBDEBFF.toInt(), Color.WHITE, 0xFF70BFFF.toInt()),
+                intArrayOf(0xFFFFD166.toInt(), 0xFFFF5D73.toInt(), 0xFF68D8FF.toInt(), 0xFF9BFF8A.toInt()),
+                intArrayOf(0xFFFFD166.toInt(), 0xFFFF5D73.toInt(), 0xFF68D8FF.toInt()),
+                intArrayOf(0xFFFFE0A3.toInt(), 0xFFFFC56B.toInt()),
+                intArrayOf(0xFFFFDDA0.toInt(), 0xFFFFC56B.toInt()),
+                intArrayOf(0xFFFF4545.toInt(), 0xFF49D17D.toInt(), 0xFF6CBFFF.toInt(), 0xFFB58AFF.toInt())
             )
-            val colors=palettes[prefs.getInt("interface_garland_style",0).coerceIn(0,8)]
-            val mode=prefs.getInt("interface_garland_animation",0); val bright=prefs.getInt("interface_garland_brightness",85).coerceIn(10,100)/100f
-            pts.forEachIndexed{i,p->
-                val wave=(kotlin.math.sin(phase*2f-i.toFloat()*.5f)+1f)/2f
-                var pulse = 0.2f
-                if (mode == 1) {
-                    pulse = 1.0f
-                } else if (mode == 2) {
-                    pulse = wave
-                } else if (mode == 3) {
-                    pulse = 0.2f + 0.8f * wave
-                } else if (mode == 4) {
-                    pulse = if ((i * 7 + (phase * 9.0f).toInt()) % 5 == 0) 1.0f else 0.2f
-                } else if (mode == 5) {
-                    pulse = if (i % 2 == (phase * 2.0f).toInt() % 2) 1.0f else 0.2f
-                } else {
-                    pulse = if (kotlin.math.sin(phase * 4.0f + i.toFloat() * 1.7f) > 0.0f) 1.0f else 0.2f
+            val colors = palettes[prefs.getInt("interface_garland_style", 0).coerceIn(0, 8)]
+            val mode = prefs.getInt("interface_garland_animation", 0)
+            val brightness = prefs.getInt("interface_garland_brightness", 85).coerceIn(10, 100) / 100f
+            val radius = dp((1.5f + bulbSize * .55f)).toFloat()
+
+            points.forEachIndexed { i, point ->
+                val wave = (kotlin.math.sin(phase * 2f - i * .5f) + 1f) / 2f
+                val pulse = when (mode) {
+                    1 -> 1f
+                    2 -> wave
+                    3 -> .2f + .8f * wave
+                    4 -> if ((i * 7 + (phase * 9f).toInt()) % 5 == 0) 1f else .2f
+                    5 -> if (i % 2 == (phase * 2f).toInt() % 2) 1f else .2f
+                    else -> if (kotlin.math.sin(phase * 4f + i * 1.7f) > 0f) 1f else .2f
                 }
-                val color=colors[(i+(phase*1.5f).toInt())%colors.size]
-                bulb.color=android.graphics.Color.argb((255*bright*pulse).toInt(),Color.red(color),Color.green(color),Color.blue(color))
-                bulb.setShadowLayer(dp(5f).toFloat(),0f,0f,color)
-                canvas.drawCircle(p.first,p.second,dp(if(prefs.getInt("interface_garland_style",0)==5)4f else 2.7f).toFloat(),bulb)
-                bulb.clearShadowLayer()
+                val color = colors[(i + (phase * 1.5f).toInt()) % colors.size]
+                val alpha = (255f * brightness * pulse).toInt().coerceIn(0, 255)
+                glow.color = Color.argb((alpha * .42f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+                glow.setShadowLayer(dp(7f).toFloat(), 0f, 0f, color)
+                canvas.drawCircle(point.first, point.second, radius * 1.65f, glow)
+                glow.clearShadowLayer()
+                bulb.color = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+                canvas.drawCircle(point.first, point.second, radius, bulb)
+                bulb.color = Color.argb((alpha * .8f).toInt(), 255, 255, 255)
+                canvas.drawCircle(point.first - radius * .25f, point.second - radius * .25f, radius * .28f, bulb)
             }
-            if(mode!=1) postInvalidateOnAnimation()
+            if (mode != 1) postInvalidateOnAnimation()
         }
     }
 
