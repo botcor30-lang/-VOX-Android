@@ -93,8 +93,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var micButtonView: TextView? = null
     private var sendButtonView: TextView? = null
     private var voiceDictationActive = false
-    private var snowOverlay: SnowOverlay? = null
-    private var snowMachineButton: TextView? = null
+    private var snowOverlay: VoxSnowView? = null
+    private var snowScroll: ScrollView? = null
     private var generationProgressBar: ProgressBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
@@ -118,30 +118,50 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun updateSnowControls() {
-        val enabled = prefs.getBoolean("snow_enabled", false)
-        snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
-        snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
-        snowOverlay?.invalidate()
+        snowOverlay?.reload()
+        snowOverlay?.post { refreshSnowLedges() }
+    }
+
+    /** Пересчитывает верхние грани видимых карточек для физического накопления снега. */
+    private fun refreshSnowLedges() {
+        val overlay = snowOverlay ?: return
+        val content = body
+        if (!overlay.isAttachedToWindow || overlay.width <= 0 || overlay.height <= 0) return
+        val overlayLocation = IntArray(2)
+        overlay.getLocationOnScreen(overlayLocation)
+        val ledges = ArrayList<android.graphics.Rect>()
+        for (index in 0 until content.childCount) {
+            val child = content.getChildAt(index)
+            if (child.visibility != View.VISIBLE || child.width < dp(100) || child.height < dp(28)) continue
+            if (child.background == null) continue
+            val location = IntArray(2)
+            child.getLocationOnScreen(location)
+            val left = location[0] - overlayLocation[0]
+            val top = location[1] - overlayLocation[1]
+            val right = left + child.width
+            val bottom = top + child.height
+            if (right <= 0 || left >= overlay.width || bottom <= 0 || top >= overlay.height) continue
+            ledges.add(android.graphics.Rect(left, top, right, bottom))
+        }
+        overlay.setLedges(*ledges.toTypedArray())
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
         rootView = root
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
+        snowScroll = scroll
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
         val contentFrame = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
+            snowOverlay = VoxSnowView(this@MainActivity, prefs).apply { isFocusable = false }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
-            snowMachineButton = TextView(this@MainActivity).apply {
-                text = "🚜"; textSize = 36f; gravity = Gravity.CENTER
-                visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); elevation = 0f
-                setOnClickListener { snowOverlay?.startSnowRemoval() }
-            }
-            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
         }
+        scroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            snowOverlay?.post { refreshSnowLedges() }
+        }
+        snowOverlay?.post { refreshSnowLedges() }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
@@ -385,7 +405,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showConversation() {
         currentTab = "conversation"
         updateSnowControls()
-        snowOverlay?.invalidate()
+        snowOverlay?.reload()
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         homePromptView = null
         refreshHomePrompt()
@@ -1847,6 +1867,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.alpha = 0f
         body.translationY = dp(10).toFloat()
         body.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        body.postDelayed({ refreshSnowLedges() }, 300L)
     }
 
     private fun animateChainWorkspace() {
@@ -1863,6 +1884,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .scaleY(1f)
             .setDuration(320L)
             .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+            .withEndAction { refreshSnowLedges() }
             .start()
     }
 
@@ -4252,7 +4274,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnCheckedChangeListener { _, checked ->
                 prefs.edit().putBoolean("snow_enabled", checked).apply()
                 updateSnowControls()
-                snowOverlay?.resetAnimation()
+                snowOverlay?.reload()
                 setStatus(if (checked) "Снегопад включён" else "Снегопад выключен")
             }
         }
@@ -4273,7 +4295,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         updateLabel(v)
                         if (fromUser) {
                             prefs.edit().putInt(key, v).apply()
-                            snowOverlay?.resetAnimation()
+                            snowOverlay?.reload()
                         }
                     }
                     override fun onStartTrackingTouch(bar: SeekBar?) {}
@@ -4282,6 +4304,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             body.addView(seek, fullLp(bottom = 4))
         }
+        snowSlider("Количество снега", "snow_amount", 0, 100, 100, "%")
         snowSlider("Скорость падения", "snow_speed", 30, 300, 100, "%")
         snowSlider("Размер снежинок", "snow_size", 1, 8, 3, " dp")
         snowSlider("Накопление снега", "snow_accumulation_rate", 0, 100, 35, "%")
@@ -4295,7 +4318,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (prefs.getInt("snow_quality", 1) != position) {
                         prefs.edit().putInt("snow_quality", position).apply()
-                        snowOverlay?.resetAnimation()
+                        snowOverlay?.reload()
                     }
                 }
             }
@@ -4311,7 +4334,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (prefs.getInt("snow_style", 0) != position) {
                         prefs.edit().putInt("snow_style", position).apply()
-                        snowOverlay?.invalidate()
+                        snowOverlay?.reload()
                     }
                 }
             }
@@ -4385,223 +4408,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }, fullLp(top = 4, bottom = 8))
         body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 8))
         animateScreen()
-    }
-
-    private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
-
-    private inner class SnowOverlay(context: Context) : View(context) {
-        private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        private val flakes = mutableListOf<SnowFlake>()
-        private var lastFrame = 0L
-        private var randomSeed = 9173
-        private var contactCharge = 0f
-        private var sweepX = -1f
-        private var removalAnimator: android.animation.ValueAnimator? = null
-
-        init {
-            setWillNotDraw(false)
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-        }
-
-        private fun randomUnit(): Float {
-            randomSeed = (randomSeed * 1103515245 + 12345) and 0x7fffffff
-            return randomSeed.toFloat() / Int.MAX_VALUE.toFloat()
-        }
-
-        fun resetAnimation() {
-            flakes.clear()
-            lastFrame = 0L
-            contactCharge = 0f
-            invalidate()
-        }
-
-        fun startSnowRemoval() {
-            if (removalAnimator?.isRunning == true) return
-            if (prefs.getInt("snow_accumulation", 0) <= 0) {
-                setStatus("Снег ещё не накопился")
-                return
-            }
-            if (width <= 0) return
-            removalAnimator?.cancel()
-            val density = resources.displayMetrics.density
-            sweepX = width.toFloat() + dp(12)
-            removalAnimator = android.animation.ValueAnimator.ofFloat(width.toFloat() + dp(12), -dp(70).toFloat()).apply {
-                duration = 2100L
-                interpolator = android.view.animation.LinearInterpolator()
-                addUpdateListener { animation ->
-                    sweepX = animation.animatedValue as Float
-                    snowMachineButton?.translationX = sweepX - width + dp(68).toFloat()
-                    invalidate()
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        prefs.edit().putInt("snow_accumulation", 0).apply()
-                        contactCharge = 0f
-                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
-                        sweepX = -1f
-                        snowMachineButton?.translationX = 0f
-                        invalidate()
-                        setStatus("Снег убран")
-                    }
-                })
-                start()
-            }
-        }
-
-        private fun targetCount(): Int = when (prefs.getInt("snow_quality", 1).coerceIn(0,3)) {
-            0 -> 35
-            1 -> 75
-            2 -> 130
-            else -> 180
-        }
-
-        private fun createFlake(): SnowFlake {
-            val w = width.coerceAtLeast(1).toFloat()
-            val h = height.coerceAtLeast(1).toFloat()
-            val size = prefs.getInt("snow_size", 3).coerceIn(1,8) * resources.displayMetrics.density
-            return SnowFlake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
-        }
-
-        override fun onDraw(canvas: android.graphics.Canvas) {
-            super.onDraw(canvas)
-            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
-
-            val now = System.nanoTime()
-            val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
-            lastFrame = now
-            val density = resources.displayMetrics.density
-            val speed = prefs.getInt("snow_speed", 100).coerceIn(30,300) / 100f
-            val count = targetCount()
-            while (flakes.size < count) flakes.add(createFlake())
-            while (flakes.size > count) flakes.removeAt(flakes.lastIndex)
-
-            var level = prefs.getInt("snow_accumulation", 0).coerceIn(0,100)
-            val growthRate = prefs.getInt("snow_accumulation_rate",35).coerceIn(0,100)
-            val style = prefs.getInt("snow_style", 0).coerceIn(0,3)
-            val alpha = if (style == 3) 125 else 220
-            paint.color = Color.argb(alpha, 245, 250, 255)
-            paint.style = android.graphics.Paint.Style.FILL
-
-            flakes.forEachIndexed { index, flake ->
-                flake.phase += dt * (1.2f + index%5*.18f)
-                flake.x += (flake.vx + kotlin.math.sin(flake.phase)*10f) * dt * speed * density
-                flake.y += flake.vy * dt * speed
-
-                if (flake.x < -20f || flake.x > width+20f) {
-                    val fresh = createFlake()
-                    flake.x = fresh.x; flake.y = -fresh.radius*2
-                    flake.vx = fresh.vx; flake.vy = fresh.vy; flake.phase = fresh.phase; flake.radius = fresh.radius
-                } else {
-                    val xRatio = (flake.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(xRatio * Math.PI.toFloat() * 2f) * .14f
-                    val snowBase = height * (.004f + level/100f*.12f)
-                    val surfaceY = height - snowBase * surfaceFactor
-                    if (flake.y + flake.radius >= surfaceY) {
-                        // Accumulation is driven only by actual flake-to-surface collisions.
-                        if (removalAnimator?.isRunning != true && growthRate > 0 && level < 100) {
-                            contactCharge += growthRate / 350f
-                            if (contactCharge >= 1f) {
-                                val increase = contactCharge.toInt()
-                                contactCharge -= increase
-                                level = (level + increase).coerceAtMost(100)
-                                prefs.edit().putInt("snow_accumulation", level).apply()
-                            }
-                        }
-                        val fresh = createFlake()
-                        flake.x = fresh.x
-                        flake.y = -fresh.radius * 2f
-                        flake.vx = fresh.vx
-                        flake.vy = fresh.vy
-                        flake.phase = fresh.phase
-                        flake.radius = fresh.radius
-                    }
-                }
-
-                when (style) {
-                    1 -> {
-                        paint.strokeWidth = (flake.radius*.42f).coerceAtLeast(1f)
-                        paint.strokeCap = android.graphics.Paint.Cap.ROUND
-                        paint.style = android.graphics.Paint.Style.STROKE
-                        canvas.save()
-                        canvas.rotate(flake.phase*18f, flake.x, flake.y)
-                        canvas.drawLine(flake.x-flake.radius,flake.y,flake.x+flake.radius,flake.y,paint)
-                        canvas.drawLine(flake.x,flake.y-flake.radius,flake.x,flake.y+flake.radius,paint)
-                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y-flake.radius*.7f,flake.x+flake.radius*.7f,flake.y+flake.radius*.7f,paint)
-                        canvas.drawLine(flake.x-flake.radius*.7f,flake.y+flake.radius*.7f,flake.x+flake.radius*.7f,flake.y-flake.radius*.7f,paint)
-                        canvas.restore()
-                        paint.style = android.graphics.Paint.Style.FILL
-                    }
-                    2 -> {
-                        val path = android.graphics.Path()
-                        for (p in 0 until 10) {
-                            val radius = if (p%2==0) flake.radius*1.5f else flake.radius*.55f
-                            val angle = -Math.PI/2 + p*Math.PI/5
-                            val px = flake.x + kotlin.math.cos(angle).toFloat()*radius
-                            val py = flake.y + kotlin.math.sin(angle).toFloat()*radius
-                            if (p==0) path.moveTo(px,py) else path.lineTo(px,py)
-                        }
-                        path.close()
-                        canvas.drawPath(path,paint)
-                    }
-                    else -> canvas.drawCircle(flake.x, flake.y, flake.radius*(if(style==3) 1.25f else 1f), paint)
-                }
-            }
-
-            if (level > 0) {
-                val base = height * (.004f + level/100f*.12f)
-                val mound = android.graphics.Path()
-                for (step in 0..48) {
-                    val x = width * (step / 48f)
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) {
-                        val behindTractor = x - sweepX
-                        remaining = (1f - behindTractor / dp(72).toFloat()).coerceIn(0f, 1f)
-                    }
-                    val y = height - base * surfaceFactor * remaining
-                    if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
-                }
-                mound.lineTo(width.toFloat(), height.toFloat())
-                mound.lineTo(0f, height.toFloat())
-                mound.close()
-                paint.style = android.graphics.Paint.Style.FILL
-                paint.color = Color.argb(215,238,247,255)
-                canvas.drawPath(mound,paint)
-
-                paint.color = Color.argb(210,255,255,255)
-                for (i in 0 until 24) {
-                    val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) remaining = (1f - (x-sweepX)/dp(72).toFloat()).coerceIn(0f,1f)
-                    val y = height - base * surfaceFactor * remaining
-                    if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
-                }
-            }
-            if (sweepX >= 0f) {
-                // The tractor moves right-to-left and throws loose snow forward, to the left.
-                paint.color = Color.argb(225, 245, 250, 255)
-                paint.strokeWidth = (1.2f * density).coerceAtLeast(1f)
-                paint.strokeCap = android.graphics.Paint.Cap.ROUND
-                paint.style = android.graphics.Paint.Style.STROKE
-                val snowBase = height * (.004f + level/100f*.12f)
-                for (i in 0 until 22) {
-                    val travel = ((i * 31f + now / 5_000_000f) % dp(125).toFloat())
-                    val x = sweepX - dp(8).toFloat() - travel
-                    if (x < 0f || x > width) continue
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    val y = height - snowBase * surfaceFactor - dp(3 + i % 5).toFloat()
-                    val length = dp(8 + i % 7).toFloat()
-                    canvas.drawLine(x, y, x - length, y - dp(1 + i % 3).toFloat(), paint)
-                }
-                paint.style = android.graphics.Paint.Style.FILL
-            }
-            postInvalidateOnAnimation()
-        }
     }
 
     private fun dividerLine(): View = View(this).apply { setBackgroundColor(Color.argb(55,255,255,255)) }
@@ -5219,7 +5025,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         showingChatId = id
         currentTab = "conversation"
         updateSnowControls()
-        snowOverlay?.invalidate()
+        snowOverlay?.reload()
         body.removeAllViews()
         val chat = currentChat()
         body.addView(label("ЧАТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })

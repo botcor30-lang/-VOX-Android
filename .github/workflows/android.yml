@@ -39,6 +39,91 @@ jobs:
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+      - name: Integrate interactive snow module
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROJECT_ROOT/app/src/main/java"
+          unzip -q VOX-snow-module.zip 'com/botcore/vox/*.java' -d "$RUNNER_TEMP/vox-snow-module"
+          cp "$RUNNER_TEMP/vox-snow-module/com/botcore/vox/SnowField.java" "$PROJECT_ROOT/app/src/main/java/com/botcore/vox/SnowField.java"
+          cp "$RUNNER_TEMP/vox-snow-module/com/botcore/vox/VoxSnowView.java" "$PROJECT_ROOT/app/src/main/java/com/botcore/vox/VoxSnowView.java"
+          python3 - "$PROJECT_ROOT" <<'PY'
+          from pathlib import Path
+          import sys
+          root = Path(sys.argv[1]) / "app/src/main/java/com/botcore/vox"
+          field = root / "SnowField.java"
+          s = field.read_text(encoding="utf-8")
+          s = s.replace("public final List<P> flakes = new ArrayList<>(); // [0] это пол",
+                        "public final List<P> flakes = new ArrayList<>(); // [0] это пол\n    public int maxFlakes = 180;\n    public float flakeScale = 1f;\n    public int style = 0;")
+          s = s.replace("if (flakes.size() < 260)", "if (flakes.size() < maxFlakes)")
+          s = s.replace("p.r = 1f + rnd.nextFloat() * 2f;", "p.r = (1f + rnd.nextFloat() * 2f) * flakeScale;")
+          if "maxFlakes" not in s or "flakeScale" not in s or "style" not in s: raise SystemExit("SnowField patch failed")
+          field.write_text(s, encoding="utf-8")
+          view = root / "VoxSnowView.java"
+          s = view.read_text(encoding="utf-8").replace("    private long last;","    private long last;\n    private long lastSaved;")
+          old = """        int quality = Math.max(0, Math.min(3, prefs.getInt("snow_quality", 1)));
+          int[] fallback = {20, 45, 70, 100};
+          field.amount = prefs.getInt("snow_amount", fallback[quality]) / 100f;
+          field.speed = Math.max(30, Math.min(300, prefs.getInt("snow_speed", 100))) / 100f;
+          field.stick = prefs.getInt("snow_accumulation_rate", 35) / 100f;"""
+          new = """        int quality = Math.max(0, Math.min(3, prefs.getInt("snow_quality", 1)));
+          int[] counts = {35, 75, 130, 180};
+          field.maxFlakes = counts[quality];
+          field.amount = Math.max(0, Math.min(100, prefs.getInt("snow_amount", 100))) / 100f;
+          field.flakeScale = Math.max(1, Math.min(8, prefs.getInt("snow_size", 3))) / 3f;
+          field.style = Math.max(0, Math.min(3, prefs.getInt("snow_style", 0)));
+          field.speed = Math.max(30, Math.min(300, prefs.getInt("snow_speed", 100))) / 100f;
+          field.stick = Math.max(0, Math.min(100, prefs.getInt("snow_accumulation_rate", 35))) / 100f;"""
+          if old not in s: raise SystemExit("VoxSnowView settings block missing")
+          s = s.replace(old,new)
+          s = s.replace('prefs.edit().putInt("snow_amount", percent).apply();\n        field.amount = percent / 100f;',
+                        'percent = Math.max(0, Math.min(100, percent));\n        prefs.edit().putInt("snow_amount", percent).apply();\n        field.amount = percent / 100f;')
+          old = """        while (field.surfaces.size() > 1) field.surfaces.remove(1);
+          for (Rect r : rects) field.addLedge(r.left / density, r.width() / density, r.top / density);"""
+          new = """        java.util.ArrayList<SnowField.Surface> previous = (field.surfaces.size() > 1 ? new java.util.ArrayList<>(field.surfaces.subList(1, field.surfaces.size())) : new java.util.ArrayList<>());
+          while (field.surfaces.size() > 1) field.surfaces.remove(1);
+          for (Rect r : rects) {
+              float left = r.left / density, width = r.width() / density, y = r.top / density;
+              if (width <= 0 || r.bottom <= 0) continue;
+              field.addLedge(left, width, y);
+              SnowField.Surface added = field.surfaces.get(field.surfaces.size() - 1);
+              for (SnowField.Surface old : previous) if (Math.abs(old.left - added.left) < 3f && Math.abs(old.y - added.y) < 3f) {
+                  for (int i = 0; i < added.h.length; i++) added.h[i] = old.h[Math.min(old.h.length - 1, i * old.h.length / added.h.length)];
+                  break;
+              }
+          }"""
+          if old not in s: raise SystemExit("VoxSnowView ledge block missing")
+          s = s.replace(old,new)
+          s = s.replace('private void save() { if (!field.surfaces.isEmpty()) prefs.edit().putInt("snow_accumulation", field.accumulation()).apply(); }',
+                        'private void save() { if (!field.surfaces.isEmpty()) prefs.edit().putInt("snow_accumulation", field.accumulation()).apply(); lastSaved = System.nanoTime(); }')
+          old = """        paint.setColor(0xCCF5F8FC);
+          for (SnowField.P p : field.flakes) canvas.drawCircle(p.x, p.y, p.r, paint);"""
+          new = """        paint.setColor(field.style == 3 ? 0x88F5F8FC : 0xCCF5F8FC);
+          for (SnowField.P p : field.flakes) {
+              if (field.style == 1) {
+                  paint.setStrokeWidth(Math.max(1f, p.r * .45f));
+                  paint.setStrokeCap(Paint.Cap.ROUND);
+                  canvas.drawLine(p.x-p.r,p.y,p.x+p.r,p.y,paint);
+                  canvas.drawLine(p.x,p.y-p.r,p.x,p.y+p.r,paint);
+                  canvas.drawLine(p.x-p.r*.7f,p.y-p.r*.7f,p.x+p.r*.7f,p.y+p.r*.7f,paint);
+                  canvas.drawLine(p.x-p.r*.7f,p.y+p.r*.7f,p.x+p.r*.7f,p.y-p.r*.7f,paint);
+              } else if (field.style == 2) {
+                  path.reset();
+                  for (int i=0;i<10;i++) {
+                      double a=-Math.PI/2+i*Math.PI/5;
+                      float radius=p.r*(i%2==0?1.45f:.55f);
+                      float px=p.x+(float)Math.cos(a)*radius, py=p.y+(float)Math.sin(a)*radius;
+                      if(i==0) path.moveTo(px,py); else path.lineTo(px,py);
+                  }
+                  path.close(); canvas.drawPath(path,paint);
+              } else canvas.drawCircle(p.x,p.y,p.r*(field.style==3?1.25f:1f),paint);
+          }
+          if (lastSaved == 0 || now-lastSaved > 2_000_000_000L) save();"""
+          if old not in s: raise SystemExit("VoxSnowView draw block missing")
+          s = s.replace(old,new)
+          if "field.maxFlakes" not in s or "field.style" not in s or "lastSaved" not in s: raise SystemExit("VoxSnowView integration patch failed")
+          view.write_text(s,encoding="utf-8")
+          print("Interactive snow module integrated.")
+          PY
       - name: Bundle previous signed APK for first-run rollback
         env:
           GH_TOKEN: ${{ github.token }}
