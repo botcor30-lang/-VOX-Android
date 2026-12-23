@@ -5669,7 +5669,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             cornerRadius = dp(radius).toFloat()
             val fillAlpha = if (enabled) (matte * 0.42f).toInt() else 0
             setColor(Color.argb(fillAlpha, Color.red(color), Color.green(color), Color.blue(color)))
-            setStroke(dp(width).coerceAtLeast(if (enabled && width > 0) 1 else 0), if (enabled && width > 0) Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)) else Color.TRANSPARENT)
+            val strokePx = (resources.displayMetrics.density * width / 10f).toInt().coerceAtLeast(if (enabled && width > 0) 1 else 0)
+            setStroke(strokePx, if (enabled && width > 0) Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)) else Color.TRANSPARENT)
         }
     }
     private fun bottomPanelGlass(radius: Int): GradientDrawable {
