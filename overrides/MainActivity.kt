@@ -106,8 +106,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ensureBundledRollbackBackup()
-        window.statusBarColor = bg
+        window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = bg
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
@@ -127,7 +128,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), statusBarInset() + dp(14), dp(18), dp(12)) }
         rootView = root
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -1903,13 +1904,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { gravity = Gravity.CENTER_HORIZONTAL }
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(3), 0, 0)
+            setPadding(0, dp(4), 0, 0)
             maxLines = 1
             includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
@@ -4336,7 +4338,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rootView.invalidate()
         }
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
-        window.statusBarColor = tuneColor(palette.edge)
+        window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = tuneColor(palette.edge)
     }
 
@@ -5658,5 +5660,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
     private fun weightLp() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+    private fun statusBarInset(): Int {
+        val resourceId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (resourceId > 0) resources.getDimensionPixelSize(resourceId) else dp(24)
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
