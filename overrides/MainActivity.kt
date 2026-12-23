@@ -135,7 +135,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scroll.addView(body)
         val contentFrame = FrameLayout(this).apply {
             addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = true; isFocusable = false }
+            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
             garlandOverlay = GarlandOverlay(this@MainActivity).apply { isClickable=false; isFocusable=false }
             addView(garlandOverlay, FrameLayout.LayoutParams(-1,-1))
@@ -1902,14 +1902,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         clipChildren = false
         clipToPadding = false
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { gravity = Gravity.CENTER }
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { gravity = Gravity.CENTER }
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(1), 0, 0)
+            setPadding(0, 0, 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, dp(15))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(16))
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
