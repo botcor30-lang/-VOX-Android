@@ -4689,10 +4689,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         private fun createFlake(startAbove: Boolean = true): SnowFlake {
-            val rawWidth = this@SnowOverlay.width
-            val rawHeight = this@SnowOverlay.height
-            val w: Float = if (rawWidth > 0) rawWidth.toFloat() else 1.0f
-            val h: Float = if (rawHeight > 0) rawHeight.toFloat() else 1.0f
+            val w = this@SnowOverlay.width.toFloat()
+            val h = this@SnowOverlay.height.toFloat()
             val density = resources.displayMetrics.density
             val size = prefs.getInt("snow_size", 3).coerceIn(1, 8) * density
             return SnowFlake(
