@@ -325,12 +325,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rightMargin = dp(8)
         })
         val historySearchButton = FrameLayout(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(158, 24, 34, 33)) }
+            background = buttonOutlineDrawable("search", 999)
             elevation = dp(5).toFloat()
             isClickable = true
             isFocusable = true
             contentDescription = "Поиск по истории"
-            addView(NavGlyphView(this@MainActivity, "search"), FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER))
+            addView(NavGlyphView(this@MainActivity, "search").apply { setActiveState(true) }, FrameLayout.LayoutParams(dp(27), dp(27), Gravity.CENTER))
             setOnClickListener {
                 animate().cancel()
                 animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
@@ -1892,7 +1892,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         gravity = Gravity.CENTER
         isClickable = true
         isFocusable = true
-        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        background = buttonOutlineDrawable(glyph, 12)
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
@@ -1919,7 +1919,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private inner class NavGlyphView(context: Context, private val glyph: String) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 1.35f
+            strokeWidth = 2.15f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -1932,7 +1932,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             canvas.save()
             canvas.translate((width - 24f * scale) / 2f, (height - 24f * scale) / 2f)
             canvas.scale(scale * if (selected) 1.05f else 1f, scale * if (selected) 1.05f else 1f, 12f, 12f)
-            paint.color = if (selected) Color.WHITE else Color.argb(138, 255, 255, 255)
+            paint.color = if (selected) Color.WHITE else Color.argb(238, 255, 255, 255)
             when (glyph) {
                 "conversation" -> {
                     paint.style = Paint.Style.STROKE
@@ -3273,98 +3273,71 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showButtonCustomization() {
-        currentTab = "button_styles"
+        currentTab = "button_outlines"
         updateSnowControls()
-        val navIds = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
-        val extraIds = listOf("model", "mic", "send")
-        val names = mapOf(
-            "conversation" to "Разговор", "commands" to "Команды", "plans" to "Планы",
-            "smart" to "Умно", "chains" to "Цепи", "open" to "Открыть",
-            "create" to "Создать", "settings" to "Настройки",
-            "model" to "Выбор модели AI", "mic" to "Микрофон", "send" to "Отправка сообщения"
-        )
-        val visibility = (navIds + extraIds).associateWith { buttonVisible(it) }.toMutableMap()
-        visibility["settings"] = true
-        var order = buttonOrder().toMutableList()
-        var scale = prefs.getInt("style_button_scale", 100).coerceIn(70, 140)
-        lateinit var render: () -> Unit
-        render = {
+        var selectedId = prefs.getString("dock_outline_selected", "conversation") ?: "conversation"
+        val buttons = listOf("conversation" to "Разговор", "commands" to "Команды", "plans" to "Планы", "smart" to "Умно", "more" to "Ещё", "search" to "Поиск")
+        val palette = intArrayOf(Color.rgb(245,248,250), Color.rgb(175,225,245), Color.rgb(174,185,194), Color.rgb(105,115,124), Color.rgb(28,31,35), Color.rgb(238,65,75), Color.rgb(145,35,55), Color.rgb(245,105,45), Color.rgb(238,165,55), Color.rgb(245,205,105), Color.rgb(165,205,75), Color.rgb(40,175,125), Color.rgb(95,190,125), Color.rgb(65,205,195), Color.rgb(80,165,230), Color.rgb(65,105,220), Color.rgb(235,125,175), Color.rgb(165,125,235), Color.rgb(190,115,75), Color.rgb(225,225,215))
+        val paletteNames = listOf("Белый", "Ледяной", "Серебро", "Графит", "Чёрный", "Красный", "Бордовый", "Оранжевый", "Янтарный", "Золотой", "Лайм", "Изумрудный", "Зелёный", "Бирюзовый", "Голубой", "Синий", "Розовый", "Фиолетовый", "Медный", "Молочный")
+        fun render() {
             body.removeAllViews()
             body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
-            body.addView(label("Кнопки на экране", 27f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
-            body.addView(label("Меняй порядок, размер и видимость. Изменения вступят в силу только после подтверждения.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
-            body.addView(label("НИЖНЯЯ ПАНЕЛЬ · ПОРЯДОК", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(7)) })
-            order.forEachIndexed { index, id ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    background = glass(14)
-                    setPadding(dp(10), dp(7), dp(7), dp(7))
+            body.addView(label("Обводка кнопок", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
+            body.addView(label("Нажми прямо на кнопку в макете ниже, чтобы отдельно настроить её контур.", 12f, muted).apply { setPadding(0, 0, 0, dp(12)) })
+            body.addView(label("ВЫБЕРИ КНОПКУ НА ЭКРАНЕ", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
+            val preview = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; background = bottomPanelGlass(22); setPadding(dp(5), dp(8), dp(5), dp(8)) }
+            buttons.forEach { (id, title) ->
+                val item = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
+                    background = buttonOutlineDrawable(id, 13); setPadding(dp(2), dp(5), dp(2), dp(5))
+                    addView(NavGlyphView(this@MainActivity, id).apply { layoutParams = LinearLayout.LayoutParams(dp(25), dp(25)).apply { gravity = Gravity.CENTER }; setActiveState(true) })
+                    addView(label(title, 8.5f, white, true).apply { gravity = Gravity.CENTER; maxLines = 1; includeFontPadding = false })
+                    setOnClickListener { selectedId = id; prefs.edit().putString("dock_outline_selected", id).apply(); render() }
                 }
-                val check = CheckBox(this).apply {
-                    text = names[id] ?: id
-                    setTextColor(white)
-                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
-                    isChecked = visibility[id] ?: true
-                    isEnabled = id != "settings"
-                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
-                }
-                row.addView(check, LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(label("↑", 20f, if (index > 0) accent else muted, true).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
-                    isEnabled = index > 0
-                    setOnClickListener { if (index > 0) { val v = order.removeAt(index); order.add(index - 1, v); render() } }
-                })
-                row.addView(label("↓", 20f, if (index < order.lastIndex) accent else muted, true).apply {
-                    gravity = Gravity.CENTER
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
-                    isEnabled = index < order.lastIndex
-                    setOnClickListener { if (index < order.lastIndex) { val v = order.removeAt(index); order.add(index + 1, v); render() } }
-                })
-                body.addView(row, fullLp(bottom = 5))
+                preview.addView(item, LinearLayout.LayoutParams(0, dp(55), 1f).apply { leftMargin = dp(1); rightMargin = dp(1) })
             }
-            body.addView(label("ПАНЕЛЬ ВВОДА", 10f, accent, true).apply { setPadding(0, dp(12), 0, dp(7)) })
-            extraIds.forEach { id ->
-                val check = CheckBox(this).apply {
-                    text = names[id] ?: id
-                    setTextColor(white)
-                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
-                    isChecked = visibility[id] ?: true
-                    setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
-                }
-                body.addView(check, fullLp(bottom = 3))
-            }
-            val sizeLabel = label("Размер кнопок: $scale%", 12f, muted)
-            body.addView(sizeLabel, fullLp(top = 12, bottom = 3))
-            body.addView(SeekBar(this).apply {
-                max = 70
-                progress = scale - 70
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                thumbTintList = android.content.res.ColorStateList.valueOf(white)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
-                        scale = value + 70
-                        sizeLabel.text = "Размер кнопок: $scale%"
+            body.addView(preview, fullLp(bottom = 12))
+            body.addView(label("СЕЙЧАС НАСТРАИВАЕТСЯ: " + (buttons.firstOrNull { it.first == selectedId }?.second ?: "Кнопка"), 11f, white, true).apply { setPadding(0, dp(4), 0, dp(7)) })
+            body.addView(label("ЦВЕТ ОБВОДКИ", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(6)) })
+            val colorGrid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            palette.chunked(5).forEachIndexed { rowIndex, rowColors ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+                rowColors.forEachIndexed { colIndex, color ->
+                    val index = rowIndex * 5 + colIndex
+                    val swatch = TextView(this).apply {
+                        text = if (prefs.getInt("dock_outline_color_$selectedId", 0) == index) "✓" else ""; textSize = 14f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color); setStroke(dp(if (prefs.getInt("dock_outline_color_$selectedId", 0) == index) 3 else 1), if (prefs.getInt("dock_outline_color_$selectedId", 0) == index) white else Color.argb(95,255,255,255)) }
+                        setOnClickListener { prefs.edit().putInt("dock_outline_color_$selectedId", index).apply(); render() }
                     }
-                    override fun onStartTrackingTouch(bar: SeekBar?) {}
-                    override fun onStopTrackingTouch(bar: SeekBar?) {}
-                })
-            }, fullLp(bottom = 12))
-            body.addView(actionChip("СОХРАНИТЬ ИЗМЕНЕНИЯ") {
-                val edit = prefs.edit().putString("style_button_order", JSONArray(order).toString())
-                    .putInt("style_button_scale", scale)
-                visibility.forEach { (id, shown) -> edit.putBoolean("style_button_visible_$id", if (id == "settings") true else shown) }
-                edit.apply()
-                buildUi()
-                setStatus("Расположение кнопок сохранено")
-            }, fullLp(bottom = 7))
-            body.addView(actionChip("ОТМЕНИТЬ") { showStyles() }, fullLp(bottom = 7))
+                    row.addView(swatch, LinearLayout.LayoutParams(dp(35), dp(35)).apply { leftMargin = dp(5); rightMargin = dp(5); topMargin = dp(4); bottomMargin = dp(4) })
+                }
+                colorGrid.addView(row, fullLp())
+            }
+            body.addView(colorGrid, fullLp(bottom = 8))
+            fun addOutlineSlider(title: String, key: String, default: Int, maxValue: Int, suffix: String = "%") {
+                val valueLabel = label("", 12f, muted)
+                fun update(value: Int) { valueLabel.text = "$title: $value$suffix" }
+                update(prefs.getInt(key, default).coerceIn(0, maxValue)); body.addView(valueLabel, fullLp(top = 5, bottom = 1))
+                body.addView(SeekBar(this).apply {
+                    max = maxValue; progress = prefs.getInt(key, default).coerceIn(0, maxValue)
+                    progressTintList = android.content.res.ColorStateList.valueOf(accent); thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                        override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { update(value); if (fromUser) prefs.edit().putInt(key, value).apply() }
+                        override fun onStartTrackingTouch(bar: SeekBar?) {}
+                        override fun onStopTrackingTouch(bar: SeekBar?) { buildUi(); showButtonCustomization() }
+                    })
+                }, fullLp(bottom = 5))
+            }
+            addOutlineSlider("Толщина обводки", "dock_outline_width", 18, 80, " / 10 dp")
+            addOutlineSlider("Яркость", "dock_outline_brightness", 100, 100)
+            addOutlineSlider("Прозрачность", "dock_outline_alpha", 85, 100)
+            addOutlineSlider("Матовая поверхность", "dock_outline_matte", 18, 100)
+            body.addView(actionChip("ОТКЛЮЧИТЬ / ВКЛЮЧИТЬ ОБВОДКУ") { prefs.edit().putBoolean("dock_outline_enabled", !prefs.getBoolean("dock_outline_enabled", true)).apply(); render() }, fullLp(top = 8, bottom = 6))
+            body.addView(actionChip("← НАЗАД К СТИЛЯМ") { showStyles() }, fullLp(bottom = 8))
             animateScreen()
         }
         render()
     }
-
     private fun showStyles() {
         currentTab = "styles"
         updateSnowControls()
@@ -3372,7 +3345,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { showButtonCustomization() }, fullLp(bottom = 10))
+        body.addView(label("ОБВОДКА КНОПОК", 10f, accent, true).apply { setPadding(0, dp(7), 0, dp(5)) })
+        val outlineWidthLabel = label("", 12f, muted)
+        fun updateOutlineWidth(value: Int) { outlineWidthLabel.text = "Толщина обводки: ${value / 10f} dp" }
+        updateOutlineWidth(prefs.getInt("dock_outline_width", 18).coerceIn(0, 80))
+        body.addView(outlineWidthLabel, fullLp(bottom = 1))
+        body.addView(SeekBar(this).apply {
+            max = 80; progress = prefs.getInt("dock_outline_width", 18).coerceIn(0, 80)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent); thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { updateOutlineWidth(value); if (fromUser) prefs.edit().putInt("dock_outline_width", value).apply() }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) { buildUi(); showStyles() }
+            })
+        }, fullLp(bottom = 4))
+        body.addView(actionChip("НАСТРОИТЬ ОБВОДКУ ОТДЕЛЬНЫХ КНОПОК") { showButtonCustomization() }, fullLp(bottom = 10))
 
         body.addView(dividerLine(), fullLp(top = 5, bottom = 8))
         body.addView(label("СТЕКЛО НИЖНЕЙ ПАНЕЛИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
@@ -5668,6 +5655,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
+    private fun buttonOutlineDrawable(id: String, radius: Int): GradientDrawable {
+        val palette = intArrayOf(Color.rgb(245,248,250), Color.rgb(175,225,245), Color.rgb(174,185,194), Color.rgb(105,115,124), Color.rgb(28,31,35), Color.rgb(238,65,75), Color.rgb(145,35,55), Color.rgb(245,105,45), Color.rgb(238,165,55), Color.rgb(245,205,105), Color.rgb(165,205,75), Color.rgb(40,175,125), Color.rgb(95,190,125), Color.rgb(65,205,195), Color.rgb(80,165,230), Color.rgb(65,105,220), Color.rgb(235,125,175), Color.rgb(165,125,235), Color.rgb(190,115,75), Color.rgb(225,225,215))
+        val enabled = prefs.getBoolean("dock_outline_enabled", true)
+        val base = palette[prefs.getInt("dock_outline_color_$id", 0).coerceIn(0, palette.lastIndex)]
+        val brightness = prefs.getInt("dock_outline_brightness", 100).coerceIn(0, 100) / 100f
+        fun channel(value: Int) = (value * (0.25f + brightness * 0.75f)).toInt().coerceIn(0, 255)
+        val color = Color.rgb(channel(Color.red(base)), channel(Color.green(base)), channel(Color.blue(base)))
+        val alpha = (prefs.getInt("dock_outline_alpha", 85).coerceIn(0, 100) * 2.55f).toInt()
+        val width = prefs.getInt("dock_outline_width", 18).coerceIn(0, 80)
+        val matte = prefs.getInt("dock_outline_matte", 18).coerceIn(0, 100)
+        return GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            val fillAlpha = if (enabled) (matte * 0.42f).toInt() else 0
+            setColor(Color.argb(fillAlpha, Color.red(color), Color.green(color), Color.blue(color)))
+            setStroke(dp(width).coerceAtLeast(if (enabled && width > 0) 1 else 0), if (enabled && width > 0) Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)) else Color.TRANSPARENT)
+        }
+    }
     private fun bottomPanelGlass(radius: Int): GradientDrawable {
         val style = prefs.getInt("dock_glass_style", 0).coerceIn(0, 14)
         val alpha = prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100)
