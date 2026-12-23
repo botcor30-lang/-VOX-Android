@@ -325,7 +325,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rightMargin = dp(8)
         })
         val historySearchButton = FrameLayout(this).apply {
-            background = buttonOutlineDrawable("search", 999)
+            background = bottomPanelGlass(999)
             elevation = dp(5).toFloat()
             isClickable = true
             isFocusable = true
@@ -3347,22 +3347,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        body.addView(label("ОБВОДКА КНОПОК", 10f, accent, true).apply { setPadding(0, dp(7), 0, dp(5)) })
-        val outlineWidthLabel = label("", 12f, muted)
-        fun updateOutlineWidth(value: Int) { outlineWidthLabel.text = "Толщина обводки: ${value / 10f} dp" }
-        updateOutlineWidth(prefs.getInt("dock_outline_width", 18).coerceIn(0, 80))
-        body.addView(outlineWidthLabel, fullLp(bottom = 1))
-        body.addView(SeekBar(this).apply {
-            max = 80; progress = prefs.getInt("dock_outline_width", 18).coerceIn(0, 80)
-            progressTintList = android.content.res.ColorStateList.valueOf(accent); thumbTintList = android.content.res.ColorStateList.valueOf(white)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { updateOutlineWidth(value); if (fromUser) prefs.edit().putInt("dock_outline_width", value).apply() }
-                override fun onStartTrackingTouch(bar: SeekBar?) {}
-                override fun onStopTrackingTouch(bar: SeekBar?) { buildUi(); showStyles() }
-            })
-        }, fullLp(bottom = 4))
-        body.addView(actionChip("НАСТРОИТЬ ОБВОДКУ ОТДЕЛЬНЫХ КНОПОК") { showButtonCustomization() }, fullLp(bottom = 10))
-
         body.addView(dividerLine(), fullLp(top = 5, bottom = 8))
         body.addView(label("СТЕКЛО НИЖНЕЙ ПАНЕЛИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         val dockStyleNames = listOf("Графитовое матовое", "Полностью прозрачное", "Холодное стекло", "Красное матовое", "Бордовый дым", "Изумрудное стекло", "Янтарное стекло", "Серебряный металл", "Тёмно-синее стекло", "Розовый кварц", "Чёрный обсидиан", "Молочное стекло", "Оливковое матовое", "Кофейное стекло", "Ледяное прозрачное")
@@ -4621,8 +4605,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             contactCharge = 0f
             gestureActive = false
             snowballAnimator?.cancel()
-            snowballAlpha = 0
-            snowballTrailPath.reset()
+            gestureActive = false
             invalidate()
         }
 
@@ -4636,7 +4619,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return false
             val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
-            if (level <= 0) return false
+            if (level <= 0 && snowballRadius <= 0f) return false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     val surface = snowSurfaceY(event.x, level)
@@ -4648,8 +4631,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     lastTouchX = event.x
                     lastTouchY = event.y
                     gestureDistance = 0f
-                    snowballX = event.x.coerceIn(dp(6).toFloat(), width - dp(6).toFloat())
-                    if (snowballRadius <= 0f) snowballRadius = dp(5).toFloat()
+                    if (snowballRadius <= 0f) {
+                        snowballX = event.x.coerceIn(dp(6).toFloat(), width - dp(6).toFloat())
+                        snowballRadius = dp(5).toFloat()
+                        snowballTrailPath.moveTo(snowballX, snowballY)
+                    }
                     snowballY = snowSurfaceY(snowballX, level) - snowballRadius
                     snowballTrailPath.moveTo(snowballX, snowballY)
                     snowballAlpha = 255
@@ -4682,7 +4668,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         setStatus("Снежок скатился с края")
                         throwSnowball(if (event.x < 0f) -1 else 1)
                     } else {
-                        snowballAlpha = 0
+                        snowballAlpha = 255
                         invalidate()
                     }
                     performClick()
@@ -4690,7 +4676,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     gestureActive = false
-                    snowballAlpha = 0
+                    snowballAlpha = if (snowballRadius > 0f) 255 else 0
                     invalidate()
                     return true
                 }
@@ -4847,22 +4833,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 canvas.restoreToCount(layer)
 
-                paint.color = Color.argb(210,255,255,255)
-                for (i in 0 until 24) {
-                    val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val y = snowSurfaceY(x, level)
-                    canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
-                }
             }
             if (snowballAlpha > 0 && snowballRadius > 0f) {
                 snowballPaint.alpha = snowballAlpha
                 snowballPaint.setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.argb(snowballAlpha, 150, 175, 195))
-                canvas.drawCircle(snowballX, snowballY, snowballRadius, snowballPaint)
+                val ballPath = android.graphics.Path()
+                val lobes = 36
+                for (i in 0 until lobes) {
+                    val angle = (i.toFloat() / lobes) * (Math.PI.toFloat() * 2f)
+                    val rough = 1f + kotlin.math.sin(angle * 3.1f + 0.7f) * .035f +
+                        kotlin.math.sin(angle * 7.7f + 1.9f) * .022f +
+                        kotlin.math.sin(angle * 13.3f + 0.4f) * .012f
+                    val radius = snowballRadius * rough
+                    val px = snowballX + kotlin.math.cos(angle) * radius
+                    val py = snowballY + kotlin.math.sin(angle) * radius
+                    if (i == 0) ballPath.moveTo(px, py) else ballPath.lineTo(px, py)
+                }
+                ballPath.close()
+                canvas.drawPath(ballPath, snowballPaint)
                 snowballPaint.clearShadowLayer()
-                snowballHighlightPaint.alpha = (snowballAlpha * .78f).toInt()
-                canvas.drawCircle(snowballX - snowballRadius * .28f, snowballY - snowballRadius * .3f,
-                    snowballRadius * .27f, snowballHighlightPaint)
+                snowballHighlightPaint.alpha = (snowballAlpha * .42f).toInt()
+                canvas.drawCircle(snowballX - snowballRadius * .24f, snowballY - snowballRadius * .29f,
+                    snowballRadius * .20f, snowballHighlightPaint)
+                val grainPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb((snowballAlpha * .62f).toInt(), 205, 220, 235)
+                    style = android.graphics.Paint.Style.FILL
+                }
+                for (i in 0 until 18) {
+                    val angle = i * 2.3999632f
+                    val radial = snowballRadius * (.18f + ((i * 37) % 71) / 100f)
+                    val gx = snowballX + kotlin.math.cos(angle) * radial
+                    val gy = snowballY + kotlin.math.sin(angle) * radial
+                    canvas.drawCircle(gx, gy, (snowballRadius * (.012f + (i % 3) * .004f)).coerceAtLeast(density), grainPaint)
+                }
             }
             postInvalidateOnAnimation()
         }
@@ -5675,21 +5678,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buttonOutlineDrawable(id: String, radius: Int): GradientDrawable {
-        val palette = intArrayOf(Color.rgb(245,248,250), Color.rgb(175,225,245), Color.rgb(174,185,194), Color.rgb(105,115,124), Color.rgb(28,31,35), Color.rgb(238,65,75), Color.rgb(145,35,55), Color.rgb(245,105,45), Color.rgb(238,165,55), Color.rgb(245,205,105), Color.rgb(165,205,75), Color.rgb(40,175,125), Color.rgb(95,190,125), Color.rgb(65,205,195), Color.rgb(80,165,230), Color.rgb(65,105,220), Color.rgb(235,125,175), Color.rgb(165,125,235), Color.rgb(190,115,75), Color.rgb(225,225,215))
-        val enabled = prefs.getBoolean("dock_outline_enabled", true)
-        val base = palette[prefs.getInt("dock_outline_color_$id", 0).coerceIn(0, palette.lastIndex)]
-        val brightness = prefs.getInt("dock_outline_brightness", 100).coerceIn(0, 100) / 100f
-        fun channel(value: Int) = (value * (0.25f + brightness * 0.75f)).toInt().coerceIn(0, 255)
-        val color = Color.rgb(channel(Color.red(base)), channel(Color.green(base)), channel(Color.blue(base)))
-        val alpha = (prefs.getInt("dock_outline_alpha", 85).coerceIn(0, 100) * 2.55f).toInt()
-        val width = prefs.getInt("dock_outline_width", 18).coerceIn(0, 80)
-        val matte = prefs.getInt("dock_outline_matte", 18).coerceIn(0, 100)
         return GradientDrawable().apply {
             cornerRadius = dp(radius).toFloat()
-            val fillAlpha = if (enabled) (matte * 0.42f).toInt() else 0
-            setColor(Color.argb(fillAlpha, Color.red(color), Color.green(color), Color.blue(color)))
-            val strokePx = (resources.displayMetrics.density * width / 10f).toInt().coerceAtLeast(if (enabled && width > 0) 1 else 0)
-            setStroke(strokePx, if (enabled && width > 0) Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)) else Color.TRANSPARENT)
+            setColor(Color.TRANSPARENT)
         }
     }
     private fun bottomPanelGlass(radius: Int): GradientDrawable {
