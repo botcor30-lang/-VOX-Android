@@ -4824,7 +4824,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 mound.lineTo(0f, height.toFloat())
                 mound.close()
                 val layer = canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null)
-                this.paint.setStyle(android.graphics.Paint.Style.FILL)
+                paint.setStyle(android.graphics.Paint.Style.FILL)
                 paint.color = Color.argb(215,238,247,255)
                 canvas.drawPath(mound,paint)
                 if (!snowballTrailPath.isEmpty) {
