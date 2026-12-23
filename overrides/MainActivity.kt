@@ -143,7 +143,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val bottomWidth = minOf(dp(420), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)))
         val moreTray = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            background = solidGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
+            background = bottomPanelGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
             visibility = View.GONE; alpha = 0f; scaleX = 0.96f; scaleY = 0.96f
             elevation = dp(6).toFloat()
         }
@@ -172,7 +172,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = solidGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
+            background = bottomPanelGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
         }
         val modelButton = TextView(this).apply {
             text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
@@ -260,7 +260,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
 
         val dock = FrameLayout(this).apply {
-            background = solidGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
+            background = bottomPanelGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
         }
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -1896,14 +1896,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { gravity = Gravity.CENTER }
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(3), 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(14))
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
@@ -3374,6 +3374,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
         body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { showButtonCustomization() }, fullLp(bottom = 10))
 
+        body.addView(dividerLine(), fullLp(top = 5, bottom = 8))
+        body.addView(label("СТЕКЛО НИЖНЕЙ ПАНЕЛИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
+        val dockStyleNames = listOf("Графитовое матовое", "Полностью прозрачное", "Холодное стекло", "Красное матовое", "Бордовый дым", "Изумрудное стекло", "Янтарное стекло", "Серебряный металл", "Тёмно-синее стекло", "Розовый кварц", "Чёрный обсидиан", "Молочное стекло", "Оливковое матовое", "Кофейное стекло", "Ледяное прозрачное")
+        val dockStylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, dockStyleNames)
+            setSelection(prefs.getInt("dock_glass_style", 0).coerceIn(0, dockStyleNames.lastIndex))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (prefs.getInt("dock_glass_style", 0) != position) { prefs.edit().putInt("dock_glass_style", position).apply(); buildUi() }
+                }
+            }
+        }
+        body.addView(dockStylePicker, fullLp(bottom = 7))
+        val dockAlphaLabel = label("", 12f, muted)
+        fun updateDockAlpha(value: Int) { dockAlphaLabel.text = "Насыщенность стекла: $value%" }
+        updateDockAlpha(prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100))
+        body.addView(dockAlphaLabel, fullLp(top = 5, bottom = 2))
+        body.addView(SeekBar(this).apply {
+            max = 100
+            progress = prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100)
+            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { updateDockAlpha(value); if (fromUser) prefs.edit().putInt("dock_glass_alpha", value).apply() }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }, fullLp(bottom = 10))
+        body.addView(label("Оформление применяется к строке ввода, нижней навигации и меню «Ещё».", 11f, muted).apply { setPadding(0, 0, 0, dp(8)) })
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -5638,6 +5668,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
+    private fun bottomPanelGlass(radius: Int): GradientDrawable {
+        val style = prefs.getInt("dock_glass_style", 0).coerceIn(0, 14)
+        val alpha = prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100)
+        val colors = when (style) {
+            1 -> intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.TRANSPARENT)
+            2 -> intArrayOf(Color.argb(48,235,244,250), Color.argb(24,180,198,210), Color.argb(42,225,235,242))
+            3 -> intArrayOf(Color.argb(170,105,24,30), Color.argb(145,145,32,40), Color.argb(170,75,16,23))
+            4 -> intArrayOf(Color.argb(160,75,22,38), Color.argb(135,105,30,52), Color.argb(165,48,15,29))
+            5 -> intArrayOf(Color.argb(155,20,75,58), Color.argb(130,25,100,75), Color.argb(160,12,48,39))
+            6 -> intArrayOf(Color.argb(160,105,67,24), Color.argb(135,145,91,30), Color.argb(165,72,43,16))
+            7 -> intArrayOf(Color.argb(145,100,108,116), Color.argb(125,68,75,82), Color.argb(155,42,48,54))
+            8 -> intArrayOf(Color.argb(160,20,42,72), Color.argb(135,28,58,95), Color.argb(165,12,27,49))
+            9 -> intArrayOf(Color.argb(150,115,64,82), Color.argb(125,145,85,105), Color.argb(160,75,40,58))
+            10 -> intArrayOf(Color.argb(185,12,14,17), Color.argb(160,27,30,34), Color.argb(190,5,6,8))
+            11 -> intArrayOf(Color.argb(150,220,228,232), Color.argb(125,185,198,205), Color.argb(155,235,240,243))
+            12 -> intArrayOf(Color.argb(155,63,72,40), Color.argb(130,85,95,48), Color.argb(165,38,45,25))
+            13 -> intArrayOf(Color.argb(160,82,54,39), Color.argb(135,105,69,48), Color.argb(165,50,33,25))
+            14 -> intArrayOf(Color.argb(65,205,230,245), Color.argb(32,140,190,220), Color.argb(55,225,242,250))
+            else -> intArrayOf(Color.argb(158,24,34,33), Color.argb(142,30,40,40), Color.argb(158,15,22,23))
+        }
+        val adjusted = colors.map { color -> if (color == Color.TRANSPARENT) color else Color.argb((Color.alpha(color) * alpha / 72).coerceIn(0,255), Color.red(color), Color.green(color), Color.blue(color)) }.toIntArray()
+        return GradientDrawable(GradientDrawable.Orientation.TL_BR, adjusted).apply {
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), if (style == 1) Color.argb(0,255,255,255) else Color.argb(55,235,243,248))
+        }
+    }
     private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
         object : android.graphics.drawable.Drawable() {
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(158, 24, 34, 33) }
