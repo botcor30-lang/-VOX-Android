@@ -4593,7 +4593,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
 
     private inner class GarlandOverlay(context: Context) : View(context) {
-        private val wire = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style=android.graphics.Paint.Style.STROKE; strokeCap=android.graphics.Paint.Cap.ROUND; strokeWidth=dp(1.5f) }
+        private val wire = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style=android.graphics.Paint.Style.STROKE; strokeCap=android.graphics.Paint.Cap.ROUND; strokeWidth=dp(1.5f).toFloat() }
         private val bulb = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private var phase=0f
         private var last=0L
@@ -4649,8 +4649,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 val color=colors[(i+(phase*1.5f).toInt())%colors.size]
                 bulb.color=android.graphics.Color.argb((255*bright*pulse).toInt(),Color.red(color),Color.green(color),Color.blue(color))
-                bulb.setShadowLayer(dp(5f),0f,0f,color)
-                canvas.drawCircle(p.first,p.second,dp(if(prefs.getInt("interface_garland_style",0)==5)4f else 2.7f),bulb)
+                bulb.setShadowLayer(dp(5f).toFloat(),0f,0f,color)
+                canvas.drawCircle(p.first,p.second,dp(if(prefs.getInt("interface_garland_style",0)==5)4f else 2.7f).toFloat(),bulb)
                 bulb.clearShadowLayer()
             }
             if(mode!=1) postInvalidateOnAnimation()
