@@ -125,7 +125,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), dp(14), dp(18), dp(12)) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = selectedBackdrop()
+            setPadding(dp(18), dp(14), dp(18), dp(12))
+            clipChildren = false
+            clipToPadding = false
+        }
         rootView = root
         val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -144,7 +150,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+        }
         val bottomWidth = minOf(dp(420), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)))
         val moreTray = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -2082,6 +2093,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             strokeWidth = dp(1).toFloat()
             color = Color.argb(52, 255, 255, 255)
         }
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(22, 0, 0, 0)
+        }
+        private val highlightPath = Path()
         private var selectedIndex = 0
         private var centerX = 0f
         private var centerY = 0f
@@ -2152,18 +2167,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val radius = dp(31).toFloat()
             val cy = if (centerY > 0f) centerY else height / 2f
             val save = canvas.save()
-            canvas.drawCircle(centerX, cy + dp(1).toFloat(), radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(22, 0, 0, 0)
-            })
+            canvas.drawCircle(centerX, cy + dp(1).toFloat(), radius, shadowPaint)
             canvas.drawCircle(centerX, cy, radius, fillPaint)
             canvas.drawCircle(centerX, cy, radius, edgePaint)
 
-            val highlight = Path().apply {
-                val inset = dp(13).toFloat()
-                moveTo(centerX - radius * 0.55f, cy - radius + inset / 2f)
-                quadTo(centerX, cy - radius + dp(3).toFloat(), centerX + radius * 0.55f, cy - radius + inset / 2f)
-            }
-            canvas.drawPath(highlight, topHighlightPaint)
+            highlightPath.reset()
+            val inset = dp(13).toFloat()
+            highlightPath.moveTo(centerX - radius * 0.55f, cy - radius + inset / 2f)
+            highlightPath.quadTo(centerX, cy - radius + dp(3).toFloat(), centerX + radius * 0.55f, cy - radius + inset / 2f)
+            canvas.drawPath(highlightPath, topHighlightPaint)
             canvas.restoreToCount(save)
         }
 
