@@ -1593,11 +1593,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         progressCard.addView(progressBar, fullLp(top = 8))
         content.addView(progressCard, fullLp(bottom = 9))
 
+        val modelPickerScroll = ScrollView(this).apply {
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setBackgroundColor(Color.rgb(20, 23, 27))
+            addView(content.apply { addView(list, fullLp()) })
+        }
         val dialog = AlertDialog.Builder(this)
-            .setView(ScrollView(this).apply {
-                isFillViewport = false
-                addView(content.apply { addView(list, fullLp()) })
-            })
+            .setView(modelPickerScroll)
             .setNegativeButton("Закрыть", null)
             .create()
 
@@ -1703,22 +1706,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             list.addView(tile, fullLp(bottom = 9))
         }
         dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-            dialog.window?.setLayout(
+            dialog.window?.let { window ->
+                window.setBackgroundDrawable(GradientDrawable().apply {
+                    cornerRadius = dp(24).toFloat()
+                    setColor(Color.rgb(20, 23, 27))
+                    setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                })
+                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(0.72f)
+                window.setLayout(
+                    (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(280)),
+                    (resources.displayMetrics.heightPixels * 0.78f).toInt()
+                )
+            }
+            modelPickerScroll.setBackgroundColor(Color.rgb(20, 23, 27))
+            modelPickerScroll.isOpaque = true
+        }
+        dialog.show()
+        dialog.window?.let { window ->
+            window.setBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(24).toFloat()
+                setColor(Color.rgb(20, 23, 27))
+                setStroke(dp(1), Color.argb(65, 255, 255, 255))
+            })
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            window.setDimAmount(0.72f)
+            window.setLayout(
                 (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(280)),
                 (resources.displayMetrics.heightPixels * 0.78f).toInt()
             )
         }
-        dialog.show()
-        dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
-            cornerRadius = dp(24).toFloat()
-            setColor(Color.rgb(20, 23, 27))
-            setStroke(dp(1), Color.argb(65, 255, 255, 255))
-        })
-        dialog.window?.setLayout(
-            (resources.displayMetrics.widthPixels - dp(28)).coerceAtLeast(dp(280)),
-            (resources.displayMetrics.heightPixels * 0.78f).toInt()
-        )
     }
 
     private fun showHistorySearch() {
