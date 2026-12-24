@@ -1418,6 +1418,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton(if (existing == null) "СОХРАНИТЬ" else "СОХРАНИТЬ ИЗМЕНЕНИЯ", null)
             .create()
         dialog.setOnShowListener {
+            VoxSkin.dialog(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val title = titleField.text.toString().trim().ifBlank { "Мой сценарий" }
                 val steps = stepsField.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }
@@ -1718,6 +1719,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             list.addView(tile, fullLp(bottom = 9))
         }
         dialog.setOnShowListener {
+            VoxSkin.dialog(dialog)
             dialog.window?.let { window ->
                 window.setBackgroundDrawable(GradientDrawable().apply {
                     cornerRadius = dp(24).toFloat()
@@ -5112,6 +5114,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("Сохранить", null)
             .create()
         dialog.setOnShowListener {
+            VoxSkin.dialog(dialog)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent)
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(muted)
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
