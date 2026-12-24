@@ -104,6 +104,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var aiProgressStage: String = ""
     private var aiProgressRunnable: Runnable? = null
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        VoxSkin.press(window.decorView, event)
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ensureBundledRollbackBackup()
@@ -189,7 +194,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         trayActions.forEach { item -> moreTray.addView(trayItem(item.first, item.second, item.third), LinearLayout.LayoutParams(0, -2, 1f)) }
         bottom.addView(moreTray, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
 
-        val composer = LinearLayout(this).apply {
+        val composer = VoxRainbowLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = bottomPanelGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
         }
@@ -198,10 +203,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(white); background = glassCircle(20, 46); contentDescription = "Выбор локальной модели"
             setOnClickListener { showLocalModelPicker() }
         }
+        fun iconKey(kind: String, title: String, action: () -> Unit) = View(this).apply {
+            background = glassCircle(18, 38); foreground = VoxSkin.icon(context, kind)
+            contentDescription = title; setOnClickListener { action() }
+        }
+        composer.addView(iconKey("plus", "Команды") { showCommands() }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(6) })
         composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(8) })
 
         val commandField = EditText(this).apply {
-            hint = "Напиши команду VOX..."; textSize = 15f
+            hint = "Спросите что угодно"; textSize = 15f
             setTextColor(white); setHintTextColor(muted); maxLines = 1; minLines = 1; setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
@@ -218,12 +228,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
 
         val micButton = TextView(this).apply {
-            text = "●"; textSize = 9f; gravity = Gravity.CENTER; setTextColor(white)
+            foreground = VoxSkin.icon(context, "mic"); gravity = Gravity.CENTER; setTextColor(white)
             background = glassCircle(18, 38); contentDescription = "Запись голоса"
             setOnClickListener { if (isListening) stopListening() else startListening() }
         }
         micButtonView = micButton
         composer.addView(micButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(8) })
+
+        composer.addView(iconKey("camera", "Открыть камеру") { execute("открой камеру") }, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(6) })
 
         val sendButton = TextView(this).apply {
             text = "↑"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
@@ -3533,6 +3545,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(actionChip(if (VoxSkin.isGlass(this)) "Кнопки: стекло. Сделать обычными" else "Кнопки: обычные. Сделать стеклянными") {
+            VoxSkin.toggle(this); recreate()
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(12) })
         body.addView(dividerLine(), fullLp(top = 5, bottom = 8))
         body.addView(label("СТЕКЛО НИЖНЕЙ ПАНЕЛИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         val dockStyleNames = listOf("Графитовое матовое", "Полностью прозрачное", "Холодное стекло", "Красное матовое", "Бордовый дым", "Изумрудное стекло", "Янтарное стекло", "Серебряный металл", "Тёмно-синее стекло", "Розовый кварц", "Чёрный обсидиан", "Молочное стекло", "Оливковое матовое", "Кофейное стекло", "Ледяное прозрачное")
@@ -5811,7 +5826,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setColor(Color.TRANSPARENT)
         }
     }
-    private fun bottomPanelGlass(radius: Int): GradientDrawable {
+    private fun bottomPanelGlass(radius: Int): GradientDrawable =
+        if (!VoxSkin.isGlass(this) || prefs.getInt("dock_glass_style", 0) == 0) VoxSkin.surface(this, radius) else tintedPanel(radius)
+
+    private fun tintedPanel(radius: Int): GradientDrawable {
         val style = prefs.getInt("dock_glass_style", 0).coerceIn(0, 14)
         val alpha = prefs.getInt("dock_glass_alpha", 72).coerceIn(0, 100)
         val colors = when (style) {
@@ -5849,11 +5867,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
 
-    private fun glassCircle(fillAlpha: Int = 18, borderAlpha: Int = 38): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(Color.argb(fillAlpha, 255, 255, 255))
-        // Frameless glass surface.
-    }
+    private fun glassCircle(fillAlpha: Int = 18, borderAlpha: Int = 38): GradientDrawable = VoxSkin.surface(this, 99, fillAlpha)
 
     private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
         orientation = GradientDrawable.Orientation.TL_BR
@@ -5883,24 +5897,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .start()
     }
 
-    private fun liquidGlassSurface(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(82, 238, 246, 250),
-            Color.argb(44, 128, 148, 160),
-            Color.argb(25, 44, 52, 58),
-            Color.argb(38, 178, 196, 205)
-        )
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(78, 238, 248, 252))
-    }
+    private fun liquidGlassSurface(radius: Int): GradientDrawable = VoxSkin.surface(this, radius)
 
-    private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(34, 230, 238, 242))
-    }
+    private fun glass(radius: Int): GradientDrawable = VoxSkin.surface(this, radius, 20)
 
     private fun selectableGlass(): android.graphics.drawable.Drawable =
         android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
