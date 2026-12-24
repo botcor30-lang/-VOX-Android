@@ -1720,7 +1720,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 )
             }
             modelPickerScroll.setBackgroundColor(Color.rgb(20, 23, 27))
-            modelPickerScroll.isOpaque = true
         }
         dialog.show()
         dialog.window?.let { window ->
