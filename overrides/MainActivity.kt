@@ -264,8 +264,56 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         composerFrame.addView(composer, FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM))
         bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
 
-        val dock = FrameLayout(this).apply {
-            background = solidGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
+        val dock = object : FrameLayout(this) {
+            private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+            private var downX = 0f
+            private var downY = 0f
+            var onDragPosition: ((Float) -> Unit)? = null
+            var onDragSelect: ((Int) -> Unit)? = null
+
+            init {
+                background = solidGlass(999)
+                elevation = dp(6).toFloat()
+                clipToPadding = false
+                clipChildren = false
+            }
+
+            override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = event.x
+                        downY = event.y
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = kotlin.math.abs(event.x - downX)
+                        val dy = kotlin.math.abs(event.y - downY)
+                        if (dx > touchSlop && dx > dy * 1.15f) return true
+                    }
+                }
+                return super.onInterceptTouchEvent(event)
+            }
+
+            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        onDragPosition?.invoke(event.x)
+                        return true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        onDragPosition?.invoke(event.x)
+                        return true
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        val count = 5
+                        val index = ((event.x / width.coerceAtLeast(1)) * count)
+                            .toInt().coerceIn(0, count - 1)
+                        onDragSelect?.invoke(index)
+                        return true
+                    }
+                    android.view.MotionEvent.ACTION_CANCEL -> return true
+                }
+                return true
+            }
         }
         val navRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -273,7 +321,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         }
         val navPill = GlassNavIndicator(this)
-        dock.addView(navPill, FrameLayout.LayoutParams(-1, -1))
+        dock.addView(navPill, FrameLayout.LayoutParams(-1, dp(68), Gravity.TOP).apply {
+            topMargin = -dp(5)
+        })
+        dock.onDragPosition = { x -> navPill.moveToPosition(x) }
         val primaryTabs = listOf(
             "conversation" to "Разговор",
             "commands" to "Команд",
@@ -321,6 +372,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         bottom.addView(dock, LinearLayout.LayoutParams(-1, dp(58)))
+        dock.onDragSelect = { index -> navViews.getOrNull(index)?.performClick() }
         root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
         root.isFocusableInTouchMode = true
@@ -1875,7 +1927,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
@@ -1909,7 +1961,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val scale = minOf(width, height) / 24f
             canvas.save()
             canvas.translate((width - 24f * scale) / 2f, (height - 24f * scale) / 2f)
-            canvas.scale(scale * if (selected) 1.05f else 1f, scale * if (selected) 1.05f else 1f, 12f, 12f)
+            val iconScale = if (selected) 1.24f else 1f
+            canvas.scale(scale * iconScale, scale * iconScale, 12f, 12f)
             paint.color = if (selected) Color.WHITE else Color.argb(138, 255, 255, 255)
             when (glyph) {
                 "conversation" -> {
@@ -2016,89 +2069,107 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private inner class GlassNavIndicator(context: Context) : View(context) {
-        private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(31, 255, 255, 255) }
+        private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
         private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(43, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+            color = Color.argb(58, 255, 255, 255)
+        }
+        private val topHighlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+            color = Color.argb(52, 255, 255, 255)
         }
         private var selectedIndex = 0
-        private var pillLeft = 0f
-        private var pillWidth = 0f
-        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(66, 255, 255, 255)
-        }
-        private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(56, 0, 0, 0)
-        }
-        private var pillTop = dp(4).toFloat()
-        private var pillBottom = 0f
+        private var centerX = 0f
+        private var centerY = 0f
         private var positionAnimator: ValueAnimator? = null
-        private var widthAnimator: ValueAnimator? = null
+        private var glassShader: android.graphics.Shader? = null
 
         private fun navRow(): LinearLayout? =
-            (parent as? FrameLayout)?.let { frame -> frame.getChildAt(frame.childCount - 1) as? LinearLayout }
+            (parent as? FrameLayout)?.let { frame ->
+                frame.getChildAt(frame.childCount - 1) as? LinearLayout
+            }
 
         fun moveTo(index: Int, animated: Boolean) {
             val row = navRow() ?: return
             if (index !in 0 until row.childCount) return
             selectedIndex = index
             val item = row.getChildAt(index)
-            val targetLeft = item.left.toFloat() - dp(5)
-            val targetWidth = item.width.coerceAtLeast(dp(1)).toFloat()
-            pillBottom = height - dp(4).toFloat()
+            val targetX = item.left + item.width / 2f
             positionAnimator?.cancel()
-            widthAnimator?.cancel()
-            if (animated && isLaidOut) {
-                val startLeft = pillLeft
-                val startWidth = pillWidth
-                positionAnimator = ValueAnimator.ofFloat(startLeft, targetLeft).apply {
-                    duration = 480L
-                    interpolator = android.view.animation.PathInterpolator(0.32f, 1.16f, 0.34f, 1f)
-                    addUpdateListener { pillLeft = it.animatedValue as Float; invalidate() }
-                    start()
-                }
-                widthAnimator = ValueAnimator.ofFloat(startWidth, targetWidth).apply {
-                    duration = 380L
-                    interpolator = android.view.animation.PathInterpolator(0.32f, 1.16f, 0.34f, 1f)
-                    addUpdateListener { pillWidth = it.animatedValue as Float; invalidate() }
+            if (animated && isLaidOut && centerX > 0f) {
+                positionAnimator = ValueAnimator.ofFloat(centerX, targetX).apply {
+                    duration = 430L
+                    interpolator = android.view.animation.PathInterpolator(0.22f, 0.9f, 0.28f, 1f)
+                    addUpdateListener {
+                        centerX = it.animatedValue as Float
+                        invalidate()
+                    }
                     start()
                 }
             } else {
-                pillLeft = targetLeft; pillWidth = targetWidth; invalidate()
+                centerX = targetX
+                invalidate()
             }
+        }
+
+        fun moveToPosition(x: Float) {
+            positionAnimator?.cancel()
+            val inset = dp(34).toFloat()
+            centerX = x.coerceIn(inset, (width - inset).coerceAtLeast(inset))
+            invalidate()
+        }
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            centerY = h / 2f
+            glassShader = android.graphics.LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(
+                    Color.argb(49, 255, 255, 255),
+                    Color.argb(25, 255, 255, 255),
+                    Color.argb(15, 255, 255, 255)
+                ),
+                floatArrayOf(0f, 0.48f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            fillPaint.shader = glassShader
+            post { moveTo(selectedIndex, false) }
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val row = navRow() ?: return
             if (row.childCount == 0) return
-            if (pillWidth <= 0f) {
+            if (centerX <= 0f) {
                 val item = row.getChildAt(selectedIndex.coerceIn(0, row.childCount - 1))
-                pillLeft = item.left.toFloat() + dp(2)
-                pillWidth = (item.width - dp(4)).coerceAtLeast(dp(1)).toFloat()
-                pillBottom = height - dp(2).toFloat()
+                centerX = item.left + item.width / 2f
             }
-            val radius = dp(999).toFloat()
-            val rect = android.graphics.RectF(pillLeft, pillTop, pillLeft + pillWidth, pillBottom)
-            canvas.drawRoundRect(rect, radius, radius, pillPaint)
-            canvas.drawRoundRect(rect, radius, radius, edgePaint)
-            val save = canvas.save()
-            val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
-            canvas.clipPath(clip)
-            canvas.drawLine(rect.left + radius * 0.45f, rect.top + dp(1), rect.right - radius * 0.45f, rect.top + dp(1), highlightPaint)
-            canvas.drawLine(rect.left + radius * 0.45f, rect.bottom - dp(1), rect.right - radius * 0.45f, rect.bottom - dp(1), shadePaint)
-            canvas.restoreToCount(save)
-        }
 
-        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-            super.onSizeChanged(w, h, oldw, oldh)
-            pillTop = dp(4).toFloat()
-            pillBottom = h - dp(4).toFloat()
-            post { moveTo(selectedIndex, false) }
+            val radius = dp(31).toFloat()
+            val cy = if (centerY > 0f) centerY else height / 2f
+            val save = canvas.save()
+            canvas.drawCircle(centerX, cy + dp(1).toFloat(), radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(22, 0, 0, 0)
+            })
+            canvas.drawCircle(centerX, cy, radius, fillPaint)
+            canvas.drawCircle(centerX, cy, radius, edgePaint)
+
+            val highlight = Path().apply {
+                val inset = dp(13).toFloat()
+                moveTo(centerX - radius * 0.55f, cy - radius + inset / 2f)
+                quadTo(centerX, cy - radius + dp(3).toFloat(), centerX + radius * 0.55f, cy - radius + inset / 2f)
+            }
+            canvas.drawPath(highlight, topHighlightPaint)
+            canvas.restoreToCount(save)
         }
 
         override fun onDetachedFromWindow() {
             positionAnimator?.cancel()
-            widthAnimator?.cancel()
+            positionAnimator = null
             super.onDetachedFromWindow()
         }
     }
