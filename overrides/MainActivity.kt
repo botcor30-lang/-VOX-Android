@@ -1489,7 +1489,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
                 setStatus(chainActivityHint(commands.first()))
                 runActionChainStep(commands, 0, token)
-            }.show()
+            }.show().also { VoxSkin.dialog(it) }
     }
 
     private fun runActionChainStep(commands: List<String>, index: Int, runToken: String) {
@@ -1712,7 +1712,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         .setMessage("Потребуется скачать " + model.sizeLabel + ". Загрузка выполняется один раз и занимает место в памяти телефона.")
                         .setNegativeButton("Отмена", null)
                         .setPositiveButton("Загрузить") { _, _ -> install(model) }
-                        .show()
+                        .show().also { VoxSkin.dialog(it) }
                 }
             }
             tile.addView(action, fullLp(top = 10))
@@ -3048,7 +3048,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setStatus("Не удалось открыть отправку в Telegram")
                 }
             }
-            .show()
+            .show().also { VoxSkin.dialog(it) }
     }
 
 
@@ -4042,7 +4042,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             .putString("atm_card_cvv", cvvInput.text.toString().ifBlank { "570" })
                             .apply()
                         showLocalProfile()
-                    }.show()
+                    }.show().also { VoxSkin.dialog(it) }
             }
         }
         stage.addView(editButton, FrameLayout.LayoutParams(-2, dp(40), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
@@ -5056,7 +5056,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         showVoiceSettings()
                     }
                     .setNegativeButton("Отмена", null)
-                    .show()
+                    .show().also { VoxSkin.dialog(it) }
             }, fullLp(bottom = 10))
         }
         body.addView(card().apply {
@@ -5183,7 +5183,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
             .setNegativeButton("Закрыть", null)
-            .show()
+            .show().also { VoxSkin.dialog(it) }
     }
 
     private fun launchTelegram() {
@@ -5363,7 +5363,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             AlertDialog.Builder(this)
                 .setTitle("Откат пока недоступен")
                 .setMessage("VOX ещё не сохранил предыдущий APK. Резервная копия создаётся автоматически перед установкой следующего обновления.")
-                .setPositiveButton("Понятно", null).show()
+                .setPositiveButton("Понятно", null).show().also { VoxSkin.dialog(it) }
             return
         }
         if (Build.VERSION.SDK_INT < 29) {
@@ -5384,7 +5384,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setMessage("Будет установлена версия ${prefs.getString("rollback_version_name", "предыдущая")}. Чаты, планы и настройки останутся на телефоне.")
                 .setNegativeButton("Отмена", null)
                 .setPositiveButton("Продолжить") { _, _ -> installRollbackApk(backup) }
-                .show()
+                .show().also { VoxSkin.dialog(it) }
         } catch (_: Exception) {
             setStatus("Не удалось подготовить откат")
         }
@@ -5528,7 +5528,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("Записать") { _, _ ->
                 val value = field.text.toString().trim()
                 if (value.isNotBlank()) { savePlan(value); showPlans(); setStatus("План сохранён на телефоне") }
-            }.show()
+            }.show().also { VoxSkin.dialog(it) }
     }
 
     private fun loadChats(): JSONArray = try {
@@ -5693,7 +5693,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 .withEndAction { deleteChat(id) }
                                 .start()
                         }
-                        .show()
+                        .show().also { VoxSkin.dialog(it) }
                 }
             }, LinearLayout.LayoutParams(dp(38), dp(48)))
             panel.addView(item, fullLp(bottom = 3))
