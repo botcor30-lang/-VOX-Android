@@ -25,7 +25,7 @@
   // leaving the approved navigation dock visible and interactive.
   const backdropStyle = document.createElement('style');
   backdropStyle.id = 'vox-native-backdrop';
-  backdropStyle.textContent = 'html,body{background:transparent!important}.app{background-color:transparent!important}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}';
+  backdropStyle.textContent = 'html,body{background:transparent!important}.app{background-color:transparent!important}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
   document.head.append(backdropStyle);
   window.voxSetNativeScreen = active => {
     const feed = document.querySelector('.feed');
@@ -59,7 +59,7 @@
     item.setAttribute('aria-label', 'VOX формирует ответ');
     const spinner = document.createElement('span');
     spinner.className = 'spin';
-    for (let i = 0; i < 4; i++) spinner.append(document.createElement('i'));
+    for (let i = 0; i < 3; i++) spinner.append(document.createElement('i'));
     item.append(spinner, document.createTextNode('Думаю…'));
     feed.append(item);
     const scroller = document.querySelector('.feed');
