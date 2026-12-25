@@ -25,8 +25,16 @@
   // leaving the approved navigation dock visible and interactive.
   const backdropStyle = document.createElement('style');
   backdropStyle.id = 'vox-native-backdrop';
-  backdropStyle.textContent = 'html,body{background:transparent!important}.app{background-color:transparent!important}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
+  backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
   document.head.append(backdropStyle);
+  const composerField = $('text');
+  const composer = composerField
+    ? (composerField.closest('form,[data-composer],.composer,.input-panel,.inputbar') || composerField.parentElement?.parentElement)
+    : null;
+  const composerOriginalDisplay = composer ? composer.style.display : '';
+  const composerActionNodes = ['send', 'clear', 'menu'].map($).filter(Boolean);
+  const composerActionDisplays = composerActionNodes.map(node => node.style.display);
+
   window.voxSetNativeScreen = active => {
     const feed = document.querySelector('.feed');
     if (feed) {
@@ -35,7 +43,28 @@
       feed.setAttribute('aria-hidden', active ? 'true' : 'false');
     }
     document.body.classList.toggle('vox-native-screen', !!active);
+    document.body.classList.remove('vox-composer-open');
+    if (composer && composer !== $('app') && !composer.querySelector('.feed') && !composer.querySelector('nav,[role="navigation"]')) {
+      composer.style.display = active ? 'none' : composerOriginalDisplay;
+    }
+    composerActionNodes.forEach((node, index) => {
+      node.style.display = active ? 'none' : composerActionDisplays[index];
+    });
   };
+
+  if (composerField) {
+    composerField.addEventListener('focus', () => {
+      if (document.body.classList.contains('vox-native-screen')) return;
+      document.body.classList.add('vox-composer-open');
+      const feed = document.querySelector('.feed');
+      const scroller = document.querySelector('.feed');
+      const nearBottom = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 90;
+      if (feed && nearBottom) requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
+    });
+    composerField.addEventListener('blur', () => {
+      document.body.classList.remove('vox-composer-open');
+    });
+  }
   window.voxBackdropChanged = () => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
@@ -82,16 +111,31 @@
     if (!feed) return;
     let messages = [];
     try { messages = JSON.parse(raw || '[]'); } catch (_) {}
-    feed.replaceChildren();
-    messages.forEach(message => {
-      const item = document.createElement('p');
-      item.className = message.role === 'user' ? 'me' : 'answer';
-      item.textContent = String(message.text || '');
-      feed.append(item);
-    });
-    if (window.__voxThinking) window.voxBeginThinking();
     const scroller = document.querySelector('.feed');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    const wasNearBottom = !!scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 90;
+    const existing = Array.from(feed.children).filter(node => !node.classList.contains('vox-thinking'));
+    let prefix = 0;
+    while (prefix < existing.length && prefix < messages.length) {
+      const node = existing[prefix];
+      const message = messages[prefix] || {};
+      const role = message.role === 'user' ? 'me' : 'answer';
+      if (node.className !== role || node.textContent !== String(message.text || '')) break;
+      prefix++;
+    }
+    if (prefix !== existing.length || prefix !== messages.length) {
+      existing.slice(prefix).forEach(node => node.remove());
+      for (let i = prefix; i < messages.length; i++) {
+        const message = messages[i] || {};
+        const item = document.createElement('p');
+        item.className = message.role === 'user' ? 'me' : 'answer';
+        item.textContent = String(message.text || '');
+        feed.append(item);
+      }
+    }
+    if (window.__voxThinking) window.voxBeginThinking();
+    if (scroller && wasNearBottom && prefix < messages.length) {
+      requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
+    }
   }
 
   window.voxLoadMessages = loadMessages;
@@ -183,6 +227,8 @@
     $('text').value = '';
     $('send').hidden = true;
     $('clear').hidden = true;
+    $('text').blur();
+    document.body.classList.remove('vox-composer-open');
     if (window.innerWidth < 820) $('text').blur();
   };
   $('text').onkeydown = event => {
