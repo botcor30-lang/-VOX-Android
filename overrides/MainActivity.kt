@@ -3740,8 +3740,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
-
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -3751,6 +3749,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             startActivityForResult(intent, 914)
         }, fullLp(bottom = 7))
+                body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
         body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
             prefs.edit().remove("style_wallpaper_uri").apply()
             applyBackdrop()
