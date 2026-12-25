@@ -272,11 +272,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val lp = scroll.layoutParams as? FrameLayout.LayoutParams
             if (lp != null) {
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                lp.height = (availableHeight * 0.50f - dp(78)).toInt().coerceAtLeast(dp(220))
+                // Fill the complete workspace between the page header and bottom navigation.
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT
                 lp.leftMargin = dp(12)
                 lp.rightMargin = dp(12)
                 lp.topMargin = dp(78)
-                lp.bottomMargin = 0
+                lp.bottomMargin = dp(58)
                 lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
             }
@@ -2448,13 +2449,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun nativeGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
         orientation = GradientDrawable.Orientation.TL_BR
+        // Clear, lightly frosted glass. The user's wallpaper remains visible through it.
         colors = intArrayOf(
-            Color.argb(128, 57, 64, 68),
-            Color.argb(108, 37, 43, 47),
-            Color.argb(88, 23, 28, 32)
+            Color.argb(30, 255, 255, 255),
+            Color.argb(22, 248, 250, 252),
+            Color.argb(16, 238, 244, 248)
         )
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(82, 242, 247, 250))
+        setStroke(dp(1), Color.argb(92, 255, 255, 255))
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -2470,7 +2472,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
         minHeight = dp(44)
-        background = glass(16)
+        background = if (nativeScroll?.visibility == View.VISIBLE) nativeGlass(16) else glass(16)
         elevation = 0f
         setPadding(dp(8), dp(9), dp(8), dp(9))
         setTextColor(accent)
