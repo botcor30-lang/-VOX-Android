@@ -21,6 +21,60 @@
     field.focus();
   };
 
+  // Native screens are drawn above the WebView. Hide only the chat feed,
+  // leaving the approved navigation dock visible and interactive.
+  const backdropStyle = document.createElement('style');
+  backdropStyle.id = 'vox-native-backdrop';
+  backdropStyle.textContent = 'html,body{background:transparent!important}.app{background-color:transparent!important}';
+  document.head.append(backdropStyle);
+  window.voxSetNativeScreen = active => {
+    const feed = document.querySelector('.feed');
+    if (feed) {
+      feed.style.visibility = active ? 'hidden' : 'visible';
+      feed.style.pointerEvents = active ? 'none' : '';
+      feed.setAttribute('aria-hidden', active ? 'true' : 'false');
+    }
+    document.body.classList.toggle('vox-native-screen', !!active);
+  };
+  window.voxBackdropChanged = () => {
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
+    const app = $('app');
+    if (app) app.style.backgroundColor = 'transparent';
+  };
+  window.voxVoiceState = active => {
+    const button = $('menu') && $('menu').querySelector('[data-k="mic"]');
+    if (!button) return;
+    button.classList.toggle('vox-recording', !!active);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    button.setAttribute('aria-label', active ? 'Остановить голосовой ввод' : 'Голосовой ввод');
+  };
+  window.voxBeginThinking = () => {
+    const feed = $('feedInner');
+    if (!feed || feed.querySelector('.vox-thinking')) return;
+    const item = document.createElement('p');
+    item.className = 'think vox-thinking';
+    item.setAttribute('role', 'status');
+    item.setAttribute('aria-label', 'VOX формирует ответ');
+    const spinner = document.createElement('span');
+    spinner.className = 'spin';
+    for (let i = 0; i < 4; i++) spinner.append(document.createElement('i'));
+    item.append(spinner, document.createTextNode('Думаю…'));
+    feed.append(item);
+    const scroller = document.querySelector('.feed');
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+    clearTimeout(window.__voxThinkingTimer);
+    window.__voxThinkingTimer = setTimeout(() => {
+      item.remove();
+      toast('VOX не получил ответ вовремя');
+    }, 90000);
+  };
+  window.voxEndThinking = () => {
+    clearTimeout(window.__voxThinkingTimer);
+    const item = $('feedInner') && $('feedInner').querySelector('.vox-thinking');
+    if (item) item.remove();
+  };
+
   function loadMessages(raw) {
     const feed = $('feedInner');
     if (!feed) return;
@@ -41,6 +95,7 @@
   window.voxAppendMessage = (role, text) => {
     const feed = $('feedInner');
     if (!feed) return;
+    if (role !== 'user') window.voxEndThinking();
     const item = document.createElement('p');
     item.className = role === 'user' ? 'me' : 'answer';
     item.textContent = String(text || '');
@@ -119,8 +174,9 @@
   $('send').onclick = () => {
     const text = $('text').value.trim();
     if (!text) return;
+    window.voxBeginThinking();
     if (api()) api().submitCommand(text);
-    else toast('VOX недоступен');
+    else { window.voxEndThinking(); toast('VOX недоступен'); }
     $('text').value = '';
     $('send').hidden = true;
     $('clear').hidden = true;
@@ -136,11 +192,18 @@
   $('menu').onclick = event => {
     const button = event.target.closest('button');
     if (!button) return;
-    menu(false);
     const action = button.dataset.k;
+    // Keep the microphone action visible while listening; it also remains the
+    // persistent stop control until the user closes the composer menu.
+    if (action === 'mic') {
+      menu(true);
+      if (api()) api().startVoice();
+      else toast('VOX недоступен');
+      return;
+    }
+    menu(false);
     if (!api()) return toast('VOX недоступен');
-    if (action === 'mic') api().startVoice();
-    else if (action === 'smart') api().showModels();
+    if (action === 'smart') api().showModels();
     else if (action === 'file') $('file').click();
   };
 
