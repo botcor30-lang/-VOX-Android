@@ -31,7 +31,7 @@ jobs:
           PY
           for script in /tmp/vox-inline-*.js; do node --check "$script"; done
           echo "WebView JavaScript syntax: OK"
-          grep -q 'homeMenu.addEventListener.*click' overrides/vox_panel_bridge.js
+          ! grep -q 'homeMenu.addEventListener.*click' overrides/vox_panel_bridge.js
           grep -q '#side.open' overrides/vox_panel_bridge.js
           echo "Existing chat drawer click wiring: OK"
       - name: Validate wallpaper picker order and Android home header
