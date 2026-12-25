@@ -1152,6 +1152,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showChainWindowCustomization() {
         currentTab = "chain_window_styles"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         var corner = prefs.getInt("chain_window_radius", 24).coerceIn(0, 42)
         var dim = prefs.getInt("chain_window_dim", 78).coerceIn(40, 95)
