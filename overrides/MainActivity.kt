@@ -194,9 +194,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         web.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
-                // Hide the startup hamburger before the first committed frame is shown.
+                // The approved HTML hamburger opens the existing native chat drawer.
+                // Do not hide it here: this callback runs after the page bridge and
+                // previously overrode its visibility, making the drawer inaccessible.
                 view?.evaluateJavascript(
-                    "(function(){var s=document.getElementById('vox-hide-startup-menu')||document.createElement('style');s.id='vox-hide-startup-menu';s.textContent='#burger,.burger,[data-role=\\\"hamburger\\\"]{display:none!important;visibility:hidden!important;pointer-events:none!important}';if(!s.parentNode)document.head.appendChild(s);var b=document.getElementById('burger');if(b){b.hidden=true;b.setAttribute('aria-hidden','true')}})()",
+                    "(function(){var b=document.getElementById('burger');if(b){b.hidden=false;b.removeAttribute('aria-hidden');b.style.setProperty('display','flex','important');b.style.setProperty('visibility','visible','important');b.style.setProperty('pointer-events','auto','important');b.style.setProperty('z-index','10001','important')}})()",
                     null
                 )
             }
