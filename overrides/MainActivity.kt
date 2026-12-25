@@ -168,6 +168,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 webUiReady = true
+                web.evaluateJavascript("voxSetNativeScreen(" + (currentTab != "conversation" && currentTab != "home") + ")", null)
                 syncCurrentChatToWeb()
                 web.evaluateJavascript("refreshChats()", null)
             }
