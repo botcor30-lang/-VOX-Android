@@ -40,7 +40,19 @@
     homeMenu.style.setProperty('visibility', 'visible', 'important');
     homeMenu.style.setProperty('pointer-events', 'auto', 'important');
   }
-  backdropStyle.textContent += '#side.open{transform:translateX(0)!important;visibility:visible!important;pointer-events:auto!important}';
+  backdropStyle.textContent += '#side.open{transform:translateX(0)!important;visibility:visible!important;pointer-events:auto!important}#bgBtn,#bgPop{display:none!important;visibility:hidden!important;pointer-events:none!important}';
+  // Own the hamburger's single click handler explicitly. This replaces the
+  // page handler rather than stacking a second toggle that can cancel it.
+  if (homeMenu) {
+    homeMenu.onclick = event => {
+      event.preventDefault();
+      const drawer = $('side');
+      if (!drawer) return;
+      const opened = drawer.classList.toggle('open');
+      homeMenu.setAttribute('aria-expanded', opened ? 'true' : 'false');
+      if (opened && typeof window.refreshChats === 'function') window.refreshChats();
+    };
+  }
 
   const composerField = $('text');
   const composer = composerField
