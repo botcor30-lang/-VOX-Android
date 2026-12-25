@@ -27,11 +27,11 @@
   backdropStyle.id = 'vox-native-backdrop';
   backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}#burger{display:flex!important;visibility:visible!important;pointer-events:auto!important;position:absolute!important;top:10px!important;left:12px!important;z-index:10001!important;width:42px!important;height:42px!important;border-radius:50%!important;align-items:center!important;justify-content:center!important;background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;box-shadow:0 6px 20px rgba(0,0,0,.24)!important}#burger b{left:12px!important}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
   document.head.append(backdropStyle);
-  // The hamburger is already a real element in the shipped WebView HTML.
-  // Wire it to the existing #side drawer; do not create or substitute a native window.
+  // Keep the shipped WebView's original hamburger click handler.
+  // Adding a second toggle listener here caused the drawer to open and close
+  // during the same tap. Only restore visibility and accessibility.
   const homeMenu = $('burger');
-  const chatDrawer = $('side');
-  if (homeMenu && chatDrawer) {
+  if (homeMenu) {
     homeMenu.hidden = false;
     homeMenu.removeAttribute('aria-hidden');
     homeMenu.tabIndex = 0;
@@ -39,25 +39,6 @@
     homeMenu.style.setProperty('display', 'flex', 'important');
     homeMenu.style.setProperty('visibility', 'visible', 'important');
     homeMenu.style.setProperty('pointer-events', 'auto', 'important');
-
-    const closeChatDrawer = () => {
-      chatDrawer.classList.remove('open');
-      homeMenu.setAttribute('aria-expanded', 'false');
-    };
-    homeMenu.addEventListener('click', event => {
-      event.preventDefault();
-      event.stopPropagation();
-      const opening = !chatDrawer.classList.contains('open');
-      chatDrawer.classList.toggle('open', opening);
-      homeMenu.setAttribute('aria-expanded', String(opening));
-      if (opening && typeof window.refreshChats === 'function') window.refreshChats();
-    });
-    document.addEventListener('pointerdown', event => {
-      if (!chatDrawer.classList.contains('open')) return;
-      if (chatDrawer.contains(event.target) || homeMenu.contains(event.target)) return;
-      closeChatDrawer();
-    });
-    // The native page's Escape handler also closes this same WebView drawer.
   }
   backdropStyle.textContent += '#side.open{transform:translateX(0)!important;visibility:visible!important;pointer-events:auto!important}';
 
