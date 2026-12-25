@@ -225,6 +225,37 @@
 
   // Navigation actions are already dispatched by makeNav() in vox_panel.html.
   // Do not wrap select(): doing so dispatches every tab/action twice.
+  // Close the "Ещё" tray reliably after a destination is chosen. The old
+  // tray could remain layered over the page and intercept every subsequent tap.
+  const closeMoreTray = () => {
+    document.querySelectorAll(
+      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,[role="menu"]'
+    ).forEach(node => {
+      node.classList.remove('open', 'active', 'show', 'visible');
+      node.setAttribute('aria-hidden', 'true');
+      node.style.pointerEvents = 'none';
+      node.style.visibility = 'hidden';
+      node.style.opacity = '0';
+    });
+    document.querySelectorAll(
+      '[data-more-trigger],.more-trigger,.nav-more-trigger'
+    ).forEach(node => node.setAttribute('aria-expanded', 'false'));
+  };
+  document.addEventListener('click', event => {
+    const target = event.target && event.target.closest
+      ? event.target.closest('button,a,[role="button"],[data-tab],.nav-item')
+      : null;
+    if (!target) return;
+    const label = (target.innerText || target.getAttribute('aria-label') || '').trim().toLowerCase();
+    if (label === 'ещё' || label === 'еще' || label === 'more') return;
+    const insideMore = target.closest(
+      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,[role="menu"]'
+    );
+    const inNavigation = target.closest('nav,[role="navigation"],.bottom-nav,.nav-bar,.dock');
+    if (insideMore || inNavigation) {
+      window.setTimeout(closeMoreTray, 0);
+    }
+  }, true);
 
   $('send').onclick = () => {
     const text = $('text').value.trim();
