@@ -35,6 +35,75 @@
     globalHamburger.setAttribute('aria-hidden', 'true');
     globalHamburger.tabIndex = -1;
   }
+
+  // The actual home screen is rendered by this WebView. Remove its old
+  // branded toolbar (the native fallback button is not part of this screen)
+  // and expose the existing native chat drawer from the visible home UI.
+  const hideHomeBrandBar = () => {
+    const burger = $('burger');
+    let node = burger;
+    let removed = false;
+    for (let depth = 0; node && node !== $('app') && depth < 6; depth++, node = node.parentElement) {
+      const text = (node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
+      const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+      const hasNav = !!node.querySelector?.('nav,[role="navigation"],.bottom-nav,.dock');
+      if (/\\bVOX\\b/i.test(text) && rect && rect.height <= 120 && !hasNav) {
+        node.style.setProperty('display', 'none', 'important');
+        node.setAttribute('aria-hidden', 'true');
+        removed = true;
+        break;
+      }
+    }
+    if (!removed) {
+      document.querySelectorAll('.topbar,.top-bar,.app-header,.brand-header,[data-role="header"]').forEach(bar => {
+        if (!bar.querySelector('nav,[role="navigation"],.bottom-nav,.dock')) {
+          const text = (bar.innerText || bar.textContent || '').trim();
+          if (!text || /VOX/i.test(text)) {
+            bar.style.setProperty('display', 'none', 'important');
+            bar.setAttribute('aria-hidden', 'true');
+          }
+        }
+      });
+    }
+  };
+
+  const installHomeChatsButton = () => {
+    const app = $('app');
+    if (!app || $('vox-home-chats')) return;
+    if (getComputedStyle(app).position === 'static') app.style.position = 'relative';
+    const button = document.createElement('button');
+    button.id = 'vox-home-chats';
+    button.type = 'button';
+    button.textContent = 'ЧАТЫ';
+    button.setAttribute('aria-label', 'Открыть историю чатов');
+    button.style.cssText = [
+      'position:absolute','top:10px','left:12px','z-index:10000',
+      'height:38px','min-width:76px','padding:0 14px',
+      'border:1px solid rgba(255,255,255,.13)','border-radius:13px',
+      'background:rgba(255,255,255,.075)','color:rgba(245,247,248,.96)',
+      'font:600 11px/1 system-ui,sans-serif','letter-spacing:.08em',
+      'backdrop-filter:blur(18px)','-webkit-backdrop-filter:blur(18px)',
+      'box-shadow:0 5px 18px rgba(0,0,0,.12)','cursor:pointer',
+      'touch-action:manipulation'
+    ].join(';');
+    button.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (api() && typeof api().openChats === 'function') {
+        api().openChats();
+      } else {
+        toast('История чатов временно недоступна');
+      }
+    });
+    app.append(button);
+  };
+
+  const repairHomeChrome = () => {
+    hideHomeBrandBar();
+    installHomeChatsButton();
+  };
+  repairHomeChrome();
+  document.addEventListener('DOMContentLoaded', repairHomeChrome, { once: true });
   const composerField = $('text');
   const composer = composerField
     ? (composerField.closest('form,[data-composer],.composer,.input-panel,.inputbar') || composerField.parentElement?.parentElement)
@@ -228,18 +297,41 @@
   // Close the "Ещё" tray reliably after a destination is chosen. The old
   // tray could remain layered over the page and intercept every subsequent tap.
   const closeMoreTray = () => {
-    document.querySelectorAll(
-      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,[role="menu"]'
-    ).forEach(node => {
-      node.classList.remove('open', 'active', 'show', 'visible');
+    const trigger = Array.from(document.querySelectorAll('button,a,[role="button"],[data-more-trigger]'))
+      .find(node => /^(ещё|еще|more)$/i.test((node.innerText || node.getAttribute('aria-label') || '').trim()));
+    if (trigger) {
+      const controlledId = trigger.getAttribute('aria-controls');
+      const controlled = controlledId ? document.getElementById(controlledId) : null;
+      if (controlled) {
+        controlled.hidden = true;
+        controlled.setAttribute('aria-hidden', 'true');
+        controlled.style.pointerEvents = 'none';
+        controlled.style.visibility = 'hidden';
+        controlled.style.opacity = '0';
+      }
+      trigger.setAttribute('aria-expanded', 'false');
+    }
+    const candidates = new Set(document.querySelectorAll(
+      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,.more-popup,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
+    ));
+    document.querySelectorAll('[class*="more"]').forEach(node => {
+      if (node === trigger || node.closest('nav,[role="navigation"],.bottom-nav,.dock')) return;
+      const name = typeof node.className === 'string' ? node.className : '';
+      if (/(panel|menu|tray|sheet|popup|popover)/i.test(name)) candidates.add(node);
+    });
+    candidates.forEach(node => {
+      if (node === trigger || node.closest('nav,[role="navigation"],.bottom-nav,.dock')) return;
+      node.classList.remove('open', 'active', 'show', 'visible', 'expanded');
+      node.hidden = true;
       node.setAttribute('aria-hidden', 'true');
       node.style.pointerEvents = 'none';
       node.style.visibility = 'hidden';
       node.style.opacity = '0';
+      node.style.display = 'none';
     });
-    document.querySelectorAll(
-      '[data-more-trigger],.more-trigger,.nav-more-trigger'
-    ).forEach(node => node.setAttribute('aria-expanded', 'false'));
+    document.querySelectorAll('[data-more-trigger],.more-trigger,.nav-more-trigger').forEach(node => {
+      node.setAttribute('aria-expanded', 'false');
+    });
   };
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest
@@ -248,14 +340,15 @@
     if (!target) return;
     const label = (target.innerText || target.getAttribute('aria-label') || '').trim().toLowerCase();
     if (label === 'ещё' || label === 'еще' || label === 'more') return;
-    const insideMore = target.closest(
-      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,[role="menu"]'
-    );
     const inNavigation = target.closest('nav,[role="navigation"],.bottom-nav,.nav-bar,.dock');
+    const insideMore = target.closest(
+      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
+    );
     if (insideMore || inNavigation) {
-      window.setTimeout(closeMoreTray, 0);
+      window.setTimeout(closeMoreTray, 40);
     }
   }, true);
+
 
   $('send').onclick = () => {
     const text = $('text').value.trim();
