@@ -194,11 +194,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         web.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
-                // The approved HTML hamburger opens the existing native chat drawer.
-                // Do not hide it here: this callback runs after the page bridge and
-                // previously overrode its visibility, making the drawer inaccessible.
+                // Keep the chats hamburger on the conversation screen only.
+                // Page commits can happen after native navigation, so never force it
+                // visible without checking the currently selected native tab.
+                val nativeScreen = currentTab != "conversation" && currentTab != "home"
                 view?.evaluateJavascript(
-                    "(function(){var b=document.getElementById('burger');if(b){b.hidden=false;b.removeAttribute('aria-hidden');b.style.setProperty('display','flex','important');b.style.setProperty('visibility','visible','important');b.style.setProperty('pointer-events','auto','important');b.style.setProperty('z-index','10001','important')}})()",
+                    "(function(){var b=document.getElementById('burger');var active=$nativeScreen;if(b){b.style.setProperty('display',active?'none':'flex','important');b.style.setProperty('visibility',active?'hidden':'visible','important');b.style.setProperty('pointer-events',active?'none':'auto','important');b.setAttribute('aria-hidden',active?'true':'false');if(active)b.setAttribute('aria-expanded','false');b.style.setProperty('z-index','10001','important')}if(typeof window.voxSetNativeScreen==='function')window.voxSetNativeScreen(active)})()",
                     null
                 )
             }
