@@ -194,9 +194,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         web.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
-                // The hamburger is intentionally removed from every screen.
+                // The approved HTML hamburger opens the existing native chat drawer.
+                // Do not hide it here: this callback runs after the page bridge and
+                // previously overrode its visibility, making the drawer inaccessible.
                 view?.evaluateJavascript(
-                    "(function(){document.querySelectorAll('#burger,.burger,[data-role=\\\"hamburger\\\"],[aria-label*=\\\"menu\\\" i]').forEach(function(b){b.style.setProperty('display','none','important');b.style.setProperty('visibility','hidden','important');b.style.setProperty('pointer-events','none','important');b.setAttribute('aria-hidden','true')})})()",
+                    "(function(){var b=document.getElementById('burger');if(b){b.hidden=false;b.removeAttribute('aria-hidden');b.style.setProperty('display','flex','important');b.style.setProperty('visibility','visible','important');b.style.setProperty('pointer-events','auto','important');b.style.setProperty('z-index','10001','important')}})()",
                     null
                 )
             }
@@ -727,7 +729,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(12))
         }
-        // No hamburger or replacement chat button on the fallback screen.
+        // Compact hamburger control, matching the approved side-drawer reference.
+        top.addView(TextView(this).apply {
+            text = "☰"
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = glassCircle(18, 44)
+            contentDescription = "Открыть чаты"
+            setOnClickListener { showChatDrawer() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            leftMargin = dp(12)
+            rightMargin = dp(8)
+        })
         val topSpacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
