@@ -729,8 +729,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(12))
         }
-        // Dedicated chat-history entry replaces the removed hamburger menu.
-        top.addView(actionChip("ЧАТЫ") { showChatDrawer() }, LinearLayout.LayoutParams(dp(76), dp(40)).apply {
+        // Compact hamburger control, matching the approved side-drawer reference.
+        top.addView(TextView(this).apply {
+            text = "☰"
+            textSize = 21f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = glassCircle(18, 44)
+            contentDescription = "Открыть чаты"
+            setOnClickListener { showChatDrawer() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            leftMargin = dp(12)
             rightMargin = dp(8)
         })
         val topSpacer = View(this).apply {
