@@ -39,7 +39,7 @@ jobs:
           cp overrides/RainbowPixelOrbitView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/RainbowPixelOrbitView.kt
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           mkdir -p /tmp/vox/VOX_Android/app/src/main/assets
-          base64 -d overrides/vox_panel.html.gz.b64 | gzip -dc > /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
+          cat overrides/vox_panel.segment01 overrides/vox_panel.segment02 overrides/vox_panel.segment03 overrides/vox_panel.segment04 overrides/vox_panel.segment05 overrides/vox_panel.segment06 | base64 -d | gzip -dc > /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
           test -s /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
           cp overrides/vox_panel_bridge.js /tmp/vox/VOX_Android/app/src/main/assets/vox_panel_bridge.js
           python3 - <<'PY'
