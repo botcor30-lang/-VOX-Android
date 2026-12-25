@@ -144,7 +144,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val frame = FrameLayout(this)
         val web = WebView(this)
         voxWebView = web
-        web.setBackgroundColor(Color.BLACK)
+        web.setBackgroundColor(Color.TRANSPARENT)
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -224,6 +224,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showNativeContent() {
+        // Keep the approved WebView dock visible, but remove chat messages from
+        // underneath every native screen to prevent text bleeding through.
+        if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true)", null)
         nativeScroll?.visibility = View.VISIBLE
         nativeScroll?.bringToFront()
     }
@@ -443,6 +446,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         refreshHomePrompt()
         if (voxWebView != null) {
             nativeScroll?.visibility = View.GONE
+            if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(false)", null)
             syncCurrentChatToWeb()
             return
         }
@@ -1683,6 +1687,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun animateComposerMic(active: Boolean, level: Float = 0f) {
+        if (webUiReady) voxWebView?.evaluateJavascript("voxVoiceState(" + active + ")", null)
         val mic = micButtonView ?: return
         mic.text = if (active) "■" else "●"
         mic.animate().scaleX(if (active) 0.92f else 1f).scaleY(if (active) 0.92f else 1f)
@@ -4233,6 +4238,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (::rootView.isInitialized) {
             rootView.background = selectedBackdrop()
             rootView.invalidate()
+            // WebView transparency exposes the selected native backdrop on all screens.
+            if (webUiReady) voxWebView?.evaluateJavascript("voxBackdropChanged()", null)
         }
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
         window.statusBarColor = tuneColor(palette.edge)
