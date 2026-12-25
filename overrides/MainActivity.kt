@@ -85,6 +85,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var pageHeader: LinearLayout
     private lateinit var pageTitleView: TextView
     private val nativeBackStack = ArrayList<String>()
+    private var chainEditorReturnTab = "action_chains"
     private var voxWebView: WebView? = null
     private var nativeScroll: ScrollView? = null
     private var webUiReady = false
@@ -1572,7 +1573,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildChainEditor(existing: JSONObject? = null) {
-        nativeBackStack.add("action_chains")
+        chainEditorReturnTab = currentTab
+        nativeBackStack.add(chainEditorReturnTab)
         currentTab = "chain_editor"
         updateSnowControls()
         showNativeContent()
@@ -1634,8 +1636,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             saveActionChains(all)
             setStatus(if (existing == null) "Цепочка сохранена" else "Цепочка обновлена")
-            if (nativeBackStack.isNotEmpty()) nativeBackStack.removeAt(nativeBackStack.lastIndex)
-            showActionChains()
+            handleNativeBack()
         }, fullLp(bottom = 8))
         body.addView(actionChip("ОТМЕНИТЬ") { handleNativeBack() }, fullLp(bottom = 8))
         animateScreen()
