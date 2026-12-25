@@ -4,19 +4,35 @@ on:
     paths:
       - 'VOX_Android_MVP.zip'
       - '.github/workflows/inspect-vox.yml'
+      - 'overrides/vox_panel.segment*'
 jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract and print source
+      - name: Decode and inspect actual WebView HTML
         run: |
-          mkdir -p /tmp/vox
-          unzip -q VOX_Android_MVP.zip -d /tmp/vox
+          cat overrides/vox_panel.segment01 overrides/vox_panel.segment02 overrides/vox_panel.segment03 overrides/vox_panel.segment04 overrides/vox_panel.segment05 overrides/vox_panel.segment06 | base64 -d | gzip -dc > /tmp/vox_panel.html
           python3 - <<'PY'
+          from html.parser import HTMLParser
           from pathlib import Path
-          for p in sorted(Path('/tmp/vox').rglob('*')):
-              if p.is_file() and p.suffix in ('.kt','.java','.xml','.md','.kts'):
-                  print('\\n===== '+str(p)+' =====')
-                  print(p.read_text(encoding='utf-8'))
+          import re
+          s=Path('/tmp/vox_panel.html').read_text(encoding='utf-8')
+          print('HTML_BYTES',len(s))
+          for term in ('id="burger"','id="side"','id="bgFile"','id="bgBtn"'):
+              p=s.find(term); print('\\n===',term,'offset',p,'===')
+              if p>=0: print(s[max(0,p-1400):p+2200])
+          print('\\n=== TOP-LEVEL STRUCTURE ===')
+          class P(HTMLParser):
+              def __init__(self): super().__init__(); self.depth=0
+              def handle_starttag(self,t,a):
+                  d=dict(a)
+                  if t in ('body','header','main','nav','div','button','section') and (self.depth<4 or any(k in str(d) for k in ('burger','side','bgFile','bgBtn','header','toolbar','topbar'))):
+                      print('  '*min(self.depth,8),t,d)
+                  if t not in ('img','input','br','hr','meta','link'): self.depth+=1
+              def handle_endtag(self,t):
+                  if t not in ('img','input','br','hr','meta','link'): self.depth=max(0,self.depth-1)
+          P().feed(s)
+          print('\\n=== BG BUTTON CONTEXT ===')
+          for m in re.finditer(r'bgBtn|bgFile|bgPop',s): print(s[max(0,m.start()-700):m.start()+1000])
           PY
