@@ -1654,7 +1654,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         body.findViewWithTag<View>("chain_run_confirmation")?.let { body.removeView(it) }
-        val confirmation = LinearLayout(this).apply {
+        lateinit var confirmation: LinearLayout
+        confirmation = LinearLayout(this).apply {
             tag = "chain_run_confirmation"
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -1675,8 +1676,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(actionChip("ОТМЕНА") {
-                    this@apply.animate().alpha(0f).setDuration(140).withEndAction {
-                        body.removeView(this@apply)
+                    confirmation.animate().alpha(0f).setDuration(140).withEndAction {
+                        body.removeView(confirmation)
                     }.start()
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
                 addView(actionChip("ЗАПУСТИТЬ") {
@@ -1688,7 +1689,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
                     saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
                     setStatus(chainActivityHint(commands.first()))
-                    body.removeView(this@apply)
+                    body.removeView(confirmation)
                     runActionChainStep(commands, 0, token)
                 }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
             })
