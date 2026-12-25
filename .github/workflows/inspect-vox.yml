@@ -40,8 +40,8 @@ jobs:
           from pathlib import Path
           s = Path('overrides/MainActivity.kt').read_text(encoding='utf-8')
           styles = s[s.index('private fun showStyles()'):s.index('private fun ', s.index('private fun showStyles()') + 1)]
-          assert styles.index('ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ') < styles.index('Настрой оформление, кнопки и фон приложения.')
+          assert 'ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ' not in styles, 'Gallery picker button should be absent'
           assert 'pageHeader.visibility = View.GONE' in s
           assert 'pageHeader.visibility = View.VISIBLE' in s
-          print('Wallpaper picker order: OK; native page header remains available for internal screens')
+          print('Gallery picker button removed; native page header remains available for internal screens')
           PY
