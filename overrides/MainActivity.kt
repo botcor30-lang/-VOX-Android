@@ -354,7 +354,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (nativeScroll?.visibility == View.VISIBLE) {
+        if (nativeScroll?.visibility == View.VISIBLE ||
+            (currentTab == "conversation" && nativeBackStack.isNotEmpty())) {
             handleNativeBack()
             return
         }
@@ -1861,10 +1862,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.removeAllViews()
         body.addView(label("АКТИВНОСТЬ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(12)) })
         body.addView(label("История", 30f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(label("СОХРАНЁННЫЕ ЧАТЫ", 10f, accent, true).apply { setPadding(0, 0, 0, dp(8)) })
+        val chats = loadChats()
+        if (chats.length() == 0) body.addView(label("Сохранённых чатов пока нет.", 12f, muted).apply { setPadding(0, 0, 0, dp(10)) })
+        else {
+            val ordered = (0 until chats.length()).mapNotNull { chats.optJSONObject(it) }
+                .sortedByDescending { it.optLong("updated", 0L) }
+            ordered.forEach { chat ->
+                val id = chat.optString("id")
+                body.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
+                    openChat(id)
+                }, fullLp(bottom = 8))
+            }
+        }
+        body.addView(dividerLine(), fullLp(top = 8, bottom = 10))
+        body.addView(label("ВЫПОЛНЕННЫЕ КОМАНДЫ", 10f, accent, true).apply { setPadding(0, 0, 0, dp(8)) })
         val entries = prefs.getString("history", "")?.lines()?.filter { it.isNotBlank() } ?: emptyList()
-        if (entries.isEmpty()) body.addView(label("Здесь появятся выполненные команды.", 14f, muted))
+        if (entries.isEmpty()) body.addView(label("Здесь появятся выполненные команды.", 12f, muted))
         else entries.forEach { entry -> body.addView(quickCard(entry, "Локальная запись") {}, fullLp(bottom = 8)) }
-        body.addView(actionChip("ОЧИСТИТЬ ИСТОРИЮ") { prefs.edit().remove("history").apply(); showHistory() }, fullLp(top = 12))
+        body.addView(actionChip("ОЧИСТИТЬ ИСТОРИЮ КОМАНД") { prefs.edit().remove("history").apply(); showHistory() }, fullLp(top = 12))
         animateScreen()
     }
 
@@ -5490,19 +5506,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun openChat(id: String) {
+        if (currentTab != "conversation") nativeBackStack.add(currentTab)
         prefs.edit().putString("current_chat_id", id).apply()
         showingChatId = id
-        currentTab = "conversation"
-        updateSnowControls()
-        snowOverlay?.invalidate()
-        body.removeAllViews()
-        val chat = currentChat()
-        body.addView(label("ЧАТ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
-        body.addView(label(chat.optString("title", "Чат"), 22f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
-        val messages = chat.optJSONArray("messages") ?: JSONArray()
-        body.addView(chatHistoryScroll(messages))
-        body.addView(actionChip("← К ГЛАВНОМУ ЭКРАНУ") { showConversation() }, fullLp(top = 10))
-        animateScreen()
+        showConversation()
     }
 
     private fun showChatDrawer() {
