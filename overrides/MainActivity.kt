@@ -285,6 +285,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         "action_chains" -> "Цепи"
         "chain_sections" -> "Разделы цепей"
         "chain_editor" -> "Редактор цепи"
+        "chain_window_styles" -> "Оформление окна цепей"
         "create_workspace" -> "Создать"
         "settings" -> "Настройки VOX"
         "profile" -> "Профиль"
@@ -328,6 +329,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "action_chains" -> showActionChains()
             "chain_sections" -> showChainSectionsScreen()
             "chain_editor" -> showActionChains()
+            "chain_window_styles" -> showChainWindowCustomization()
             "create_workspace" -> createCommandDialog()
             "settings" -> showSettings()
             "profile" -> showLocalProfile()
@@ -1386,7 +1388,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             addView(chainActionChip("⌄  РАЗДЕЛЫ") { showChainWorkspacePopup() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
-            addView(chainActionChip("НАСТРОИТЬ ОКНА") { showChainWindowCustomization() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+            addView(chainActionChip("НАСТРОИТЬ ОКНА") {
+                nativeBackStack.add("action_chains")
+                showChainWindowCustomization()
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
         }, fullLp(bottom = 13))
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
