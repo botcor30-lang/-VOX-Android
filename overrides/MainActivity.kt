@@ -231,13 +231,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun syncCurrentChatToWeb() {
         if (!webUiReady) return
         val messages = currentChat().optJSONArray("messages") ?: JSONArray()
-        voxWebView?.evaluateJavascript("voxLoadMessages(\${JSONObject.quote(messages.toString())})", null)
+        voxWebView?.evaluateJavascript("voxLoadMessages(${JSONObject.quote(messages.toString())})", null)
     }
 
     private fun webAppendMessage(role: String, text: String) {
         if (!webUiReady || text.isBlank()) return
         voxWebView?.evaluateJavascript(
-            "voxAppendMessage(\${JSONObject.quote(role)},\${JSONObject.quote(text)})", null
+            "voxAppendMessage(${JSONObject.quote(role)},${JSONObject.quote(text)})", null
         )
     }
 
@@ -371,7 +371,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             runOnUiThread {
                 val safeName = name.take(160)
                 if (content.isNotBlank()) {
-                    execute("Проанализируй прикреплённый файл $safeName:\\n\${content.take(20000)}")
+                    execute("Проанализируй прикреплённый файл $safeName:\\n${content.take(20000)}")
                 } else {
                     appendChatMessage("user", "Прикреплён файл: $safeName (${type.ifBlank { "неизвестный тип" }}, ${size.toLong().coerceAtLeast(0)} байт)")
                     setStatus("Файл прикреплён. Текстовые файлы можно передать VOX для анализа.")
@@ -1697,7 +1697,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             field.setText(text)
             field.setSelection(field.text.length)
         } else if (webUiReady) {
-            voxWebView?.evaluateJavascript("voxSetInput(\${JSONObject.quote(text)})", null)
+            voxWebView?.evaluateJavascript("voxSetInput(${JSONObject.quote(text)})", null)
         }
     }
 
@@ -5403,7 +5403,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun setStatus(value: String) {
         statusText = value
         statusView?.text = value
-        if (webUiReady) voxWebView?.evaluateJavascript("voxToast(\${JSONObject.quote(value)})", null)
+        if (webUiReady) voxWebView?.evaluateJavascript("voxToast(${JSONObject.quote(value)})", null)
         val activeId = prefs.getString("active_chain_id", "") ?: ""
         if (activeId.isNotBlank()) {
             val progress = currentChainProgress()
