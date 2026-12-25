@@ -120,7 +120,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         ensureBundledRollbackBackup()
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        window.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
@@ -200,7 +203,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
             setPadding(dp(16), dp(12), dp(16), dp(22))
-            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            background = nativeGlass(24)
+            clipToOutline = true
+            elevation = dp(7).toFloat()
             visibility = View.GONE
         }
         pageHeader = LinearLayout(this).apply {
@@ -227,12 +232,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pageScroll.addView(body, ViewGroup.LayoutParams(-1, -2))
         nativeScroll = pageScroll
         frame.addView(pageScroll, FrameLayout.LayoutParams(-1, -1).apply {
+            leftMargin = dp(12)
+            rightMargin = dp(12)
             topMargin = dp(78)
-            bottomMargin = dp(6)
+            bottomMargin = 0
+            gravity = Gravity.TOP
         })
         frame.addView(pageHeader, FrameLayout.LayoutParams(-1, dp(60), Gravity.TOP).apply {
-            leftMargin = dp(16)
-            rightMargin = dp(16)
+            leftMargin = dp(12)
+            rightMargin = dp(12)
             topMargin = dp(8)
         })
 
@@ -251,19 +259,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showNativeContent() {
-        // Native destinations are independent full-screen pages, not overlays
-        // above the WebView's chat and navigation dock.
+        // Keep the WebView alive as the wallpaper/navigation layer. Only the
+        // conversation feed and composer are hidden while the native page is open.
         if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true)", null)
-        (nativeScroll?.parent as? FrameLayout)?.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(25, 29, 31), Color.rgb(11, 14, 16), Color.rgb(7, 9, 11)))
-        voxWebView?.visibility = View.GONE
+        (nativeScroll?.parent as? FrameLayout)?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        voxWebView?.visibility = View.VISIBLE
         nativeScroll?.let { scroll ->
+            val frame = scroll.parent as? FrameLayout
+            val availableHeight = frame?.height?.takeIf { it > 0 }
+                ?: (resources.displayMetrics.heightPixels - dp(24))
             val lp = scroll.layoutParams as? FrameLayout.LayoutParams
             if (lp != null) {
+                lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+                lp.height = (availableHeight * 0.50f - dp(78)).toInt().coerceAtLeast(dp(220))
+                lp.leftMargin = dp(12)
+                lp.rightMargin = dp(12)
                 lp.topMargin = dp(78)
-                lp.bottomMargin = dp(6)
+                lp.bottomMargin = 0
+                lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
             }
+            scroll.background = nativeGlass(24)
             scroll.visibility = View.VISIBLE
             scroll.bringToFront()
         }
@@ -1062,6 +1078,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun chainAccent(): Int = tuneChainColor(chainPalette().symbol)
 
     private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): android.graphics.drawable.Drawable {
+        if (nativeScroll?.visibility == View.VISIBLE) return nativeGlass(radius)
         val p = chainPalette()
         val accentColor = chainAccent()
         return GiftBackdropDrawable(
@@ -2431,12 +2448,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun nativeGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
         orientation = GradientDrawable.Orientation.TL_BR
         colors = intArrayOf(
-            Color.argb(190, 48, 54, 57),
-            Color.argb(166, 29, 34, 37),
-            Color.argb(148, 17, 21, 24)
+            Color.argb(128, 57, 64, 68),
+            Color.argb(108, 37, 43, 47),
+            Color.argb(88, 23, 28, 32)
         )
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(72, 235, 242, 245))
+        setStroke(dp(1), Color.argb(82, 242, 247, 250))
     }
 
     private fun card() = LinearLayout(this).apply {
