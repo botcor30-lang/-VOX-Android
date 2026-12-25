@@ -254,11 +254,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             { showHistorySearch() }, { showLocalModels() }, { showStyles() },
             { showButtonCustomization() }, { showInterfaceCustomization() }
         )
-        AlertDialog.Builder(this)
+        if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true)", null)
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Опции VOX")
             .setItems(entries) { _, which -> actions.getOrNull(which)?.invoke() }
             .setNegativeButton("Закрыть", null)
-            .show()
+            .create()
+        dialog.setOnDismissListener {
+            if (currentTab == "conversation" && webUiReady) {
+                voxWebView?.evaluateJavascript("voxSetNativeScreen(false)", null)
+            }
+        }
+        dialog.show()
     }
 
     private fun loadChatTrash(): JSONArray = try {
