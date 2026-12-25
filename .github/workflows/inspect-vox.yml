@@ -1,38 +1,47 @@
-name: Inspect VOX source
+name: Validate VOX WebView source
 on:
   push:
     paths:
       - 'VOX_Android_MVP.zip'
+      - 'overrides/**'
       - '.github/workflows/inspect-vox.yml'
-      - 'overrides/vox_panel.segment*'
 jobs:
-  inspect:
+  validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Decode and inspect actual WebView HTML
+      - name: Decode and validate the shipped WebView page
         run: |
+          set -euo pipefail
           cat overrides/vox_panel.segment01 overrides/vox_panel.segment02 overrides/vox_panel.segment03 overrides/vox_panel.segment04 overrides/vox_panel.segment05 overrides/vox_panel.segment06 | base64 -d | gzip -dc > /tmp/vox_panel.html
+          node --check overrides/vox_panel_bridge.js
           python3 - <<'PY'
-          from html.parser import HTMLParser
           from pathlib import Path
           import re
-          s=Path('/tmp/vox_panel.html').read_text(encoding='utf-8')
-          print('HTML_BYTES',len(s))
-          for term in ('id="burger"','id="side"','id="bgFile"','id="bgBtn"'):
-              p=s.find(term); print('\\n===',term,'offset',p,'===')
-              if p>=0: print(s[max(0,p-1400):p+2200])
-          print('\\n=== TOP-LEVEL STRUCTURE ===')
-          class P(HTMLParser):
-              def __init__(self): super().__init__(); self.depth=0
-              def handle_starttag(self,t,a):
-                  d=dict(a)
-                  if t in ('body','header','main','nav','div','button','section') and (self.depth<4 or any(k in str(d) for k in ('burger','side','bgFile','bgBtn','header','toolbar','topbar'))):
-                      print('  '*min(self.depth,8),t,d)
-                  if t not in ('img','input','br','hr','meta','link'): self.depth+=1
-              def handle_endtag(self,t):
-                  if t not in ('img','input','br','hr','meta','link'): self.depth=max(0,self.depth-1)
-          P().feed(s)
-          print('\\n=== BG BUTTON CONTEXT ===')
-          for m in re.finditer(r'bgBtn|bgFile|bgPop',s): print(s[max(0,m.start()-700):m.start()+1000])
+          html = Path('/tmp/vox_panel.html').read_text(encoding='utf-8')
+          assert html.count('id="burger"') == 1, 'Expected exactly one hamburger control'
+          assert html.count('id="side"') == 1, 'Expected exactly one existing chat drawer'
+          assert html.count('id="bgFile"') == 1 and html.count('id="bgBtn"') == 1, 'Wallpaper picker elements missing'
+          scripts = re.findall(r'<script(?:\\s[^>]*)?>(.*?)</script>', html, re.S)
+          assert scripts, 'No inline WebView script found'
+          for i, script in enumerate(scripts):
+              Path(f'/tmp/vox-inline-{i}.js').write_text(script, encoding='utf-8')
+          print('HTML structure: OK; unique burger, #side, #bgBtn and #bgFile')
+          print('Inline scripts extracted:', len(scripts))
+          PY
+          for script in /tmp/vox-inline-*.js; do node --check "$script"; done
+          echo "WebView JavaScript syntax: OK"
+          grep -q 'homeMenu.addEventListener.*click' overrides/vox_panel_bridge.js
+          grep -q '#side.open' overrides/vox_panel_bridge.js
+          echo "Existing chat drawer click wiring: OK"
+      - name: Validate wallpaper picker order and Android home header
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path('overrides/MainActivity.kt').read_text(encoding='utf-8')
+          styles = s[s.index('private fun showStyles()'):s.index('private fun ', s.index('private fun showStyles()') + 1)]
+          assert styles.index('ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ') < styles.index('Настрой оформление, кнопки и фон приложения.')
+          assert 'pageHeader.visibility = View.GONE' in s
+          assert 'pageHeader.visibility = View.VISIBLE' in s
+          print('Wallpaper picker order: OK; native page header remains available for internal screens')
           PY
