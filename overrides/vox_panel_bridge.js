@@ -11,6 +11,16 @@
     window.__voxToastTimer = setTimeout(() => node.style.opacity = '0', 1800);
   };
 
+  // Native Android callbacks use these two public entry points.
+  window.voxToast = toast;
+  window.voxSetInput = value => {
+    const field = $('text');
+    if (!field) return;
+    field.value = String(value == null ? '' : value);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.focus();
+  };
+
   function loadMessages(raw) {
     const feed = $('feedInner');
     if (!feed) return;
