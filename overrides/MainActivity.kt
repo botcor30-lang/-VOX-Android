@@ -196,31 +196,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
 
+        frame.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(12, 15, 17), Color.rgb(6, 9, 11)))
         val pageScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            setPadding(0, 0, 0, 0)
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(13, 16, 18), Color.rgb(7, 10, 12))).apply {
-                setStroke(dp(1), Color.argb(24, 255, 255, 255))
-            }
+            setPadding(dp(16), dp(12), dp(16), dp(22))
+            background = ColorDrawable(Color.TRANSPARENT)
             visibility = View.GONE
-        }
-        pageRoot = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(22))
         }
         pageHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(178, 39, 44, 47), Color.argb(150, 17, 21, 24))).apply {
+                intArrayOf(Color.argb(190, 39, 44, 47), Color.argb(165, 17, 21, 24))).apply {
                 cornerRadius = dp(19).toFloat()
-                setStroke(dp(1), Color.argb(75, 255, 255, 255))
+                setStroke(dp(1), Color.argb(82, 255, 255, 255))
             }
-            elevation = dp(3).toFloat()
-            setPadding(dp(12), dp(10), dp(15), dp(10))
+            elevation = dp(4).toFloat()
+            setPadding(dp(12), dp(9), dp(15), dp(9))
             addView(label("‹", 29f, white, true).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(5), 0, dp(12), 0)
@@ -232,17 +227,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(pageTitleView, LinearLayout.LayoutParams(0, -2, 1f))
             addView(label("VOX", 9f, muted, true))
         }
-        pageRoot.addView(pageHeader, fullLp(bottom = 14))
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(12))
         }
-        pageRoot.addView(body, ViewGroup.LayoutParams(-1, -2))
-        pageScroll.addView(pageRoot, ViewGroup.LayoutParams(-1, -2))
+        pageScroll.addView(body, ViewGroup.LayoutParams(-1, -2))
         nativeScroll = pageScroll
         frame.addView(pageScroll, FrameLayout.LayoutParams(-1, -1).apply {
-            topMargin = dp(64)
-            bottomMargin = dp(158)
+            topMargin = dp(78)
+            bottomMargin = dp(6)
+        })
+        frame.addView(pageHeader, FrameLayout.LayoutParams(-1, dp(60), Gravity.TOP).apply {
+            leftMargin = dp(16)
+            rightMargin = dp(16)
+            topMargin = dp(8)
         })
 
         snowOverlay = SnowOverlay(this).apply {
@@ -267,8 +265,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         nativeScroll?.let { scroll ->
             val lp = scroll.layoutParams as? FrameLayout.LayoutParams
             if (lp != null) {
-                lp.topMargin = 0
-                lp.bottomMargin = 0
+                lp.topMargin = dp(78)
+                lp.bottomMargin = dp(6)
                 scroll.layoutParams = lp
             }
             scroll.visibility = View.VISIBLE
@@ -277,6 +275,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pageHeader.visibility = View.VISIBLE
         pageTitleView.text = nativePageTitle(currentTab)
         pageHeader.alpha = 0f
+        pageHeader.bringToFront()
         pageHeader.animate().alpha(1f).setDuration(150L).start()
     }
 
