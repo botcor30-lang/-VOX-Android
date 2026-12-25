@@ -195,8 +195,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
 
-        frame.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(12, 15, 17), Color.rgb(6, 9, 11)))
         val pageScroll = ScrollView(this).apply {
             isFillViewport = true
             clipToPadding = false
@@ -260,6 +258,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Native destinations are independent full-screen pages, not overlays
         // above the WebView's chat and navigation dock.
         if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true)", null)
+        (nativeScroll?.parent as? FrameLayout)?.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.rgb(12, 15, 17), Color.rgb(6, 9, 11)))
         voxWebView?.visibility = View.GONE
         nativeScroll?.let { scroll ->
             val lp = scroll.layoutParams as? FrameLayout.LayoutParams
@@ -631,6 +631,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (voxWebView != null) {
             pageHeader.visibility = View.GONE
             nativeScroll?.visibility = View.GONE
+            (nativeScroll?.parent as? FrameLayout)?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             voxWebView?.visibility = View.VISIBLE
             val lp = nativeScroll?.layoutParams as? FrameLayout.LayoutParams
             if (lp != null) { lp.topMargin = dp(64); lp.bottomMargin = dp(158); nativeScroll?.layoutParams = lp }
