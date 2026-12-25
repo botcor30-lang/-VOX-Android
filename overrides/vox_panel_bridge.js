@@ -34,10 +34,10 @@
   const appRoot = $('app');
   let oldBrandBar = null;
   for (let node = homeMenu, depth = 0; node && node !== appRoot && depth < 6; node = node.parentElement, depth++) {
-    const label = (node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
+    const label = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim();
     const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
     const hasNavigation = !!node.querySelector?.('nav,[role="navigation"],.bottom-nav,.dock');
-    if (/\\bVOX\\b/i.test(label) && rect && rect.top < 150 && rect.height <= 120 && !hasNavigation) {
+    if (/\bVOX\b/i.test(label) && rect && rect.top < 150 && rect.height <= 120 && !hasNavigation) {
       oldBrandBar = node;
       break;
     }
@@ -75,8 +75,8 @@
     document.querySelectorAll(selectors.join(',')).forEach(node => {
       if (node === homeMenu || node.contains(homeMenu)) return;
       if (node.querySelector('nav,[role="navigation"],.bottom-nav,.dock')) return;
-      const label = (node.innerText || node.textContent || '').replace(/\\s+/g, ' ').trim();
-      if (!label || /\\bVOX\\b/i.test(label)) {
+      const label = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!label || /\bVOX\b/i.test(label)) {
         node.style.setProperty('display', 'none', 'important');
         node.setAttribute('aria-hidden', 'true');
       }
