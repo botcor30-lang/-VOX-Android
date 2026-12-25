@@ -604,6 +604,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         @JavascriptInterface fun showChains() { runOnUiThread { openNativeScreen("action_chains") } }
         @JavascriptInterface fun createCommand() { runOnUiThread { openNativeScreen("create_workspace") } }
         @JavascriptInterface fun showOptions() { runOnUiThread { openNativeScreen("options") } }
+        @JavascriptInterface fun openChats() {
+            runOnUiThread {
+                voxWebView?.evaluateJavascript("refreshChats()", null)
+                showChatDrawer()
+            }
+        }
         @JavascriptInterface fun getChats(): String = chatListJson(false)
         @JavascriptInterface fun getTrash(): String = chatListJson(true)
         @JavascriptInterface fun getMessages(): String = currentChat().optJSONArray("messages")?.toString() ?: "[]"
@@ -3747,9 +3753,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 type = "image/*"
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             }
-            startActivityForResult(intent, 914)
+            try {
+                startActivityForResult(intent, 914)
+            } catch (_: Exception) {
+                Toast.makeText(this, "Не удалось открыть галерею", Toast.LENGTH_SHORT).show()
+            }
         }, fullLp(bottom = 7))
-                body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
+        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
         body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
             prefs.edit().remove("style_wallpaper_uri").apply()
             applyBackdrop()
