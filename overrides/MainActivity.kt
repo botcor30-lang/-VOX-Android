@@ -41,6 +41,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebSettings
+import android.webkit.ValueCallback
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
@@ -48,9 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("vox_local", Context.MODE_PRIVATE) }
     private val commandRouter by lazy {
         VoxCommandRouter(this, object : IslandHost {
-            override fun setThinking(active: Boolean) {
-                try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_SET_THINKING).putExtra(FloatingService.EXTRA_THINKING, active)) } catch (_: Exception) { }
-            }
+            override fun setThinking(active: Boolean) { }
             override fun showIslandBanner(title: String, subtitle: String?, durationMs: Long) {
                 setStatus(if (subtitle.isNullOrBlank()) title else "$title: $subtitle")
             }
@@ -77,6 +81,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         get() = prefs.getInt("style_accent", Color.rgb(170, 207, 207))
     private lateinit var body: LinearLayout
     private lateinit var rootView: LinearLayout
+    private var voxWebView: WebView? = null
+    private var nativeScroll: ScrollView? = null
+    private var webUiReady = false
+    private var webFileCallback: ValueCallback<Array<Uri>>? = null
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
     private var currentTab = "home"
@@ -106,9 +114,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ensureBundledRollbackBackup()
-        window.statusBarColor = Color.TRANSPARENT
+        window.statusBarColor = bg
         window.navigationBarColor = bg
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
@@ -128,233 +135,249 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = selectedBackdrop(); setPadding(dp(18), statusBarInset() + dp(14), dp(18), dp(12)) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.ColorDrawable(Color.BLACK)
+            setPadding(0, 0, 0, 0)
+        }
         rootView = root
-        val scroll = ScrollView(this).apply { isFillViewport = true; clipToPadding = false; overScrollMode = View.OVER_SCROLL_NEVER; setPadding(0, 0, 0, dp(12)); setBackgroundColor(Color.TRANSPARENT) }
-        body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(body)
-        val contentFrame = FrameLayout(this).apply {
-            addView(scroll, FrameLayout.LayoutParams(-1, -1))
-            snowOverlay = SnowOverlay(this@MainActivity).apply { isClickable = false; isFocusable = false }
-            addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
-            snowMachineButton = TextView(this@MainActivity).apply {
-                text = "🚜"; textSize = 36f; gravity = Gravity.CENTER
-                visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
-                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); elevation = 0f
-                setOnClickListener { snowOverlay?.startSnowRemoval() }
-            }
-            addView(snowMachineButton, FrameLayout.LayoutParams(dp(54), dp(40), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(14), dp(5)) })
+        val frame = FrameLayout(this)
+        val web = WebView(this)
+        voxWebView = web
+        web.setBackgroundColor(Color.BLACK)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            setSupportZoom(false)
+            builtInZoomControls = false
+            displayZoomControls = false
         }
-        root.addView(contentFrame, LinearLayout.LayoutParams(-1, 0, 1f))
-
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-        val bottomWidth = minOf(dp(420), (resources.displayMetrics.widthPixels - dp(36)).coerceAtLeast(dp(280)))
-        val moreTray = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            background = solidGlass(26); setPadding(dp(6), dp(5), dp(6), dp(5))
-            visibility = View.GONE; alpha = 0f; scaleX = 0.96f; scaleY = 0.96f
-            elevation = dp(6).toFloat()
-        }
-        fun trayItem(icon: String, title: String, action: () -> Unit): View = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            isClickable = true; isFocusable = true
-            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            setPadding(dp(4), dp(7), dp(4), dp(7))
-            addView(TrayGlyphView(this@MainActivity, icon).apply { layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)) })
-            addView(label(title, 10f, Color.argb(199, 255, 255, 255), false).apply { gravity = Gravity.CENTER; setPadding(0, dp(3), 0, 0); maxLines = 1 })
-            setOnClickListener {
-                moreTray.animate().alpha(0f).translationY(dp(8).toFloat()).scaleX(0.96f).scaleY(0.96f)
-                    .setDuration(260L).setInterpolator(android.view.animation.PathInterpolator(0.22f, 1.12f, 0.36f, 1f))
-                    .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f; moreTray.scaleX = 1f; moreTray.scaleY = 1f }.start()
-                action()
+        web.addJavascriptInterface(VoxJsBridge(), "VOX")
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                webUiReady = true
+                syncCurrentChatToWeb()
+                web.evaluateJavascript("refreshChats()", null)
             }
         }
-        val trayActions = listOf(
-            Triple("chains", "Цепи", { showActionChains() }),
-            Triple("profile", "Профиль", { showLocalProfile() }),
-            Triple("create", "Создать", { createCommandDialog() }),
-            Triple("settings", "Настрой", { showSettings() })
-        )
-        trayActions.forEach { item -> moreTray.addView(trayItem(item.first, item.second, item.third), LinearLayout.LayoutParams(0, -2, 1f)) }
-        bottom.addView(moreTray, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(2) })
-
-        val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = solidGlass(999); setPadding(dp(8), dp(6), dp(7), dp(6)); elevation = dp(6).toFloat()
-        }
-        val modelButton = TextView(this).apply {
-            text = "AI"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(white); background = glassCircle(20, 46); contentDescription = "Выбор локальной модели"
-            setOnClickListener {
-                val models = VoxLocalAi.catalog()
-                val current = VoxLocalAi.selectedModelId(this@MainActivity)
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Локальная модель")
-                    .setSingleChoiceItems(models.map { it.name + " · " + it.sizeLabel + if (VoxLocalAi.isInstalled(this@MainActivity, it.id)) " · установлена" else " · скачать" }.toTypedArray(),
-                        models.indexOfFirst { it.id == current }.coerceAtLeast(0)) { dialog, which ->
-                        val model = models[which]
-                        VoxLocalAi.selectModel(this@MainActivity, model.id)
-                        dialog.dismiss()
-                        if (VoxLocalAi.isInstalled(this@MainActivity, model.id)) {
-                            Toast.makeText(this@MainActivity, model.name + " выбрана", Toast.LENGTH_SHORT).show()
-                        } else {
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Установить " + model.name + "?")
-                                .setMessage("Загрузка модели " + model.sizeLabel + ". Нужен интернет и свободное место.")
-                                .setNegativeButton("Позже", null)
-                                .setPositiveButton("Установить") { _, _ ->
-                                    Thread {
-                                        try {
-                                            runBlocking { VoxLocalAi.installModel(applicationContext, model.id) { stage, _ ->
-                                                runOnUiThread { if (!isFinishing && !isDestroyed) setStatus(stage) }
-                                            } }
-                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, "Модель установлена", Toast.LENGTH_LONG).show() }
-                                        } catch (e: Throwable) {
-                                            runOnUiThread { if (!isFinishing && !isDestroyed) Toast.makeText(this@MainActivity, e.message ?: "Ошибка установки", Toast.LENGTH_LONG).show() }
-                                        }
-                                    }.start()
-                                }.show()
-                        }
-                    }.setNegativeButton("Закрыть", null).show()
-            }
-        }
-        composer.addView(modelButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { rightMargin = dp(8) })
-
-        val commandField = EditText(this).apply {
-            hint = "Напиши команду VOX..."; textSize = 15f
-            setTextColor(white); setHintTextColor(muted); maxLines = 1; minLines = 1; setSingleLine(true)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            setPadding(dp(5), dp(8), dp(5), dp(8)); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-            setOnEditorActionListener { _, actionId, _ ->
-                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                    val value = text.toString().trim()
-                    if (value.isNotBlank()) { text.clear(); execute(value) }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                webFileCallback?.onReceiveValue(null)
+                webFileCallback = filePathCallback
+                val accept = fileChooserParams?.acceptTypes?.joinToString(" ").orEmpty()
+                val mime = if (accept.contains("image", true)) "image/*" else "*/*"
+                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mime
+                }
+                return try {
+                    startActivityForResult(Intent.createChooser(intent, "Выбрать файл"), 735)
                     true
-                } else false
-            }
-        }
-        commandFieldView = commandField
-        composer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
-
-        val micButton = TextView(this).apply {
-            text = "●"; textSize = 9f; gravity = Gravity.CENTER; setTextColor(white)
-            background = glassCircle(18, 38); contentDescription = "Запись голоса"
-            setOnClickListener { if (isListening) stopListening() else startListening() }
-        }
-        micButtonView = micButton
-        composer.addView(micButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(8) })
-
-        val sendButton = TextView(this).apply {
-            text = "↑"; textSize = 21f; gravity = Gravity.CENTER; setTextColor(white)
-            background = glassCircle(18, 38); contentDescription = "Отправить команду"
-            setOnClickListener {
-                val value = commandField.text.toString().trim()
-                if (value.isNotBlank()) { commandField.text.clear(); execute(value) }
-            }
-        }
-        sendButtonView = sendButton
-        composer.addView(sendButton, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(8) })
-        commandField.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { refreshSendButton() }
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
-        val composerFrame = FrameLayout(this).apply {
-            clipChildren = false
-            clipToPadding = false
-        }
-        composerFrame.addView(composer, FrameLayout.LayoutParams(-1, dp(54), Gravity.BOTTOM))
-        bottom.addView(composerFrame, LinearLayout.LayoutParams(-1, dp(64)).apply { bottomMargin = dp(8) })
-
-        val dock = FrameLayout(this).apply {
-            background = solidGlass(999); elevation = dp(6).toFloat(); clipToPadding = false; clipChildren = false
-        }
-        val navRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(dp(5), dp(4), dp(5), dp(4))
-            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-        }
-        val navPill = GlassNavIndicator(this)
-        dock.addView(navPill, FrameLayout.LayoutParams(-1, -1))
-        val primaryTabs = listOf(
-            "conversation" to "Разговор",
-            "commands" to "Команд",
-            "plans" to "Планы",
-            "smart" to "Умно",
-            "more" to "Ещё"
-        )
-        val navActions = mapOf<String, () -> Unit>(
-            "conversation" to { showConversation() },
-            "commands" to { showCommands() },
-            "plans" to { showPlans() },
-            "smart" to { showSmartPlanner() }
-        )
-        val navViews = mutableListOf<LinearLayout>()
-        primaryTabs.forEachIndexed { index, tab ->
-            val id = tab.first
-            val item = tab.second
-            val navView = navItem(id, item) {
-                navViews.forEachIndexed { selectedIndex, view -> setNavItemSelected(view, selectedIndex == index) }
-                navPill.moveTo(index, true)
-                if (id == "more") {
-                    if (moreTray.visibility == View.VISIBLE) {
-                        moreTray.animate().alpha(0f).translationY(dp(6).toFloat()).setDuration(150L)
-                            .withEndAction { moreTray.visibility = View.GONE; moreTray.translationY = 0f }.start()
-                    } else {
-                        moreTray.visibility = View.VISIBLE; moreTray.alpha = 0f; moreTray.translationY = dp(8).toFloat()
-                        moreTray.scaleX = 0.96f; moreTray.scaleY = 0.96f
-                        moreTray.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(380L)
-                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1.12f, 0.36f, 1f)).start()
-                    }
-                } else {
-                    moreTray.visibility = View.GONE; moreTray.alpha = 0f; moreTray.translationY = 0f
-                    moreTray.scaleX = 1f; moreTray.scaleY = 1f
-                    navActions[id]?.invoke()
+                } catch (_: Exception) {
+                    webFileCallback?.onReceiveValue(null)
+                    webFileCallback = null
+                    false
                 }
             }
-            navViews.add(navView)
-            navRow.addView(navView, LinearLayout.LayoutParams(0, -1, 1f))
         }
-        dock.addView(navRow, FrameLayout.LayoutParams(-1, -1))
-        navRow.post {
-            navViews.firstOrNull()?.let { first ->
-                setNavItemSelected(first, true)
-                navPill.moveTo(0, false)
-            }
-        }
-        val navigationRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            clipChildren = false
+        frame.addView(web, FrameLayout.LayoutParams(-1, -1))
+
+        val pageScroll = ScrollView(this).apply {
+            isFillViewport = true
             clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setPadding(dp(16), dp(8), dp(16), dp(18))
+            setBackgroundColor(Color.TRANSPARENT)
+            visibility = View.GONE
         }
-        navigationRow.addView(dock, LinearLayout.LayoutParams(0, dp(58), 1f).apply {
-            rightMargin = dp(8)
+        body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        pageScroll.addView(body, ScrollView.LayoutParams(-1, -2))
+        nativeScroll = pageScroll
+        frame.addView(pageScroll, FrameLayout.LayoutParams(-1, -1).apply {
+            topMargin = dp(64)
+            bottomMargin = dp(158)
         })
-        val historySearchButton = FrameLayout(this).apply {
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(158, 24, 34, 33)) }
-            elevation = dp(5).toFloat()
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Поиск по истории"
-            addView(NavGlyphView(this@MainActivity, "search"), FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER))
-            setOnClickListener {
-                animate().cancel()
-                animate().scaleX(0.94f).scaleY(0.94f).setDuration(90L)
-                    .withEndAction {
-                        animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
-                    }.start()
-                showHistorySearch()
-            }
+
+        snowOverlay = SnowOverlay(this).apply {
+            isClickable = false
+            isFocusable = false
+            visibility = if (prefs.getBoolean("snow_enabled", false)) View.VISIBLE else View.GONE
         }
-        navigationRow.addView(historySearchButton, LinearLayout.LayoutParams(dp(50), dp(50)))
-        bottom.addView(navigationRow, LinearLayout.LayoutParams(-1, dp(58)))
-        root.addView(bottom, LinearLayout.LayoutParams(bottomWidth, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        frame.addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         root.isFocusableInTouchMode = true
         root.requestFocus()
-        showConversation()
+        web.loadUrl("file:///android_asset/vox_panel.html")
+    }
+
+    private fun showNativeContent() {
+        nativeScroll?.visibility = View.VISIBLE
+        nativeScroll?.bringToFront()
+    }
+
+    private fun syncCurrentChatToWeb() {
+        if (!webUiReady) return
+        val messages = currentChat().optJSONArray("messages") ?: JSONArray()
+        voxWebView?.evaluateJavascript("voxLoadMessages(\${JSONObject.quote(messages.toString())})", null)
+    }
+
+    private fun webAppendMessage(role: String, text: String) {
+        if (!webUiReady || text.isBlank()) return
+        voxWebView?.evaluateJavascript(
+            "voxAppendMessage(\${JSONObject.quote(role)},\${JSONObject.quote(text)})", null
+        )
+    }
+
+    private fun showOptionsDialog() {
+        val entries = arrayOf(
+            "Настройки VOX", "Профиль", "Голос и озвучка", "История", "Поиск по истории",
+            "Локальные модели", "Оформление", "Настройка кнопок", "Настройки интерфейса"
+        )
+        val actions = arrayOf<() -> Unit>(
+            { showSettings() }, { showLocalProfile() }, { showVoiceSettings() }, { showHistory() },
+            { showHistorySearch() }, { showLocalModels() }, { showStyles() },
+            { showButtonCustomization() }, { showInterfaceCustomization() }
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Опции VOX")
+            .setItems(entries) { _, which -> actions.getOrNull(which)?.invoke() }
+            .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun loadChatTrash(): JSONArray = try {
+        JSONArray(prefs.getString("chat_trash", "[]") ?: "[]")
+    } catch (_: Exception) { JSONArray() }
+
+    private fun chatListJson(trash: Boolean = false): String {
+        val source = if (trash) loadChatTrash() else loadChats()
+        val items = (0 until source.length()).mapNotNull { source.optJSONObject(it) }
+            .sortedByDescending { it.optLong("updated", 0L) }
+        return JSONArray().apply {
+            items.forEach { item ->
+                put(JSONObject().put("id", item.optString("id"))
+                    .put("title", item.optString("title", "Новый чат"))
+                    .put("updated", item.optLong("updated", 0L)))
+            }
+        }.toString()
+    }
+
+    private fun softDeleteChat(id: String) {
+        val all = loadChats()
+        val trash = loadChatTrash()
+        val kept = JSONArray()
+        var removed: JSONObject? = null
+        for (i in 0 until all.length()) {
+            val item = all.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) removed = item else kept.put(item)
+        }
+        removed?.let { trash.put(it) }
+        if (removed == null) return
+        val currentId = prefs.getString("current_chat_id", "") ?: ""
+        var nextId = currentId
+        if (currentId == id) {
+            val next = (0 until kept.length()).mapNotNull { kept.optJSONObject(it) }
+                .maxByOrNull { it.optLong("updated", 0L) }
+            if (next != null) nextId = next.optString("id") else {
+                val fresh = JSONObject().put("id", System.currentTimeMillis().toString())
+                    .put("title", "Новый чат").put("updated", System.currentTimeMillis())
+                    .put("messages", JSONArray())
+                kept.put(fresh)
+                nextId = fresh.optString("id")
+            }
+        }
+        prefs.edit().putString("chats", kept.toString()).putString("chat_trash", trash.toString())
+            .putString("current_chat_id", nextId).apply()
+        if (currentId == id) syncCurrentChatToWeb()
+    }
+
+    private fun restoreChatFromTrash(id: String) {
+        val trash = loadChatTrash()
+        val keptTrash = JSONArray()
+        val all = loadChats()
+        for (i in 0 until trash.length()) {
+            val item = trash.optJSONObject(i) ?: continue
+            if (item.optString("id") == id) all.put(item) else keptTrash.put(item)
+        }
+        prefs.edit().putString("chats", all.toString()).putString("chat_trash", keptTrash.toString()).apply()
+    }
+
+    private inner class VoxJsBridge {
+        @JavascriptInterface fun ready() {
+            runOnUiThread {
+                webUiReady = true
+                syncCurrentChatToWeb()
+                voxWebView?.evaluateJavascript("refreshChats()", null)
+            }
+        }
+        @JavascriptInterface fun navigate(key: String) {
+            runOnUiThread {
+                when (key) {
+                    "chat" -> showConversation()
+                    "cmd" -> showCommands()
+                    "plan" -> showPlans()
+                    "smart" -> showSmartPlanner()
+                }
+            }
+        }
+        @JavascriptInterface fun submitCommand(value: String) {
+            runOnUiThread { if (value.isNotBlank()) execute(value) }
+        }
+        @JavascriptInterface fun startVoice() { runOnUiThread { if (isListening) stopListening() else startListening() } }
+        @JavascriptInterface fun showModels() { runOnUiThread { showLocalModels() } }
+        @JavascriptInterface fun showChains() { runOnUiThread { showActionChains() } }
+        @JavascriptInterface fun createCommand() { runOnUiThread { createCommandDialog() } }
+        @JavascriptInterface fun showOptions() { runOnUiThread { showOptionsDialog() } }
+        @JavascriptInterface fun getChats(): String = chatListJson(false)
+        @JavascriptInterface fun getTrash(): String = chatListJson(true)
+        @JavascriptInterface fun getMessages(): String = currentChat().optJSONArray("messages")?.toString() ?: "[]"
+        @JavascriptInterface fun openChat(id: String) {
+            runOnUiThread {
+                val all = loadChats()
+                val exists = (0 until all.length()).any { all.optJSONObject(it)?.optString("id") == id }
+                if (exists) {
+                    prefs.edit().putString("current_chat_id", id).apply()
+                    showingChatId = id
+                    currentTab = "conversation"
+                    nativeScroll?.visibility = View.GONE
+                    syncCurrentChatToWeb()
+                }
+            }
+        }
+        @JavascriptInterface fun newChat() {
+            runOnUiThread {
+                createNewChat()
+                nativeScroll?.visibility = View.GONE
+                voxWebView?.evaluateJavascript("refreshChats()", null)
+            }
+        }
+        @JavascriptInterface fun trashChat(id: String) { runOnUiThread { softDeleteChat(id); voxWebView?.evaluateJavascript("refreshChats()", null) } }
+        @JavascriptInterface fun restoreChat(id: String) { runOnUiThread { restoreChatFromTrash(id); voxWebView?.evaluateJavascript("refreshChats()", null) } }
+        @JavascriptInterface fun emptyTrash() { runOnUiThread { prefs.edit().putString("chat_trash", "[]").apply(); voxWebView?.evaluateJavascript("refreshChats()", null) } }
+        @JavascriptInterface fun attachFile(name: String, type: String, size: Double, content: String) {
+            runOnUiThread {
+                val safeName = name.take(160)
+                if (content.isNotBlank()) {
+                    execute("Проанализируй прикреплённый файл $safeName:\\n\${content.take(20000)}")
+                } else {
+                    appendChatMessage("user", "Прикреплён файл: $safeName (${type.ifBlank { "неизвестный тип" }}, ${size.toLong().coerceAtLeast(0)} байт)")
+                    setStatus("Файл прикреплён. Текстовые файлы можно передать VOX для анализа.")
+                }
+            }
+        }
     }
 
     private fun promptOptions(): List<String> = listOf(
@@ -418,6 +441,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         promptRunnable?.let { promptHandler.removeCallbacks(it) }
         homePromptView = null
         refreshHomePrompt()
+        if (voxWebView != null) {
+            nativeScroll?.visibility = View.GONE
+            syncCurrentChatToWeb()
+            return
+        }
         body.removeAllViews()
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -473,6 +501,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showPlans() {
         currentTab = "plans"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Планы на сегодня", 28f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
@@ -559,6 +588,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showSmartPlanner() {
         currentTab = "smart_planner"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("ПЛАНИРОВАНИЕ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Умный планировщик", 27f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
@@ -1165,6 +1195,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chainActivityAnimator = null
         chainActivityView = null
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         val green = Color.rgb(112, 235, 157)
         body.addView(label("Автоматизация", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
@@ -1571,6 +1602,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showHistorySearch() {
         currentTab = "history_search"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("ИСТОРИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Поиск по истории", 27f, white, true).apply { setPadding(0, 0, 0, dp(12)) })
@@ -1639,6 +1671,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showHistory() {
         currentTab = "history"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("АКТИВНОСТЬ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(12)) })
         body.addView(label("История", 30f, white, true).apply { setPadding(0, 0, 0, dp(14)) })
@@ -1658,10 +1691,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun putDictation(text: String) {
-        val field = commandFieldView ?: return
         if (text.isBlank()) return
-        field.setText(text)
-        field.setSelection(field.text.length)
+        val field = commandFieldView
+        if (field != null) {
+            field.setText(text)
+            field.setSelection(field.text.length)
+        } else if (webUiReady) {
+            voxWebView?.evaluateJavascript("voxSetInput(\${JSONObject.quote(text)})", null)
+        }
     }
 
     private fun refreshSendButton() {
@@ -1684,6 +1721,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showCommands() {
         currentTab = "commands"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("КОМАНДЫ И ВОЗМОЖНОСТИ", 10f, accent, true).apply {
             setPadding(0, dp(10), 0, dp(8))
@@ -1904,14 +1942,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         elevation = 0f
         setPadding(dp(2), dp(2), dp(2), dp(2))
         val iconView = NavGlyphView(this@MainActivity, glyph).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { gravity = Gravity.CENTER_HORIZONTAL }
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
         }
         val titleView = label(title, 10f, muted, false).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, 0)
+            setPadding(0, dp(3), 0, 0)
             maxLines = 1
             includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
         }
         tag = Pair(iconView, titleView)
         addView(iconView)
@@ -1982,11 +2019,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     paint.style = Paint.Style.FILL
                     canvas.drawCircle(12f, 12f, 1.5f, paint)
                 }
-                "search" -> {
-                    paint.style = Paint.Style.STROKE
-                    canvas.drawCircle(10.2f, 10.2f, 6.1f, paint)
-                    canvas.drawLine(14.7f, 14.7f, 20f, 20f, paint)
-                }
                 else -> {
                     paint.style = Paint.Style.FILL
                     canvas.drawCircle(5.5f, 12f, 1.7f, paint)
@@ -2052,9 +2084,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private inner class GlassNavIndicator(context: Context) : View(context) {
         private val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(31, 255, 255, 255) }
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(43, 255, 255, 255)
+        }
         private var selectedIndex = 0
         private var pillLeft = 0f
         private var pillWidth = 0f
+        private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(66, 255, 255, 255)
+        }
+        private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(56, 0, 0, 0)
+        }
         private var pillTop = dp(4).toFloat()
         private var pillBottom = 0f
         private var positionAnimator: ValueAnimator? = null
@@ -2106,7 +2147,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val radius = dp(999).toFloat()
             val rect = android.graphics.RectF(pillLeft, pillTop, pillLeft + pillWidth, pillBottom)
             canvas.drawRoundRect(rect, radius, radius, pillPaint)
-
+            canvas.drawRoundRect(rect, radius, radius, edgePaint)
+            val save = canvas.save()
+            val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+            canvas.clipPath(clip)
+            canvas.drawLine(rect.left + radius * 0.45f, rect.top + dp(1), rect.right - radius * 0.45f, rect.top + dp(1), highlightPaint)
+            canvas.drawLine(rect.left + radius * 0.45f, rect.bottom - dp(1), rect.right - radius * 0.45f, rect.bottom - dp(1), shadePaint)
+            canvas.restoreToCount(save)
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -2887,19 +2934,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun searchMusicFromVoice(raw: String) {
-        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|вруби|поставь|воспроизведи|найди мне|музыку|музыка|песню|песня|песни|трек|треков|послушать|на\\s+ютубе|на\\s+youtube)\\b"), " ")
+        val query = raw.replace(Regex("(?i)\\b(vox|вокс|найди|найти|включи|поставь|воспроизведи|найди мне|музыку|песню|песни|трек|треков|послушать|на\\s+ютубе|на\\s+youtube)\\b"), " ")
             .replace(Regex("\\s+"), " ").trim(' ', ',', '.', '—', '-')
         val target = if (query.isBlank()) "популярная музыка" else query
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(target))).apply {
-            addCategory(Intent.CATEGORY_BROWSABLE)
-        }
+        val url = "https://music.youtube.com/search?q=" + Uri.encode(target)
         try {
-            startActivity(intent)
-            setStatus("Ищу музыку в браузере: " + target)
-            speak("Ищу музыку в браузере")
-            addHistory(raw, "Открыт поиск музыки в браузере")
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            setStatus("Ищу музыку: $target")
+            speak("Ищу музыку")
+            addHistory(raw, "Открыт поиск музыки")
         } catch (_: Exception) {
-            setStatus("Не удалось открыть браузер для поиска музыки")
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(target)))); setStatus("Ищу музыку на YouTube") }
+            catch (_: Exception) { setStatus("Не удалось открыть поиск музыки") }
         }
     }
 
@@ -3067,7 +3113,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         try {
-            val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+            val uri = Uri.parse("https://yandex.ru/search/?text=" + Uri.encode(query))
             startActivity(Intent(Intent.ACTION_VIEW, uri))
             setStatus("Ищу в Яндексе: $query")
             speak("Ищу в Яндексе")
@@ -3089,6 +3135,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showLocalModels() {
         currentTab = "local_models"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("ЛОКАЛЬНЫЙ ИИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Модели на телефоне", 28f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
@@ -3175,6 +3222,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showAiPersonalitySettings() {
         currentTab = "ai_personality"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply {
             setPadding(0, dp(8), 0, dp(8))
@@ -3283,6 +3331,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showButtonCustomization() {
         currentTab = "button_styles"
         updateSnowControls()
+        showNativeContent()
         val navIds = listOf("conversation", "commands", "plans", "smart", "chains", "open", "create", "settings")
         val extraIds = listOf("model", "mic", "send")
         val names = mapOf(
@@ -3376,6 +3425,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showStyles() {
         currentTab = "styles"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
@@ -3549,6 +3599,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showLocalProfile() {
         currentTab = "profile"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
 
         // Профиль полностью заменён ATM-картой. Все значения карты редактируются локально.
@@ -3857,17 +3908,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showSettings() {
         currentTab = "settings"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
-        body.addView(card().apply {
-            addView(label("ПЛАВАЮЩЕЕ ОКНО", 9f, muted, true))
-            addView(label("Внешний вид островка VOX", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Матовый стеклянный фон, прозрачность и радужный пиксель во время обработки.", 12f, muted))
-            setOnClickListener { showIslandCustomization() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
         body.addView(card().apply {
             addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
             addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
@@ -3935,153 +3979,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { rollbackUpdate() }
             isClickable = true
         }, fullLp(bottom = 10))
-        animateScreen()
-    }
-
-
-    private fun showIslandCustomization() {
-        currentTab = "island_customization"
-        updateSnowControls()
-        body.removeAllViews()
-        val store = IslandPrefs(this)
-        val current = store.load()
-        val styleOptions = listOf(IslandStyle.APPLE_GLASS, IslandStyle.FROSTED_GLASS, IslandStyle.GRAPHITE, IslandStyle.CLASSIC_BLACK, IslandStyle.LIGHT_MINIMAL, IslandStyle.NEON)
-        val styleNames = listOf("Стандартное", "Матовое стекло", "Графит", "Чёрное", "Светлое", "Контур")
-        var selectedStyle = current.style
-        var selectedPalette = current.holidayPalette.coerceIn(0,8)
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        body.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(actionChip("‹  НАЗАД") { showSettings() }, LinearLayout.LayoutParams(dp(104), dp(44)))
-            addView(label("ПЛАВАЮЩЕЕ ОКНО", 10f, accent, true).apply {
-                gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            }, LinearLayout.LayoutParams(0, dp(44), 1f))
-        }, fullLp(bottom = 10))
-        body.addView(label("Внешний вид VOX", 29f, white, true), fullLp(bottom = 5))
-        body.addView(label("Отдельная страница настроек островка. Изменения применяются после сохранения.", 12f, muted), fullLp(bottom = 14))
-
-        fun section(title: String) {
-            page.addView(label(title, 10f, accent, true).apply { setPadding(0, dp(14), 0, dp(8)) }, fullLp())
-        }
-        fun addSlider(title: String, min: Int, max: Int, value: Int, suffix: String = ""): SeekBar {
-            val valueLabel = label("$title: $value$suffix", 12f, muted)
-            page.addView(valueLabel, fullLp(top = 5, bottom = 1))
-            return SeekBar(this).apply {
-                this.max = max - min
-                progress = (value - min).coerceIn(0, max - min)
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                thumbTintList = android.content.res.ColorStateList.valueOf(white)
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        valueLabel.text = "$title: ${progress + min}$suffix"
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
-                page.addView(this, fullLp(bottom = 4))
-            }
-        }
-        fun addSwitch(title: String, checked: Boolean): Switch = Switch(this).apply {
-            text = title
-            textSize = 14f
-            setTextColor(white)
-            isChecked = checked
-            page.addView(this, fullLp(bottom = 5))
-        }
-        fun addChoiceGrid(names: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-            val views = mutableListOf<TextView>()
-            val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            for (rowStart in names.indices step 3) {
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                for (index in rowStart until minOf(rowStart + 3, names.size)) {
-                    val chip = label(names[index], 11f, white, true).apply {
-                        gravity = Gravity.CENTER
-                        setPadding(dp(4), dp(12), dp(4), dp(12))
-                        fun paint(chosen: Boolean) {
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(12).toFloat()
-                                setColor(if (chosen) Color.argb(72, 155, 205, 215) else Color.argb(20, 255, 255, 255))
-                                setStroke(dp(1), if (chosen) Color.argb(205, 170, 220, 230) else Color.argb(42, 255, 255, 255))
-                            }
-                        }
-                        paint(index == selected)
-                        setOnClickListener {
-                            onSelect(index)
-                            views.forEachIndexed { i, view ->
-                                view.background = GradientDrawable().apply {
-                                    cornerRadius = dp(12).toFloat()
-                                    setColor(if (i == index) Color.argb(72, 155, 205, 215) else Color.argb(20, 255, 255, 255))
-                                    setStroke(dp(1), if (i == index) Color.argb(205, 170, 220, 230) else Color.argb(42, 255, 255, 255))
-                                }
-                            }
-                        }
-                    }
-                    views.add(chip)
-                    row.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
-                        if (index > rowStart) leftMargin = dp(3)
-                        if (index < minOf(rowStart + 3, names.size) - 1) rightMargin = dp(3)
-                    })
-                }
-                rows.addView(row, fullLp(bottom = 5))
-            }
-            page.addView(rows, fullLp(bottom = 5))
-        }
-
-        section("СТИЛЬ ОКНА")
-        addChoiceGrid(styleNames, styleOptions.indexOf(selectedStyle).coerceAtLeast(0)) { selectedStyle = styleOptions[it] }
-        section("ПРОЗРАЧНОСТЬ")
-        val opacity = addSlider("Прозрачность", 90, 230, current.glassOpacity)
-        val rainbow = addSwitch("Радужный контур во время работы", current.pixelOrbitEnabled)
-
-        section("СНЕГОПАД")
-        val snowSwitch = addSwitch("Снег внутри окна", current.holidaySnowEnabled)
-        val snowAmount = addSlider("Количество снежинок", 5, 100, current.holidaySnowIntensity, "%")
-        val snowSpeed = addSlider("Скорость падения", 30, 250, current.holidaySnowSpeed, "%")
-        val snowAccumulation = addSlider("Накопление снега", 0, 100, current.holidaySnowAccumulation, "%")
-        page.addView(actionChip("ОЧИСТИТЬ СНЕЖНЫЙ СЛОЙ") {
-            val latest = store.load()
-            store.save(latest.copy(holidaySnowClearToken = latest.holidaySnowClearToken + 1))
-            try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
-            setStatus("Снег очищен")
-        }, fullLp(top = 5, bottom = 8))
-
-        section("ГИРЛЯНДА")
-        val garlandSwitch = addSwitch("Гирлянда вокруг островка", current.holidayGarlandEnabled)
-        val interval = addSlider("Смена цвета / мигание", 250, 3000, current.holidayGarlandBlinkIntervalMs, " мс")
-        val bulbSize = addSlider("Размер лампочек", 1, 5, current.holidayGarlandBulbSize)
-        section("ЦВЕТА ГИРЛЯНДЫ")
-        addChoiceGrid(
-            listOf("Радуга", "Красный + белый", "Лесная", "Золотая", "Ледяная", "Классика", "Оранжевый + красный", "Красный + синий", "Тёплый янтарь"),
-            selectedPalette
-        ) { selectedPalette = it }
-        val sparkles = addSwitch("Мерцающие искры", current.holidaySparklesEnabled)
-
-        body.addView(page, fullLp())
-        body.addView(card().apply {
-            addView(label("Сохранение", 15f, white, true))
-            addView(label("Гирлянда будет выступать за край окна, а лампочки будут менять цвет с выбранным интервалом.", 12f, muted).apply { setPadding(0, dp(5), 0, dp(10)) })
-            addView(actionChip("СОХРАНИТЬ И ПРИМЕНИТЬ") {
-                val latest = store.load()
-                store.save(latest.copy(
-                    style = selectedStyle,
-                    pixelOrbitEnabled = rainbow.isChecked,
-                    glassOpacity = opacity.progress + 90,
-                    holidaySnowEnabled = snowSwitch.isChecked,
-                    holidayGarlandEnabled = garlandSwitch.isChecked,
-                    holidaySparklesEnabled = sparkles.isChecked,
-                    holidayPalette = selectedPalette,
-                    holidaySnowIntensity = snowAmount.progress + 5,
-                    holidaySnowSpeed = snowSpeed.progress + 30,
-                    holidaySnowAccumulation = snowAccumulation.progress,
-                    holidayGarlandBlinkIntervalMs = interval.progress + 250,
-                    holidayGarlandBlinkSpeed = 3,
-                    holidayGarlandBulbSize = bulbSize.progress + 1
-                ))
-                try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) {}
-                setStatus("Внешний вид островка сохранён")
-            })
-        }, fullLp(top = 14, bottom = 12))
         animateScreen()
     }
 
@@ -4338,13 +4235,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             rootView.invalidate()
         }
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
-        window.statusBarColor = Color.TRANSPARENT
+        window.statusBarColor = tuneColor(palette.edge)
         window.navigationBarColor = tuneColor(palette.edge)
     }
 
     private fun showInterfaceCustomization() {
         currentTab = "customization"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("КАСТОМИЗАЦИЯ · ИНТЕРФЕЙС", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Оформление", 28f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
@@ -4785,6 +4683,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showVoiceSettings() {
         currentTab = "voice"
         updateSnowControls()
+        showNativeContent()
         body.removeAllViews()
         body.addView(label("НАСТРОЙКИ ОЗВУЧКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
         body.addView(label("Голос VOX", 30f, white, true).apply { setPadding(0, 0, 0, dp(8)) })
@@ -5191,6 +5090,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 735) {
+            val callback = webFileCallback
+            webFileCallback = null
+            callback?.onReceiveValue(if (resultCode == RESULT_OK) data?.data?.let { arrayOf(it) } else null)
+            return
+        }
         if (requestCode == 914 && resultCode == RESULT_OK) {
             data?.data?.let { uri ->
                 try {
@@ -5333,6 +5238,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (chat.optString("title") == "Новый чат" && role == "user")
             chat.put("title", text.take(34))
         saveChat(chat)
+        webAppendMessage(role, text)
     }
 
     private fun chatPreview(chat: JSONObject): String {
@@ -5497,6 +5403,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun setStatus(value: String) {
         statusText = value
         statusView?.text = value
+        if (webUiReady) voxWebView?.evaluateJavascript("voxToast(\${JSONObject.quote(value)})", null)
         val activeId = prefs.getString("active_chain_id", "") ?: ""
         if (activeId.isNotBlank()) {
             val progress = currentChainProgress()
@@ -5589,19 +5496,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
         object : android.graphics.drawable.Drawable() {
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(158, 24, 34, 33) }
-            override fun draw(canvas: Canvas) {
-                val rect = android.graphics.RectF(bounds)
-                canvas.drawRoundRect(rect, dp(radius).toFloat(), dp(radius).toFloat(), fillPaint)
+            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(33, 255, 255, 255)
             }
-            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; invalidateSelf() }
-            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { fillPaint.colorFilter = colorFilter; invalidateSelf() }
+            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(51, 255, 255, 255)
+            }
+            private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(102, 0, 0, 0)
+            }
+            override fun draw(canvas: Canvas) {
+                val rect = android.graphics.RectF(bounds).apply { inset(0.5f, 0.5f) }
+                val r = dp(radius).toFloat()
+                canvas.drawRoundRect(rect, r, r, fillPaint)
+                canvas.drawRoundRect(rect, r, r, borderPaint)
+                val save = canvas.save()
+                val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
+                canvas.clipPath(clip)
+                canvas.drawLine(rect.left + r * 0.45f, rect.top + dp(1), rect.right - r * 0.45f, rect.top + dp(1), highlightPaint)
+                canvas.drawLine(rect.left + r * 0.45f, rect.bottom - dp(1), rect.right - r * 0.45f, rect.bottom - dp(1), shadePaint)
+                canvas.restoreToCount(save)
+            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; borderPaint.alpha = alpha; invalidateSelf() }
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+                fillPaint.colorFilter = colorFilter; borderPaint.colorFilter = colorFilter; invalidateSelf()
+            }
             override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
 
     private fun glassCircle(fillAlpha: Int = 18, borderAlpha: Int = 38): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
         setColor(Color.argb(fillAlpha, 255, 255, 255))
-        // Frameless glass surface.
+        setStroke(dp(1), Color.argb(borderAlpha, 255, 255, 255))
     }
 
     private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
@@ -5660,10 +5586,5 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
     private fun weightLp() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-    private fun statusBarInset(): Int {
-        val resourceId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (resourceId > 0) resources.getDimensionPixelSize(resourceId) else dp(24)
-    }
-
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 }
