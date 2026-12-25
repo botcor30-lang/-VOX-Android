@@ -206,11 +206,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pageHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(190, 39, 44, 47), Color.argb(165, 17, 21, 24))).apply {
-                cornerRadius = dp(19).toFloat()
-                setStroke(dp(1), Color.argb(82, 255, 255, 255))
-            }
+            background = nativeGlass(20)
             elevation = dp(4).toFloat()
             setPadding(dp(12), dp(9), dp(15), dp(9))
             addView(label("‹", 29f, white, true).apply {
@@ -259,7 +255,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // above the WebView's chat and navigation dock.
         if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true)", null)
         (nativeScroll?.parent as? FrameLayout)?.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.rgb(12, 15, 17), Color.rgb(6, 9, 11)))
+            intArrayOf(Color.rgb(25, 29, 31), Color.rgb(11, 14, 16), Color.rgb(7, 9, 11)))
         voxWebView?.visibility = View.GONE
         nativeScroll?.let { scroll ->
             val lp = scroll.layoutParams as? FrameLayout.LayoutParams
@@ -280,7 +276,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun nativePageTitle(tab: String): String = when (tab) {
         "options" -> "Опции"
-        "action_chains" -> "Цепи"
+        "action_chains" -> "Цепи · Сценарии"
+        "chain_library_study" -> "Цепи · Библиотека · Учёба"
+        "chain_library_games" -> "Цепи · Библиотека · Игры"
+        "chain_library_work" -> "Цепи · Библиотека · Работа"
+        "chain_library_phone" -> "Цепи · Библиотека · Телефон"
+        "chain_integrations" -> "Цепи · Интеграции"
+        "chain_assistant" -> "Цепи · AI-центр"
         "chain_sections" -> "Разделы цепей"
         "chain_editor" -> "Редактор цепи"
         "chain_window_styles" -> "Оформление окна цепей"
@@ -301,19 +303,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else -> "VOX"
     }
 
+    private fun pushCurrentNativeScreen() {
+        if (nativeBackStack.lastOrNull() != currentTab) nativeBackStack.add(currentTab)
+    }
+
+    private fun chainNativeTab(): String = when (chainWorkspaceTab) {
+        "library" -> "chain_library_" + chainLibraryCategory
+        "integrations" -> "chain_integrations"
+        "assistant" -> "chain_assistant"
+        else -> "action_chains"
+    }
+
     private fun openNativeScreen(tab: String) {
-        if (currentTab != tab) nativeBackStack.add(currentTab)
+        if (currentTab != tab) pushCurrentNativeScreen()
         when (tab) {
-            "options" -> showOptionsDialog()
-            "action_chains" -> showActionChains()
-            "create_workspace" -> createCommandDialog()
+            "options" -> showOptionsScreen()
+            "action_chains" -> { chainWorkspaceTab = "workflows"; showActionChains() }
+            "create_workspace" -> showCreateWorkspace()
             "local_models" -> showLocalModels()
             else -> showConversation()
         }
     }
 
     private fun openOptionsChild(action: () -> Unit) {
-        nativeBackStack.add("options")
+        pushCurrentNativeScreen()
         action()
     }
 
@@ -323,12 +336,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "commands" -> showCommands()
             "plans" -> showPlans()
             "smart_planner" -> showSmartPlanner()
-            "options" -> showOptionsDialog()
-            "action_chains" -> showActionChains()
+            "options" -> showOptionsScreen()
+            "action_chains" -> { chainWorkspaceTab = "workflows"; showActionChains() }
+            "chain_library_study", "chain_library_games", "chain_library_work", "chain_library_phone" -> {
+                chainLibraryCategory = tab.removePrefix("chain_library_")
+                chainWorkspaceTab = "library"
+                showActionChains()
+            }
+            "chain_integrations" -> { chainWorkspaceTab = "integrations"; showActionChains() }
+            "chain_assistant" -> { chainWorkspaceTab = "assistant"; showActionChains() }
             "chain_sections" -> showChainSectionsScreen()
             "chain_editor" -> showActionChains()
             "chain_window_styles" -> showChainWindowCustomization()
-            "create_workspace" -> createCommandDialog()
+            "create_workspace" -> showCreateWorkspace()
             "settings" -> showSettings()
             "profile" -> showLocalProfile()
             "voice" -> showVoiceSettings()
@@ -344,12 +364,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun handleNativeBack() {
-        if (nativeBackStack.isNotEmpty()) {
+        hideKeyboard()
+        while (nativeBackStack.isNotEmpty()) {
             val previous = nativeBackStack.removeAt(nativeBackStack.lastIndex)
-            showNativeTab(previous)
-        } else {
-            showConversation()
+            if (previous != currentTab) {
+                showNativeTab(previous)
+                return
+            }
         }
+        showConversation()
     }
 
     @Suppress("DEPRECATION")
@@ -375,7 +398,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
     }
 
-    private fun showOptionsDialog() {
+    private fun showOptionsScreen() {
         currentTab = "options"
         updateSnowControls()
         showNativeContent()
@@ -920,7 +943,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun chainWorkspaceTabButton(title: String, key: String): TextView {
-        val selected = chainWorkspaceTab == key || (key.startsWith("library_") && chainWorkspaceTab == "library" && chainLibraryCategory == key.removePrefix("library_"))
+        val category = key.removePrefix("library_")
+        val targetTab = when {
+            key.startsWith("library_") -> "chain_library_" + category
+            key == "library" -> "chain_library_" + chainLibraryCategory
+            key == "integrations" -> "chain_integrations"
+            key == "assistant" -> "chain_assistant"
+            else -> "action_chains"
+        }
+        val selected = currentTab == targetTab
         return label(title, 10.5f, if (selected) Color.rgb(7, 18, 14) else muted, true).apply {
             gravity = Gravity.CENTER
             includeFontPadding = false
@@ -932,16 +963,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (selected) setTextColor(chainAccent()) else setTextColor(muted)
             setOnClickListener {
                 if (key.startsWith("library_")) {
-                    chainLibraryCategory = key.removePrefix("library_")
+                    chainLibraryCategory = category
                     chainWorkspaceTab = "library"
                 } else chainWorkspaceTab = key
-                showActionChains()
+                val destination = chainNativeTab()
+                if (destination != currentTab) {
+                    pushCurrentNativeScreen()
+                    showActionChains()
+                }
             }
         }
     }
 
     private fun showChainWorkspacePopup() {
-        nativeBackStack.add("action_chains")
+        pushCurrentNativeScreen()
         showChainSectionsScreen()
     }
 
@@ -982,7 +1017,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(label("›", 25f, muted, true))
                 setOnClickListener {
                     chainWorkspaceTab = section.third
-                    nativeBackStack.add("chain_sections")
+                    if (section.third == "library") chainLibraryCategory = "study"
+                    pushCurrentNativeScreen()
                     showActionChains()
                 }
                 isClickable = true
@@ -1375,7 +1411,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showActionChains() {
-        currentTab = "action_chains"
+        currentTab = chainNativeTab()
         chainActivityAnimator?.cancel()
         chainActivityAnimator = null
         chainActivityView = null
@@ -1390,7 +1426,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             addView(chainActionChip("⌄  РАЗДЕЛЫ") { showChainWorkspacePopup() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
             addView(chainActionChip("НАСТРОИТЬ ОКНА") {
-                nativeBackStack.add("action_chains")
+                pushCurrentNativeScreen()
                 showChainWindowCustomization()
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
         }, fullLp(bottom = 13))
@@ -1427,7 +1463,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             "Планы и задачи" -> ({ showPlans() })
                             "Поиск" -> ({ execute("найди информацию в интернете") })
                             "Файлы" -> ({ execute("открой файлы") })
-                            "Локальный AI" -> ({ chainWorkspaceTab = "assistant"; showActionChains() })
+                            "Локальный AI" -> ({ chainWorkspaceTab = "assistant"; pushCurrentNativeScreen(); showActionChains() })
                             "Wi-Fi" -> ({ openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi") })
                             else -> ({ execute("открой музыку") })
                         }
@@ -1580,7 +1616,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun buildChainEditor(existing: JSONObject? = null) {
         chainEditorReturnTab = currentTab
-        nativeBackStack.add(chainEditorReturnTab)
+        pushCurrentNativeScreen()
         currentTab = "chain_editor"
         updateSnowControls()
         showNativeContent()
@@ -2387,9 +2423,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
+    private fun nativeGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
+        orientation = GradientDrawable.Orientation.TL_BR
+        colors = intArrayOf(
+            Color.argb(190, 48, 54, 57),
+            Color.argb(166, 29, 34, 37),
+            Color.argb(148, 17, 21, 24)
+        )
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), Color.argb(72, 235, 242, 245))
+    }
+
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = glass(22)
+        background = if (nativeScroll?.visibility == View.VISIBLE) nativeGlass(22) else glass(22)
         elevation = dp(1).toFloat()
         setPadding(dp(16), dp(16), dp(16), dp(16))
     }
@@ -4948,7 +4995,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         engine.setPitch(0.94f)
     }
 
-    private fun createCommandDialog() {
+    private fun showCreateWorkspace() {
         currentTab = "create_workspace"
         updateSnowControls()
         showNativeContent()
