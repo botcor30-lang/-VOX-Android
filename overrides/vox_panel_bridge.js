@@ -70,6 +70,15 @@
       feed.setAttribute('aria-hidden', active ? 'true' : 'false');
     }
     document.body.classList.toggle('vox-native-screen', !!active);
+    const chatsHamburger = $('burger');
+    if (chatsHamburger) {
+      // The chats drawer belongs to the home/conversation screen only.
+      chatsHamburger.style.setProperty('display', active ? 'none' : 'flex', 'important');
+      chatsHamburger.style.setProperty('visibility', active ? 'hidden' : 'visible', 'important');
+      chatsHamburger.style.setProperty('pointer-events', active ? 'none' : 'auto', 'important');
+      chatsHamburger.setAttribute('aria-hidden', active ? 'true' : 'false');
+      if (active) chatsHamburger.setAttribute('aria-expanded', 'false');
+    }
     document.body.classList.remove('vox-composer-open');
     if (composer && composer !== $('app') && !composer.querySelector('.feed') && !composer.querySelector('nav,[role="navigation"]')) {
       composer.style.display = active ? 'none' : composerOriginalDisplay;
@@ -244,79 +253,30 @@
 
   // Navigation actions are already dispatched by makeNav() in vox_panel.html.
   // Do not wrap select(): doing so dispatches every tab/action twice.
-  // Close the "Ещё" tray reliably after a destination is chosen. The old
-  // tray could remain layered over the page and intercept every subsequent tap.
-  const closeMoreTray = () => {
-    const trigger = Array.from(document.querySelectorAll('button,a,[role="button"],[data-more-trigger]'))
-      .find(node => /^(ещё|еще|more)$/i.test((node.innerText || node.getAttribute('aria-label') || '').trim()));
-    if (trigger) {
-      const controlledId = trigger.getAttribute('aria-controls');
-      const controlled = controlledId ? document.getElementById(controlledId) : null;
-      if (controlled) {
-        controlled.hidden = true;
-        controlled.setAttribute('aria-hidden', 'true');
-        controlled.style.pointerEvents = 'none';
-        controlled.style.visibility = 'hidden';
-        controlled.style.opacity = '0';
-      }
-      trigger.setAttribute('aria-expanded', 'false');
-    }
-    const candidates = new Set(document.querySelectorAll(
-      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,.more-popup,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
-    ));
-    document.querySelectorAll('[class*="more"]').forEach(node => {
-      if (node === trigger || node.closest('nav,[role="navigation"],.bottom-nav,.dock')) return;
-      const name = typeof node.className === 'string' ? node.className : '';
-      if (/(panel|menu|tray|sheet|popup|popover)/i.test(name)) candidates.add(node);
-    });
-    candidates.forEach(node => {
-      if (node === trigger || node.closest('nav,[role="navigation"],.bottom-nav,.dock')) return;
-      node.classList.remove('open', 'active', 'show', 'visible', 'expanded');
-      node.hidden = false;
-      node.setAttribute('aria-hidden', 'true');
-      node.style.pointerEvents = 'none';
-      node.style.visibility = 'hidden';
-      node.style.opacity = '0';
-      node.style.removeProperty('display');
-    });
-    document.querySelectorAll('[data-more-trigger],.more-trigger,.nav-more-trigger').forEach(node => {
-      node.setAttribute('aria-expanded', 'false');
-    });
-  };
+  // Keep the native three-action tray tied to its real navigation element.
+  // The previous generic selector-based closer could affect unrelated controls
+  // and did not reliably close the actual #more navigation tray.
+  const moreTray = $('more');
+  if (moreTray) {
+    moreTray.style.transform = 'translateY(30px)';
+    moreTray.style.transition = 'transform .24s cubic-bezier(.2,.7,.2,1), opacity .24s ease, visibility .24s ease';
+    const trayStyle = document.createElement('style');
+    trayStyle.textContent = '#more.open{transform:translateY(0)!important}#more:not(.open){transform:translateY(30px)!important}.nav-refract-rim,.nav.moving .nav-refract-rim{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+    document.head.append(trayStyle);
+  }
   document.addEventListener('click', event => {
     const target = event.target && event.target.closest
-      ? event.target.closest('button,a,[role="button"],[data-tab],.nav-item')
+      ? event.target.closest('#more .items.base button, #main .items.base button')
       : null;
     if (!target) return;
+    const fromMore = !!target.closest('#more');
     const label = (target.innerText || target.getAttribute('aria-label') || '').trim().toLowerCase();
-    if (label === 'ещё' || label === 'еще' || label === 'more' || target.matches('[data-more-trigger],.more-trigger,.nav-more-trigger')) {
-      window.setTimeout(() => {
-        const expanded = target.getAttribute('aria-expanded') === 'true' ||
-          target.classList.contains('open') || target.classList.contains('active');
-        if (expanded) {
-          document.querySelectorAll(
-            '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,.more-popup,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
-          ).forEach(node => {
-            node.hidden = false;
-            node.style.removeProperty('pointer-events');
-            node.style.removeProperty('visibility');
-            node.style.removeProperty('opacity');
-            node.style.removeProperty('display');
-            node.setAttribute('aria-hidden', 'false');
-          });
-        }
-      }, 0);
-      return;
-    }
-    const inNavigation = target.closest('nav,[role="navigation"],.bottom-nav,.nav-bar,.dock');
-    const insideMore = target.closest(
-      '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
-    );
-    if (insideMore || inNavigation) {
-      window.setTimeout(closeMoreTray, 40);
-    }
+    const isMoreToggle = !fromMore && (label === 'ещё' || label === 'еще' || label === 'more');
+    if (isMoreToggle) return;
+    requestAnimationFrame(() => {
+      if (moreTray) moreTray.classList.remove('open');
+    });
   }, true);
-
 
   $('send').onclick = () => {
     const text = $('text').value.trim();
