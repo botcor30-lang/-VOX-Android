@@ -234,20 +234,38 @@
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      const data = String(reader.result || '');
-      $('app').style.backgroundImage = 'url(' + data + ')';
-      try { localStorage.setItem('vox_panel_bg', data); } catch (_) { toast('Не удалось сохранить фон: недостаточно места'); }
-      $('bgReset').hidden = false;
-      $('bgPop').classList.remove('open');
-      $('bgBtn').setAttribute('aria-expanded', 'false');
-      toast('Фон установлен');
+      const source = String(reader.result || '');
+      const image = new Image();
+      image.onload = () => {
+        // Bound stored wallpaper size so high-resolution phone photos do not
+        // exceed WebView localStorage quota and disappear after restart.
+        const scale = Math.min(1, 1920 / Math.max(image.naturalWidth, image.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+        const context = canvas.getContext('2d');
+        if (!context) { toast('Не удалось обработать изображение'); return; }
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        const data = canvas.toDataURL('image/jpeg', 0.84);
+        $('app').style.backgroundImage = 'url("' + data + '")';
+        $('app').style.backgroundColor = 'transparent';
+        try { localStorage.setItem('vox_panel_bg', data); }
+        catch (_) { toast('Не удалось сохранить фон: недостаточно места'); }
+        $('bgReset').hidden = false;
+        $('bgPop').classList.remove('open');
+        $('bgBtn').setAttribute('aria-expanded', 'false');
+        toast('Фон установлен');
+      };
+      image.onerror = () => toast('Не удалось открыть изображение');
+      image.src = source;
     };
+    reader.onerror = () => toast('Не удалось прочитать изображение');
     reader.readAsDataURL(file);
     event.target.value = '';
   };
   $('bgReset').onclick = () => {
     $('app').style.backgroundImage = 'none';
-    $('app').style.backgroundColor = '#000';
+    $('app').style.backgroundColor = 'transparent';
     try { localStorage.removeItem('vox_panel_bg'); } catch (_) {}
     $('bgFile').value = '';
     $('bgReset').hidden = true;
@@ -277,7 +295,8 @@
   try {
     const background = localStorage.getItem('vox_panel_bg');
     if (background) {
-      $('app').style.backgroundImage = 'url(' + background + ')';
+      $('app').style.backgroundImage = 'url("' + background + '")';
+      $('app').style.backgroundColor = 'transparent';
       $('bgReset').hidden = false;
     }
   } catch (_) {}
