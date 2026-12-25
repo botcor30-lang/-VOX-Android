@@ -158,22 +158,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Draw the selected wallpaper behind both Android system bars while
         // keeping app content inside their safe area.
         root.setOnApplyWindowInsetsListener { view, insets ->
-            val topInset: Int
-            val bottomInset: Int
-            if (Build.VERSION.SDK_INT >= 30) {
-                val bars = insets.getInsets(
+            @Suppress("DEPRECATION")
+            val topInset = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(
                     android.view.WindowInsets.Type.statusBars() or
                         android.view.WindowInsets.Type.navigationBars()
-                )
-                topInset = bars.top
-                bottomInset = bars.bottom
-            } else {
-                @Suppress("DEPRECATION")
-                run {
-                    topInset = insets.systemWindowInsetTop
-                    bottomInset = insets.systemWindowInsetBottom
-                }
-            }
+                ).top
+            } else insets.systemWindowInsetTop
+            @Suppress("DEPRECATION")
+            val bottomInset = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(
+                    android.view.WindowInsets.Type.statusBars() or
+                        android.view.WindowInsets.Type.navigationBars()
+                ).bottom
+            } else insets.systemWindowInsetBottom
             view.setPadding(0, topInset, 0, bottomInset)
             insets
         }
@@ -314,7 +312,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 lp.leftMargin = dp(12)
                 lp.rightMargin = dp(12)
                 lp.topMargin = dp(78)
-                lp.bottomMargin = dp(112)
+                lp.bottomMargin = dp(86)
                 lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
             }
