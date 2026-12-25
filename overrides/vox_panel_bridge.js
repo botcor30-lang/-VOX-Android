@@ -25,7 +25,7 @@
   // leaving the approved navigation dock visible and interactive.
   const backdropStyle = document.createElement('style');
   backdropStyle.id = 'vox-native-backdrop';
-  backdropStyle.textContent = 'html,body{background:transparent!important}.app{background-color:transparent!important}';
+  backdropStyle.textContent = 'html,body{background:transparent!important}.app{background-color:transparent!important}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}';
   document.head.append(backdropStyle);
   window.voxSetNativeScreen = active => {
     const feed = document.querySelector('.feed');
@@ -50,6 +50,7 @@
     button.setAttribute('aria-label', active ? 'Остановить голосовой ввод' : 'Голосовой ввод');
   };
   window.voxBeginThinking = () => {
+    window.__voxThinking = true;
     const feed = $('feedInner');
     if (!feed || feed.querySelector('.vox-thinking')) return;
     const item = document.createElement('p');
@@ -70,6 +71,7 @@
     }, 90000);
   };
   window.voxEndThinking = () => {
+    window.__voxThinking = false;
     clearTimeout(window.__voxThinkingTimer);
     const item = $('feedInner') && $('feedInner').querySelector('.vox-thinking');
     if (item) item.remove();
@@ -87,6 +89,7 @@
       item.textContent = String(message.text || '');
       feed.append(item);
     });
+    if (window.__voxThinking) window.voxBeginThinking();
     const scroller = document.querySelector('.feed');
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   }
