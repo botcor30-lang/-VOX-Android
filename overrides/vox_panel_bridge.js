@@ -50,16 +50,8 @@
     homeMenu.style.display = 'flex';
     homeMenu.style.visibility = 'visible';
     homeMenu.style.pointerEvents = 'auto';
-    homeMenu.onclick = event => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (api() && typeof api().openChats === 'function') {
-        api().openChats();
-        homeMenu.setAttribute('aria-expanded', 'true');
-      } else {
-        toast('История чатов временно недоступна');
-      }
-    };
+    // Keep the approved HTML click handler. It toggles #side in-place,
+    // preserving the exact left drawer layout and chat list from the HTML.
     appRoot.append(homeMenu);
   }
 
