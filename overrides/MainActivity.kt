@@ -118,8 +118,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ensureBundledRollbackBackup()
-        window.statusBarColor = bg
-        window.navigationBarColor = bg
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        @Suppress("DEPRECATION")
+        run {
+            window.decorView.systemUiVisibility =
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
         window.setSoftInputMode(
             android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
                 android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -148,6 +155,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(0, 0, 0, 0)
         }
         rootView = root
+        // Draw the selected wallpaper behind both Android system bars while
+        // keeping app content inside their safe area.
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val topInset: Int
+            val bottomInset: Int
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(
+                    android.view.WindowInsets.Type.statusBars() or
+                        android.view.WindowInsets.Type.navigationBars()
+                )
+                topInset = bars.top
+                bottomInset = bars.bottom
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    topInset = insets.systemWindowInsetTop
+                    bottomInset = insets.systemWindowInsetBottom
+                }
+            }
+            view.setPadding(0, topInset, 0, bottomInset)
+            insets
+        }
         val frame = FrameLayout(this)
         val web = WebView(this)
         voxWebView = web
@@ -165,6 +194,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         web.addJavascriptInterface(VoxJsBridge(), "VOX")
         web.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                // Hide the startup hamburger before the first committed frame is shown.
+                view?.evaluateJavascript(
+                    "(function(){var s=document.getElementById('vox-hide-startup-menu')||document.createElement('style');s.id='vox-hide-startup-menu';s.textContent='#burger,.burger,[data-role=\\\"hamburger\\\"]{display:none!important;visibility:hidden!important;pointer-events:none!important}';if(!s.parentNode)document.head.appendChild(s);var b=document.getElementById('burger');if(b){b.hidden=true;b.setAttribute('aria-hidden','true')}})()",
+                    null
+                )
+            }
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 webUiReady = true
@@ -277,7 +314,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 lp.leftMargin = dp(12)
                 lp.rightMargin = dp(12)
                 lp.topMargin = dp(78)
-                lp.bottomMargin = dp(58)
+                lp.bottomMargin = dp(112)
                 lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
             }
@@ -686,12 +723,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(12))
         }
-        top.addView(label("☰", 23f, white, true).apply {
-            gravity = Gravity.CENTER
-            background = selectableGlass()
-            setPadding(dp(13), dp(8), dp(13), dp(8))
-            setOnClickListener { showChatDrawer() }
-        })
+        // The global hamburger control is intentionally removed.
         val topSpacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
@@ -2451,12 +2483,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         orientation = GradientDrawable.Orientation.TL_BR
         // Clear, lightly frosted glass. The user's wallpaper remains visible through it.
         colors = intArrayOf(
-            Color.argb(30, 255, 255, 255),
-            Color.argb(22, 248, 250, 252),
-            Color.argb(16, 238, 244, 248)
+            Color.argb(12, 104, 96, 116),
+            Color.argb(8, 92, 84, 104),
+            Color.argb(5, 76, 70, 88)
         )
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(92, 255, 255, 255))
+        // No outline: keep the glass edge completely clean and unobtrusive.
     }
 
     private fun card() = LinearLayout(this).apply {
