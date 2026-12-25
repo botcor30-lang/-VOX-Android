@@ -721,7 +721,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(12))
         }
-        // The global hamburger control is intentionally removed.
+        // Dedicated chat-history entry replaces the removed hamburger menu.
+        top.addView(actionChip("ЧАТЫ") { showChatDrawer() }, LinearLayout.LayoutParams(dp(76), dp(40)).apply {
+            rightMargin = dp(8)
+        })
         val topSpacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
