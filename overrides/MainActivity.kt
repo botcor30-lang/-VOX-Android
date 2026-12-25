@@ -3759,18 +3759,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
-        body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "image/*"
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
-            }
-            try {
-                startActivityForResult(intent, 914)
-            } catch (_: Exception) {
-                Toast.makeText(this, "Не удалось открыть галерею", Toast.LENGTH_SHORT).show()
-            }
-        }, fullLp(bottom = 7))
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
         body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
         body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
