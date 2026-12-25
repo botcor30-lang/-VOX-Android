@@ -218,6 +218,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         frame.addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))
         root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        applyBackdrop()
         root.isFocusableInTouchMode = true
         root.requestFocus()
         web.loadUrl("file:///android_asset/vox_panel.html")
