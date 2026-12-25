@@ -1653,21 +1653,50 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setStatus("В цепочке есть неподдерживаемая команда. Измени сценарий.")
             return
         }
-        val summary = commands.mapIndexed { index, command -> (index + 1).toString() + ". " + command }.joinToString("\n")
-        AlertDialog.Builder(this).setTitle("Запустить сценарий?")
-            .setMessage(chain.optString("title", "Моя цепочка") + "\n\n" + summary + "\n\nVOX выполнит шаги последовательно.")
-            .setNegativeButton("ОТМЕНА", null)
-            .setPositiveButton("ЗАПУСТИТЬ") { _, _ ->
-                val token = System.currentTimeMillis().toString()
-                activeChainRunToken = token
-                activeChainCommands = commands
-                activeChainIndex = 0
-                chainWaitingForAi = false
-                prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
-                saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
-                setStatus(chainActivityHint(commands.first()))
-                runActionChainStep(commands, 0, token)
-            }.show()
+        body.findViewWithTag<View>("chain_run_confirmation")?.let { body.removeView(it) }
+        val confirmation = LinearLayout(this).apply {
+            tag = "chain_run_confirmation"
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(205, 43, 51, 51), Color.argb(188, 19, 25, 26))).apply {
+                cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.argb(90, 255, 255, 255))
+            }
+            elevation = dp(5).toFloat()
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            addView(label("ЗАПУСК ЦЕПОЧКИ", 9f, accent, true))
+            addView(label(chain.optString("title", "Моя цепочка"), 17f, white, true).apply {
+                setPadding(0, dp(5), 0, dp(7))
+            })
+            val summary = commands.mapIndexed { index, command ->
+                (index + 1).toString() + ". " + command
+            }.joinToString("\n")
+            addView(label(summary, 11f, muted).apply { setPadding(0, 0, 0, dp(13)) })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(actionChip("ОТМЕНА") {
+                    this@apply.animate().alpha(0f).setDuration(140).withEndAction {
+                        body.removeView(this@apply)
+                    }.start()
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
+                addView(actionChip("ЗАПУСТИТЬ") {
+                    val token = System.currentTimeMillis().toString()
+                    activeChainRunToken = token
+                    activeChainCommands = commands
+                    activeChainIndex = 0
+                    chainWaitingForAi = false
+                    prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
+                    saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
+                    setStatus(chainActivityHint(commands.first()))
+                    body.removeView(this@apply)
+                    runActionChainStep(commands, 0, token)
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+            })
+        }
+        body.addView(confirmation, 0, fullLp(bottom = 12))
+        confirmation.alpha = 0f
+        confirmation.translationY = dp(8).toFloat()
+        confirmation.animate().alpha(1f).translationY(0f).setDuration(190).start()
     }
 
     private fun runActionChainStep(commands: List<String>, index: Int, runToken: String) {
