@@ -103,21 +103,8 @@
     });
   };
 
-  const mainSelect = mainCtrl.select.bind(mainCtrl);
-  mainCtrl.select = index => {
-    mainSelect(index);
-    const key = ['chat', 'cmd', 'plan', 'smart', 'more'][index];
-    if (key && key !== 'more' && api()) api().navigate(key);
-  };
-  const moreSelect = moreCtrl.select.bind(moreCtrl);
-  moreCtrl.select = index => {
-    moreSelect(index);
-    const key = ['chain', 'add', 'gear'][index];
-    if (!api()) return;
-    if (key === 'chain') api().showChains();
-    else if (key === 'add') api().createCommand();
-    else if (key === 'gear') api().showOptions();
-  };
+  // Navigation actions are already dispatched by makeNav() in vox_panel.html.
+  // Do not wrap select(): doing so dispatches every tab/action twice.
 
   $('send').onclick = () => {
     const text = $('text').value.trim();
