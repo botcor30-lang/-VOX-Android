@@ -263,6 +263,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(pageTitleView, LinearLayout.LayoutParams(0, -2, 1f))
             addView(label("VOX", 9f, muted, true))
         }
+        // The home WebView must start at the top; native back/title chrome is for internal pages only.
+        pageHeader.visibility = View.GONE
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(12))
@@ -3756,7 +3758,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.removeAllViews()
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
-        body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -3770,6 +3771,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 Toast.makeText(this, "Не удалось открыть галерею", Toast.LENGTH_SHORT).show()
             }
         }, fullLp(bottom = 7))
+        body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
         body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
         body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
             prefs.edit().remove("style_wallpaper_uri").apply()
