@@ -3486,9 +3486,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .putBoolean("ai_concise", concise.isChecked)
                 .apply()
             Toast.makeText(this, "Настройки общения сохранены", Toast.LENGTH_SHORT).show()
-            showSettings()
+            handleNativeBack()
         }, fullLp(bottom = 8))
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp())
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { handleNativeBack() }, fullLp())
         animateScreen()
     }
 
@@ -3603,7 +3603,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 buildUi()
                 setStatus("Расположение кнопок сохранено")
             }, fullLp(bottom = 7))
-            body.addView(actionChip("ОТМЕНИТЬ") { showStyles() }, fullLp(bottom = 7))
+            body.addView(actionChip("ОТМЕНИТЬ") { handleNativeBack() }, fullLp(bottom = 7))
             animateScreen()
         }
         render()
@@ -3617,7 +3617,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("ПЕРСОНАЛИЗАЦИЯ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(8)) })
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
-        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { showButtonCustomization() }, fullLp(bottom = 10))
+        body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
 
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(actionChip("ВЫБРАТЬ ФОТО ИЗ ГАЛЕРЕИ") {
@@ -3762,7 +3762,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             applyBackdrop()
             showStyles()
         }, fullLp(top = 12, bottom = 8))
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 6))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { handleNativeBack() }, fullLp(top = 6))
         animateScreen()
     }
 
