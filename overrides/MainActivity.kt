@@ -202,7 +202,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
             setPadding(dp(16), dp(12), dp(16), dp(22))
-            background = ColorDrawable(Color.TRANSPARENT)
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
             visibility = View.GONE
         }
         pageHeader = LinearLayout(this).apply {
