@@ -81,7 +81,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         get() = prefs.getInt("style_accent", Color.rgb(170, 207, 207))
     private lateinit var body: LinearLayout
     private lateinit var rootView: LinearLayout
-    private lateinit var pageRoot: LinearLayout
     private lateinit var pageHeader: LinearLayout
     private lateinit var pageTitleView: TextView
     private val nativeBackStack = ArrayList<String>()
