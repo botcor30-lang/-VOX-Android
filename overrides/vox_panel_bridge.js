@@ -74,6 +74,17 @@
       }
     });
 
+    // Remove the visible text labels from the old top strip as well.
+    // The hamburger is moved to #app above, so it remains independent.
+    document.querySelectorAll('body *').forEach(node => {
+      if (node === homeMenu || node.contains(homeMenu) || node.children.length > 0) return;
+      const label = (node.textContent || '').replace(/\\s+/g, ' ').trim();
+      const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+      if (rect && rect.top < 150 && rect.height <= 64 && /^(vox|чаты|vox чаты|чаты vox)$/i.test(label)) {
+        node.style.setProperty('display', 'none', 'important');
+        node.setAttribute('aria-hidden', 'true');
+      }
+    });
     // Remove standalone VOX brand marks in the top strip, not app controls.
     document.querySelectorAll('.vox-logo,#vox-logo,[data-brand="vox"],.brand-logo').forEach(node => {
       if (node !== homeMenu && !node.contains(homeMenu)) {
