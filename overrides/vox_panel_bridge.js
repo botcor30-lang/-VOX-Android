@@ -322,12 +322,12 @@
     candidates.forEach(node => {
       if (node === trigger || node.closest('nav,[role="navigation"],.bottom-nav,.dock')) return;
       node.classList.remove('open', 'active', 'show', 'visible', 'expanded');
-      node.hidden = true;
+      node.hidden = false;
       node.setAttribute('aria-hidden', 'true');
       node.style.pointerEvents = 'none';
       node.style.visibility = 'hidden';
       node.style.opacity = '0';
-      node.style.display = 'none';
+      node.style.removeProperty('display');
     });
     document.querySelectorAll('[data-more-trigger],.more-trigger,.nav-more-trigger').forEach(node => {
       node.setAttribute('aria-expanded', 'false');
@@ -339,7 +339,25 @@
       : null;
     if (!target) return;
     const label = (target.innerText || target.getAttribute('aria-label') || '').trim().toLowerCase();
-    if (label === 'ещё' || label === 'еще' || label === 'more') return;
+    if (label === 'ещё' || label === 'еще' || label === 'more' || target.matches('[data-more-trigger],.more-trigger,.nav-more-trigger')) {
+      window.setTimeout(() => {
+        const expanded = target.getAttribute('aria-expanded') === 'true' ||
+          target.classList.contains('open') || target.classList.contains('active');
+        if (expanded) {
+          document.querySelectorAll(
+            '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,.more-popup,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
+          ).forEach(node => {
+            node.hidden = false;
+            node.style.removeProperty('pointer-events');
+            node.style.removeProperty('visibility');
+            node.style.removeProperty('opacity');
+            node.style.removeProperty('display');
+            node.setAttribute('aria-hidden', 'false');
+          });
+        }
+      }, 0);
+      return;
+    }
     const inNavigation = target.closest('nav,[role="navigation"],.bottom-nav,.nav-bar,.dock');
     const insideMore = target.closest(
       '[data-more-panel],.more-panel,.more-menu,.nav-more-menu,.more-tray,.more-sheet,[role="menu"],[class*="more-panel"],[class*="more-menu"],[class*="more-tray"],[class*="more-sheet"]'
