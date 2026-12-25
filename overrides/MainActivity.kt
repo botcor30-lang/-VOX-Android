@@ -1535,7 +1535,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         addView(chainActionChip("+ СОЗДАТЬ СЦЕНАРИЙ") { createActionChainDialog() }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
-                        addView(chainActionChip("ИНТЕГРАЦИИ") { chainWorkspaceTab = "integrations"; showActionChains() }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                        addView(chainActionChip("ИНТЕГРАЦИИ") {
+                            chainWorkspaceTab = "integrations"
+                            pushCurrentNativeScreen()
+                            showActionChains()
+                        }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
                     }, fullLp(top = 13))
                 }, fullLp(bottom = 13))
                 if (count == 0) {
@@ -2915,7 +2919,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
-                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
+                    else if (currentTab == "chain_assistant") showActionChains()
                     if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
                     continueChainAfterAi()
                     promptHandler.postDelayed({
@@ -2939,7 +2943,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, message)
                     appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
-                    else if (currentTab == "action_chains" && chainWorkspaceTab == "assistant") showActionChains()
+                    else if (currentTab == "chain_assistant") showActionChains()
                     continueChainAfterAi()
                 }
             }
