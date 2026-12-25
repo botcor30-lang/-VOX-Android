@@ -25,34 +25,18 @@
   // leaving the approved navigation dock visible and interactive.
   const backdropStyle = document.createElement('style');
   backdropStyle.id = 'vox-native-backdrop';
-  backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}#burger{display:flex!important;visibility:visible!important;pointer-events:auto!important;position:absolute!important;top:10px!important;left:12px!important;z-index:10001!important;width:42px!important;height:42px!important;border-radius:50%!important;align-items:center!important;justify-content:center!important;background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;box-shadow:0 6px 20px rgba(0,0,0,.24)!important}#burger b{left:12px!important}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
+  backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}#burger,.burger,[data-role=hamburger],[aria-label*=menu i]{display:none!important;visibility:hidden!important;pointer-events:none!important}#burger b{left:12px!important}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
   document.head.append(backdropStyle);
-  // Keep the original compact menu control, but detach it from the old
-  // branded toolbar. The toolbar/logo itself is removed; the menu opens the
-  // existing native chat drawer (no extra "ЧАТЫ" button is added).
+  // All hamburger/menu buttons are intentionally hidden. Do not relocate,
+  // recreate, or attach a replacement button; the existing chat drawer code remains intact.
   const homeMenu = $('burger');
   const appRoot = $('app');
-  let oldBrandBar = null;
-  for (let node = homeMenu, depth = 0; node && node !== appRoot && depth < 6; node = node.parentElement, depth++) {
-    const label = (node.innerText || node.textContent || '').replace(/\s+/g, ' ').trim();
-    const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
-    const hasNavigation = !!node.querySelector?.('nav,[role="navigation"],.bottom-nav,.dock');
-    if (/\bVOX\b/i.test(label) && rect && rect.top < 150 && rect.height <= 120 && !hasNavigation) {
-      oldBrandBar = node;
-      break;
-    }
-  }
-  if (homeMenu && appRoot) {
-    homeMenu.hidden = false;
-    homeMenu.removeAttribute('aria-hidden');
-    homeMenu.tabIndex = 0;
-    homeMenu.setAttribute('aria-label', 'Открыть чаты');
-    homeMenu.style.display = 'flex';
-    homeMenu.style.visibility = 'visible';
-    homeMenu.style.pointerEvents = 'auto';
-    // Keep the approved HTML click handler. It toggles #side in-place,
-    // preserving the exact left drawer layout and chat list from the HTML.
-    appRoot.append(homeMenu);
+  if (homeMenu) {
+    homeMenu.hidden = true;
+    homeMenu.setAttribute('aria-hidden', 'true');
+    homeMenu.style.setProperty('display', 'none', 'important');
+    homeMenu.style.setProperty('visibility', 'hidden', 'important');
+    homeMenu.style.setProperty('pointer-events', 'none', 'important');
   }
 
   const removeOldHomeBranding = () => {
@@ -75,7 +59,7 @@
     });
 
     // Remove the visible text labels from the old top strip as well.
-    // The hamburger is moved to #app above, so it remains independent.
+    // Remove legacy top-strip text labels; no menu control is retained.
     document.querySelectorAll('body *').forEach(node => {
       if (node === homeMenu || node.contains(homeMenu) || node.children.length > 0) return;
       const label = (node.textContent || '').replace(/\\s+/g, ' ').trim();
