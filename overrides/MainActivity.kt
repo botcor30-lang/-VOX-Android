@@ -3402,7 +3402,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("Выбор модели не запускает загрузку автоматически. Нажми «Установить после выбора». Для загрузки нужен интернет и свободное место.", 10f, muted).apply {
             setPadding(dp(2), dp(8), dp(2), dp(10))
         })
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 4))
+        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { handleNativeBack() }, fullLp(top = 4))
         animateScreen()
     }
 
@@ -4103,14 +4103,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
             addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Обои из галереи, цвета сообщений, акцент и прозрачность.", 12f, muted))
-            setOnClickListener { showStyles() }
+            setOnClickListener { nativeBackStack.add("settings"); showStyles() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
         body.addView(card().apply {
             addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
             addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            setOnClickListener { showInterfaceCustomization() }
+            setOnClickListener { nativeBackStack.add("settings"); showInterfaceCustomization() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
@@ -4118,7 +4118,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("ОБЩЕНИЕ С VOX", 9f, muted, true))
             addView(label("Характер и стиль ответов", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Режим собеседника, тон, мат и длина ответов.", 12f, muted))
-            setOnClickListener { showAiPersonalitySettings() }
+            setOnClickListener { nativeBackStack.add("settings"); showAiPersonalitySettings() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
@@ -4126,7 +4126,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("ЛОКАЛЬНЫЙ ИИ", 9f, muted, true))
             addView(label("Модели на телефоне", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Выбери модель от компактной до мощной. Скачивание запускается отдельно после выбора.", 12f, muted))
-            setOnClickListener { showLocalModels() }
+            setOnClickListener { nativeBackStack.add("settings"); showLocalModels() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
@@ -4134,7 +4134,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("ГОЛОС", 9f, muted, true))
             addView(label("Голос и озвучка", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Выбор системного голоса и проверка звучания.", 12f, muted))
-            setOnClickListener { showVoiceSettings() }
+            setOnClickListener { nativeBackStack.add("settings"); showVoiceSettings() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
@@ -4142,7 +4142,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(label("ПОИСК", 9f, muted, true))
             addView(label("Поиск по всей истории", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
             addView(label("Найди сообщения во всех чатах и записи команд на этом телефоне.", 12f, muted))
-            setOnClickListener { showHistorySearch() }
+            setOnClickListener { nativeBackStack.add("settings"); showHistorySearch() }
             isClickable = true
             isFocusable = true
         }, fullLp(bottom = 10))
