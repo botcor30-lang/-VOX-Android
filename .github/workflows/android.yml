@@ -41,6 +41,16 @@ jobs:
           mkdir -p /tmp/vox/VOX_Android/app/src/main/assets
           base64 -d overrides/vox_panel.html.gz.b64 | gzip -dc > /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
           test -s /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
+          cp overrides/vox_panel_bridge.js /tmp/vox/VOX_Android/app/src/main/assets/vox_panel_bridge.js
+          python3 - <<'PY'
+          from pathlib import Path
+          page = Path('/tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html')
+          html = page.read_text(encoding='utf-8')
+          tag = '<script src="vox_panel_bridge.js"></script>'
+          if tag not in html:
+              html = html.replace('</body>', tag + '\\n</body>')
+          page.write_text(html, encoding='utf-8')
+          PY
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
       - name: Bundle previous signed APK for first-run rollback
