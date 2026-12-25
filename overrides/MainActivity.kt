@@ -629,6 +629,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         homePromptView = null
         refreshHomePrompt()
         if (voxWebView != null) {
+            pageHeader.visibility = View.GONE
             nativeScroll?.visibility = View.GONE
             voxWebView?.visibility = View.VISIBLE
             val lp = nativeScroll?.layoutParams as? FrameLayout.LayoutParams
