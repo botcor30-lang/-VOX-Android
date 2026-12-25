@@ -48,7 +48,7 @@ jobs:
           html = page.read_text(encoding='utf-8')
           tag = '<script src="vox_panel_bridge.js"></script>'
           if tag not in html:
-              html = html.replace('</body>', tag + '\\n</body>')
+              html = html.replace('</body>', tag + '\n</body>')
           page.write_text(html, encoding='utf-8')
           PY
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
