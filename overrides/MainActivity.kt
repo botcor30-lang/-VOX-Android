@@ -317,7 +317,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 lp.leftMargin = dp(12)
                 lp.rightMargin = dp(12)
                 lp.topMargin = dp(78)
-                lp.bottomMargin = dp(86)
+                lp.bottomMargin = dp(210) // Keep the complete WebView dock, including the upper 'Ещё' tray, above this overlay
                 lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
             }
