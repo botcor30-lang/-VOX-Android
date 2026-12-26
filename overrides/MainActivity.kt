@@ -253,25 +253,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             elevation = 0f
             visibility = View.GONE
         }
-        pageHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = nativeGlass(20)
-            elevation = dp(4).toFloat()
-            setPadding(dp(12), dp(9), dp(15), dp(9))
-            addView(label("‹", 29f, white, true).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(5), 0, dp(12), 0)
-                setOnClickListener { handleNativeBack() }
-            })
-            pageTitleView = label("VOX", 18f, white, true).apply {
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            addView(pageTitleView, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(label("VOX", 9f, muted, true))
-        }
-        // The home WebView must start at the top; native back/title chrome is for internal pages only.
-        pageHeader.visibility = View.GONE
+        // Internal screens use the available workspace directly. No redundant
+        // back-arrow/title bar is inserted above every tab.
+        pageHeader = LinearLayout(this)
+        pageTitleView = label("", 18f, white, true)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 0, 0, dp(12))
@@ -281,7 +266,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         frame.addView(pageScroll, FrameLayout.LayoutParams(-1, -1).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
-            topMargin = dp(78)
+            topMargin = dp(12)
             bottomMargin = 0
             gravity = Gravity.TOP
         })
@@ -318,11 +303,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val lp = scroll.layoutParams as? FrameLayout.LayoutParams
             if (lp != null) {
                 lp.width = ViewGroup.LayoutParams.MATCH_PARENT
-                // Fill the complete workspace between the page header and bottom navigation.
+                // Fill the workspace without reserving space for the removed back header.
                 lp.height = ViewGroup.LayoutParams.MATCH_PARENT
                 lp.leftMargin = dp(12)
                 lp.rightMargin = dp(12)
-                lp.topMargin = dp(78)
+                lp.topMargin = dp(12)
                 lp.bottomMargin = dp(210) // Keep the complete WebView dock, including the upper 'Ещё' tray, above this overlay
                 lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
@@ -332,11 +317,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             scroll.visibility = View.VISIBLE
             scroll.bringToFront()
         }
-        pageHeader.visibility = View.VISIBLE
-        pageTitleView.text = nativePageTitle(currentTab)
-        pageHeader.alpha = 0f
-        pageHeader.bringToFront()
-        pageHeader.animate().alpha(1f).setDuration(150L).start()
     }
 
     private fun nativePageTitle(tab: String): String = when (tab) {
@@ -497,11 +477,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 elevation = dp(2).toFloat()
                 addView(label(item.third, 21f, accent, true).apply {
                     gravity = Gravity.CENTER
-                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(Color.argb(45, 205, 216, 212), Color.argb(17, 100, 112, 109))).apply {
-                        shape = GradientDrawable.OVAL
-                        setStroke(dp(1), Color.argb(78, 238, 244, 238))
-                    }
+                    background = nativeGlass(21)
                 }, LinearLayout.LayoutParams(dp(42), dp(42)))
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -911,7 +887,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             renderSchedule(buildSmartSchedule())
             setStatus("Расписание пересчитано локально")
         }, fullLp(top = 12))
-        body.addView(actionChip("← К ПЛАНАМ") { showPlans() }, fullLp(top = 8))
         animateScreen()
     }
 
@@ -1073,11 +1048,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             body.addView(card().apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.argb(175, 42, 49, 50), Color.argb(145, 18, 23, 24))).apply {
-                    cornerRadius = dp(19).toFloat()
-                    setStroke(dp(1), Color.argb(68, 255, 255, 255))
-                }
+                background = nativeGlass(19)
                 addView(LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(label(section.first, 16f, white, true))
@@ -1357,7 +1328,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .remove("chain_window_pattern_opacity").remove("chain_window_pattern").remove("chain_window_gradient").apply()
             showChainWindowCustomization()
         }, fullLp(bottom = 7))
-        body.addView(actionChip("НАЗАД К ЦЕПЯМ") { showActionChains() }, fullLp(bottom = 7))
         animateScreen()
     }
 
@@ -1963,7 +1933,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         body.addView(field, fullLp(bottom = 12))
         body.addView(results, fullLp())
-        body.addView(actionChip("← К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 12))
         render("")
         animateScreen()
     }
@@ -3873,7 +3842,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("Выбор модели не запускает загрузку автоматически. Нажми «Установить после выбора». Для загрузки нужен интернет и свободное место.", 10f, muted).apply {
             setPadding(dp(2), dp(8), dp(2), dp(10))
         })
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { handleNativeBack() }, fullLp(top = 4))
         animateScreen()
     }
 
@@ -3959,7 +3927,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             Toast.makeText(this, "Настройки общения сохранены", Toast.LENGTH_SHORT).show()
             handleNativeBack()
         }, fullLp(bottom = 8))
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { handleNativeBack() }, fullLp())
         animateScreen()
     }
 
@@ -4224,7 +4191,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             applyBackdrop()
             showStyles()
         }, fullLp(top = 12, bottom = 8))
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { handleNativeBack() }, fullLp(top = 6))
         animateScreen()
     }
 
@@ -5109,7 +5075,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.edit().remove("font_family").remove("font_style").remove("font_color_index").remove("font_scale").apply()
             applyTypography(rootView); showInterfaceCustomization()
         }, fullLp(top = 4, bottom = 8))
-        body.addView(actionChip("← НАЗАД К НАСТРОЙКАМ") { showSettings() }, fullLp(top = 8))
         animateScreen()
     }
 
