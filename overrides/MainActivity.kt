@@ -217,7 +217,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val az = z - gravityZ
             snowTiltX = (gravityX / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
             snowTiltY = (gravityY / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-            snowOverlay?.setDeviceMotion(snowTiltX, snowTiltY)
+            snowOverlay?.setDeviceMotion(snowTiltX, snowTiltY, ax, ay)
             val magnitude = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
             val now = android.os.SystemClock.elapsedRealtime()
             // One clear acceleration peak is enough; cooldown filters duplicate callbacks.
@@ -4945,9 +4945,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             invalidate()
         }
 
-        fun setDeviceMotion(x: Float, y: Float) {
+        fun setDeviceMotion(x: Float, y: Float, impulseX: Float = 0f, impulseY: Float = 0f) {
             tiltX = x.coerceIn(-1f, 1f)
             tiltY = y.coerceIn(-1f, 1f)
+            if (!shakeCleared && (kotlin.math.abs(impulseX) > 0.15f || kotlin.math.abs(impulseY) > 0.15f)) {
+                flakes.forEach { flake ->
+                    flake.vx = (flake.vx + impulseX.coerceIn(-8f, 8f) * 0.35f).coerceIn(-190f, 190f)
+                    flake.vy = (flake.vy + impulseY.coerceIn(-8f, 8f) * 0.35f).coerceIn(-190f, 190f)
+                }
+            }
         }
 
         fun clearAllSnow() {
