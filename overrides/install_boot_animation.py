@@ -65,5 +65,71 @@ replace_once(
     'readiness-gate'
 )
 
+# Force the Android launch window itself to black, before Activity content exists.
+replace_once(
+    '        super.onCreate(savedInstanceState)\\n',
+    '        super.onCreate(savedInstanceState)\\n'
+    '        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))\\n'
+    '        window.statusBarColor = android.graphics.Color.BLACK\\n'
+    '        window.navigationBarColor = android.graphics.Color.BLACK\\n',
+    'black-launch-window'
+)
+
+# Keep the splash/boot overlay black through its fade, then restore the app's
+# transparent edge-to-edge bars so the saved VOX wallpaper is visible again.
+replace_once(
+    '                voxBootOverlay = null\\n',
+    '                voxBootOverlay = null\\n'
+    '                window.statusBarColor = android.graphics.Color.TRANSPARENT\\n'
+    '                window.navigationBarColor = android.graphics.Color.TRANSPARENT\\n'
+    '                applyBackdrop()\\n',
+    'restore-user-backdrop-after-boot'
+)
+
 main.write_text(s, encoding="utf-8")
-print("VOX boot animation integrated into MainActivity")
+
+# Patch the launch Activity theme as well: Android draws this before onCreate,
+# so a runtime-only background change cannot prevent the first-frame flash.
+import re
+import xml.etree.ElementTree as ET
+
+manifest = next(root.parents[3].glob("**/AndroidManifest.xml"), None)
+if manifest is None:
+    manifest = next(root.glob("../../../../**/AndroidManifest.xml"), None)
+if manifest is not None:
+    ns = "{http://schemas.android.com/apk/res/android}"
+    tree = ET.parse(manifest)
+    app = tree.getroot().find("application")
+    theme_names = set()
+    if app is not None:
+        for node in [app] + list(app.findall("activity")):
+            theme = node.get(ns + "theme")
+            if theme and theme.startswith("@style/"):
+                theme_names.add(theme.split("/", 1)[1])
+    res = manifest.parent / "res"
+    values_files = list((res / "values").glob("*.xml")) if (res / "values").exists() else []
+    for values_file in values_files:
+        try:
+            xml = ET.parse(values_file)
+            changed = False
+            for style in xml.getroot().findall("style"):
+                if style.get("name") not in theme_names:
+                    continue
+                for item_name, item_value in [
+                    ("android:windowBackground", "#000000"),
+                    ("android:statusBarColor", "#000000"),
+                    ("android:navigationBarColor", "#000000"),
+                    ("android:windowLightStatusBar", "false"),
+                    ("android:windowLightNavigationBar", "false")
+                ]:
+                    item = next((x for x in style.findall("item") if x.get("name") == item_name), None)
+                    if item is None:
+                        item = ET.SubElement(style, "item", {"name": item_name})
+                    item.text = item_value
+                changed = True
+            if changed:
+                xml.write(values_file, encoding="utf-8", xml_declaration=True)
+        except ET.ParseError:
+            continue
+
+print("VOX boot animation integrated with a black launch window and post-boot wallpaper restore")
