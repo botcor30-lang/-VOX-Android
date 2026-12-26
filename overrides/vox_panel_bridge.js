@@ -254,28 +254,6 @@
   // The navigation uses pointer capture, so the generated click can be retargeted
   // to the nav container. Listen to pointerup on the actual tray instead.
   const moreTray = $('more');
-  // Add a dedicated library entry to the existing More tray without touching
-  // the approved bottom navigation dock or the home composer model button.
-  if (moreTray && !moreTray.querySelector('.vox-more-library-item')) {
-    const host = moreTray.querySelector('.items') || moreTray;
-    const libraryButton = document.createElement('button');
-    libraryButton.type = 'button';
-    libraryButton.className = 'vox-more-library-item';
-    libraryButton.setAttribute('aria-label', 'Библиотека ИИ');
-    libraryButton.innerHTML = '<span class="vox-more-library-symbol" aria-hidden="true">◈</span><span>Библиотека ИИ</span>';
-    libraryButton.addEventListener('pointerup', event => {
-      event.preventDefault();
-      event.stopPropagation();
-      if (api() && typeof api().showModelLibrary === 'function') api().showModelLibrary();
-      else toast('Библиотека ИИ пока недоступна');
-      moreTray.classList.remove('open');
-      requestAnimationFrame(syncMoreState);
-    }, true);
-    host.appendChild(libraryButton);
-    const libraryStyle = document.createElement('style');
-    libraryStyle.textContent = '#more .vox-more-library-item{display:flex!important;align-items:center!important;justify-content:center!important;gap:9px!important;min-height:42px!important;padding:9px 14px!important;margin:5px 8px!important;border-radius:16px!important;color:rgba(255,255,255,.94)!important;font:inherit!important;font-size:12px!important;background:linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.008))!important;border:1px solid rgba(255,255,255,.17)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(255,255,255,.035),0 5px 14px rgba(0,0,0,.13)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;cursor:pointer!important}#more .vox-more-library-symbol{font-size:17px!important;line-height:1!important;color:rgba(226,235,255,.96)!important;text-shadow:0 0 9px rgba(160,190,255,.2)}#more .vox-more-library-item:active{transform:scale(.97);background:rgba(255,255,255,.065)!important}';
-    document.head.appendChild(libraryStyle);
-  }
   const mainTray = $('main');
   const syncMoreState = () => {
     const trigger = mainTray && mainTray.querySelector('.items.base button[aria-label="Ещё"],.items.base button[aria-label="Еще"]');
