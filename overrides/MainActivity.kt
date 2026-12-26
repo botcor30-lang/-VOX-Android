@@ -114,6 +114,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var aiProgressPercent: Int = -1
     private var aiProgressStage: String = ""
     private var aiProgressRunnable: Runnable? = null
+    private var liquidGlassBackdropBitmap: android.graphics.Bitmap? = null
+    private var liquidGlassBackdropPixels: IntArray? = null
+    private var liquidGlassBackdropRootWidth = 0
+    private var liquidGlassBackdropRootHeight = 0
+    private var liquidGlassBackdropGeneration = 0
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -2491,93 +2497,343 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
+    private fun invalidateLiquidGlassBackdrop() {
+        liquidGlassBackdropBitmap?.recycle()
+        liquidGlassBackdropBitmap = null
+        liquidGlassBackdropPixels = null
+        liquidGlassBackdropRootWidth = 0
+        liquidGlassBackdropRootHeight = 0
+        liquidGlassBackdropGeneration++
+        if (::rootView.isInitialized) {
+            rootView.post {
+                rootView.invalidate()
+                nativeScroll?.invalidate()
+            }
+        }
+    }
+
+    private fun ensureLiquidGlassBackdrop(): android.graphics.Bitmap? {
+        if (!::rootView.isInitialized) return null
+        val root = rootView
+        val rw = root.width
+        val rh = root.height
+        if (rw <= 0 || rh <= 0) return null
+        val cached = liquidGlassBackdropBitmap
+        if (cached != null && !cached.isRecycled &&
+            liquidGlassBackdropRootWidth == rw &&
+            liquidGlassBackdropRootHeight == rh &&
+            liquidGlassBackdropPixels != null
+        ) return cached
+
+        val drawable = root.background ?: return null
+        val scale = minOf(0.52f, 920f / maxOf(rw, rh).toFloat())
+        val bw = (rw * scale).toInt().coerceAtLeast(1)
+        val bh = (rh * scale).toInt().coerceAtLeast(1)
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            bw, bh, android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val oldBounds = android.graphics.Rect(drawable.bounds)
+        try {
+            drawable.setBounds(0, 0, rw, rh)
+            val snapshotCanvas = Canvas(bitmap)
+            snapshotCanvas.scale(bw.toFloat() / rw, bh.toFloat() / rh)
+            drawable.draw(snapshotCanvas)
+        } catch (_: Exception) {
+            bitmap.recycle()
+            drawable.setBounds(oldBounds)
+            return null
+        } finally {
+            drawable.setBounds(oldBounds)
+        }
+
+        val pixels = IntArray(bw * bh)
+        bitmap.getPixels(pixels, 0, bw, 0, 0, bw, bh)
+        liquidGlassBackdropBitmap?.takeIf { !it.isRecycled }?.recycle()
+        liquidGlassBackdropBitmap = bitmap
+        liquidGlassBackdropPixels = pixels
+        liquidGlassBackdropRootWidth = rw
+        liquidGlassBackdropRootHeight = rh
+        return bitmap
+    }
+
     private fun nativeGlass(radius: Int): android.graphics.drawable.Drawable =
         NativeLiquidGlassDrawable(dp(radius).toFloat())
 
     /**
-     * Shared VOX glass material for every native card, action and internal page.
-     * It uses layered light transport, a restrained specular highlight and a
-     * polished perimeter. The wallpaper remains visible through the surface.
+     * Pixel-sampled convex glass for native VOX controls.
+     *
+     * The source is a cached render of the real selected app wallpaper. Each
+     * button remaps those source pixels through an elliptical convex surface:
+     * the centre magnifies the background, surface normals bend the sampling
+     * coordinates toward the perimeter, and Fresnel/specular terms add the
+     * restrained optical reflections. No CSS-style gradient is used as the
+     * body of the material.
      */
     private inner class NativeLiquidGlassDrawable(
         private val corner: Float
     ) : android.graphics.drawable.Drawable() {
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val highlight = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(1).toFloat()
+            strokeWidth = dp(0.8f)
+            color = Color.argb(92, 250, 251, 244)
         }
-        private val innerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val innerEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = (dp(1) * 0.65f).toFloat()
+            strokeWidth = dp(0.55f)
+            color = Color.argb(30, 255, 255, 248)
+        }
+        private val reflectionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            setShadowLayer(dp(7).toFloat(), 0f, dp(2).toFloat(), Color.argb(58, 0, 0, 0))
+        }
+        private var refractedBitmap: android.graphics.Bitmap? = null
+        private var cachedGeneration = -1
+        private var cachedLeft = Int.MIN_VALUE
+        private var cachedTop = Int.MIN_VALUE
+        private var cachedWidth = 0
+        private var cachedHeight = 0
+        private var cachedRootX = Int.MIN_VALUE
+        private var cachedRootY = Int.MIN_VALUE
+        private var drawableAlpha = 255
+        private var drawableColorFilter: android.graphics.ColorFilter? = null
+
+        override fun onBoundsChange(bounds: android.graphics.Rect) {
+            super.onBoundsChange(bounds)
+            invalidateRefractedBitmap()
+        }
+
+        private fun invalidateRefractedBitmap() {
+            refractedBitmap?.takeIf { !it.isRecycled }?.recycle()
+            refractedBitmap = null
+            cachedWidth = 0
+            cachedHeight = 0
+        }
+
+        private fun buildRefractedBitmap(
+            owner: View,
+            rootX: Int,
+            rootY: Int,
+            sourceBitmap: android.graphics.Bitmap
+        ): android.graphics.Bitmap? {
+            val b = bounds
+            val width = b.width()
+            val height = b.height()
+            if (width < 2 || height < 2) return null
+
+            // Render at half resolution, capped for large scroll surfaces.
+            val renderScale = minOf(0.52f, 560f / maxOf(width, height).toFloat())
+            val outW = (width * renderScale).toInt().coerceAtLeast(1)
+            val outH = (height * renderScale).toInt().coerceAtLeast(1)
+            val output = IntArray(outW * outH)
+            val source = liquidGlassBackdropPixels ?: return null
+            val sourceW = sourceBitmap.width
+            val sourceH = sourceBitmap.height
+            val rootW = liquidGlassBackdropRootWidth.toFloat().coerceAtLeast(1f)
+            val rootH = liquidGlassBackdropRootHeight.toFloat().coerceAtLeast(1f)
+            val sourceScaleX = sourceW / rootW
+            val sourceScaleY = sourceH / rootH
+
+            val logicalW = width.toFloat()
+            val logicalH = height.toFloat()
+            val halfW = logicalW * 0.5f
+            val halfH = logicalH * 0.5f
+            val cx = logicalW * 0.5f
+            val cy = logicalH * 0.5f
+            val radius = minOf(corner, halfW, halfH)
+            val bend = minOf(logicalW, logicalH) * 0.075f
+
+            fun clamp01(value: Float): Float = value.coerceIn(0f, 1f)
+            fun sample(x: Float, y: Float): Int {
+                val ix = (x * sourceScaleX).toInt().coerceIn(0, sourceW - 1)
+                val iy = (y * sourceScaleY).toInt().coerceIn(0, sourceH - 1)
+                return source[iy * sourceW + ix]
+            }
+
+            for (oy in 0 until outH) {
+                val y = (oy + 0.5f) / renderScale
+                val ly = (y - cy) / halfH
+                for (ox in 0 until outW) {
+                    val x = (ox + 0.5f) / renderScale
+                    val lx = (x - cx) / halfW
+
+                    // Rounded-rectangle signed distance gives a clean optical edge.
+                    val qx = kotlin.math.abs(x - cx) - (halfW - radius)
+                    val qy = kotlin.math.abs(y - cy) - (halfH - radius)
+                    val outsideX = maxOf(qx, 0f)
+                    val outsideY = maxOf(qy, 0f)
+                    val distance = kotlin.math.sqrt(outsideX * outsideX + outsideY * outsideY) +
+                        minOf(maxOf(qx, qy), 0f) - radius
+                    val alpha = clamp01(0.5f - distance * renderScale)
+                    if (alpha <= 0f) continue
+
+                    // Convex elliptical dome and its local surface normal.
+                    val radial = kotlin.math.sqrt(lx * lx + ly * ly).coerceAtMost(1.18f)
+                    val edge = clamp01(radial)
+                    val z = kotlin.math.sqrt((1f - edge * edge * 0.94f).coerceAtLeast(0.025f))
+                    val nx = lx / z
+                    val ny = ly / z
+
+                    val globalX = rootX + b.left + x
+                    val globalY = rootY + b.top + y
+
+                    // Sampling closer to the optical axis magnifies the scene;
+                    // the normal-based term bends rays more strongly near the rim.
+                    val magnification = 0.855f
+                    val refractX = lx * halfW * (magnification - 1f) -
+                        (nx * edge * bend * 0.48f)
+                    val refractY = ly * halfH * (magnification - 1f) -
+                        (ny * edge * bend * 0.48f)
+                    val sampleX = globalX + refractX
+                    val sampleY = globalY + refractY
+
+                    val base = sample(sampleX, sampleY)
+                    var red = Color.red(base).toFloat()
+                    var green = Color.green(base).toFloat()
+                    var blue = Color.blue(base).toFloat()
+
+                    // Almost invisible glass dispersion, restricted to the rim.
+                    val dispersion = edge * edge * 0.42f
+                    if (dispersion > 0.08f) {
+                        red = Color.red(sample(sampleX + dispersion, sampleY)).toFloat()
+                        blue = Color.blue(sample(sampleX - dispersion, sampleY)).toFloat()
+                    }
+
+                    // A fixed broad upper-left light with a tight specular peak.
+                    val lightDot = clamp01((-nx * 0.46f) + (-ny * 0.62f) + z * 0.78f)
+                    val specular = kotlin.math.pow(lightDot, 28f) * 0.17f
+                    val softReflection = kotlin.math.pow(lightDot, 6f) * 0.055f
+                    val fresnel = kotlin.math.pow(edge, 4f) * 0.19f
+                    val transmission = 1f - edge * 0.035f
+                    val illumination = transmission + specular + softReflection
+
+                    red = (red * illumination + fresnel * 238f + specular * 220f).coerceIn(0f, 255f)
+                    green = (green * illumination + fresnel * 240f + specular * 220f).coerceIn(0f, 255f)
+                    blue = (blue * illumination + fresnel * 232f + specular * 216f).coerceIn(0f, 255f)
+
+                    val finalAlpha = (alpha * 255f).toInt().coerceIn(0, 255)
+                    output[oy * outW + ox] = Color.argb(
+                        finalAlpha, red.toInt(), green.toInt(), blue.toInt()
+                    )
+                }
+            }
+
+            return try {
+                android.graphics.Bitmap.createBitmap(
+                    outW, outH, android.graphics.Bitmap.Config.ARGB_8888
+                ).apply { setPixels(output, 0, outW, 0, 0, outW, outH) }
+            } catch (_: Exception) {
+                null
+            }
         }
 
         override fun draw(canvas: Canvas) {
             val b = bounds
             if (b.isEmpty) return
+            val owner = callback as? View
+            val sourceBitmap = ensureLiquidGlassBackdrop()
+            if (owner == null || sourceBitmap == null) {
+                val fallback = android.graphics.RectF(b)
+                canvas.drawRoundRect(fallback, corner, corner, shadowPaint)
+                return
+            }
+
+            val ownerLocation = IntArray(2)
+            val rootLocation = IntArray(2)
+            owner.getLocationInWindow(ownerLocation)
+            rootView.getLocationInWindow(rootLocation)
+            val rootX = ownerLocation[0] - rootLocation[0]
+            val rootY = ownerLocation[1] - rootLocation[1]
+            val generation = liquidGlassBackdropGeneration
+
+            if (refractedBitmap == null || cachedGeneration != generation ||
+                cachedLeft != b.left || cachedTop != b.top ||
+                cachedWidth != b.width() || cachedHeight != b.height() ||
+                cachedRootX != rootX || cachedRootY != rootY
+            ) {
+                invalidateRefractedBitmap()
+                refractedBitmap = buildRefractedBitmap(owner, rootX, rootY, sourceBitmap)
+                cachedGeneration = generation
+                cachedLeft = b.left
+                cachedTop = b.top
+                cachedWidth = b.width()
+                cachedHeight = b.height()
+                cachedRootX = rootX
+                cachedRootY = rootY
+            }
+
             val rect = android.graphics.RectF(b)
-            val r = minOf(corner, rect.width() / 2f, rect.height() / 2f)
+            val radius = minOf(corner, rect.width() * 0.5f, rect.height() * 0.5f)
+            canvas.drawRoundRect(rect, radius, radius, shadowPaint)
 
-            fill.shader = android.graphics.LinearGradient(
-                rect.left, rect.top, rect.right * 0.35f, rect.bottom,
-                intArrayOf(
-                    Color.argb(42, 226, 232, 229),
-                    Color.argb(29, 151, 162, 158),
-                    Color.argb(22, 65, 75, 74),
-                    Color.argb(48, 12, 18, 21)
-                ),
-                floatArrayOf(0f, 0.28f, 0.68f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawRoundRect(rect, r, r, fill)
+            refractedBitmap?.let { bitmap ->
+                bitmapPaint.alpha = drawableAlpha
+                bitmapPaint.colorFilter = drawableColorFilter
+                canvas.drawBitmap(bitmap, null, rect, bitmapPaint)
+            }
 
-            // Broad, soft reflection from the upper-left light source.
-            highlight.shader = android.graphics.RadialGradient(
-                rect.left + rect.width() * 0.22f,
-                rect.top + rect.height() * 0.04f,
-                rect.width() * 0.92f,
-                intArrayOf(
-                    Color.argb(30, 255, 255, 248),
-                    Color.argb(12, 245, 248, 242),
-                    Color.TRANSPARENT
-                ),
-                floatArrayOf(0f, 0.42f, 1f),
-                android.graphics.Shader.TileMode.CLAMP
-            )
-            canvas.drawRoundRect(rect, r, r, highlight)
-            highlight.shader = null
-            fill.shader = null
+            // Polished perimeter and a real reflected highlight, not a filled gradient.
+            edgePaint.alpha = drawableAlpha
+            canvas.drawRoundRect(rect, radius, radius, edgePaint)
 
-            edge.color = Color.argb(82, 231, 238, 233)
-            canvas.drawRoundRect(rect, r, r, edge)
-
-            val inset = (dp(1) * 1.4f)
+            val inset = dp(1.25f).toFloat()
             val inner = android.graphics.RectF(
                 rect.left + inset, rect.top + inset,
                 rect.right - inset, rect.bottom - inset
             )
-            innerEdge.color = Color.argb(34, 255, 255, 250)
-            canvas.drawRoundRect(inner, maxOf(0f, r - inset), maxOf(0f, r - inset), innerEdge)
+            innerEdgePaint.alpha = drawableAlpha
+            canvas.drawRoundRect(
+                inner, maxOf(0f, radius - inset), maxOf(0f, radius - inset), innerEdgePaint
+            )
+
+            reflectionPaint.shader = android.graphics.RadialGradient(
+                rect.left + rect.width() * 0.22f,
+                rect.top + rect.height() * 0.055f,
+                rect.width() * 0.78f,
+                intArrayOf(
+                    Color.argb(45, 255, 255, 247),
+                    Color.argb(14, 255, 255, 247),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.34f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            reflectionPaint.alpha = drawableAlpha
+            canvas.drawRoundRect(rect, radius, radius, reflectionPaint)
+            reflectionPaint.shader = null
+
+            val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(0.8f).toFloat()
+                color = Color.argb(72, 255, 255, 248)
+                alpha = drawableAlpha
+            }
+            val arc = android.graphics.RectF(
+                rect.left + rect.width() * 0.09f,
+                rect.top + rect.height() * 0.035f,
+                rect.right - rect.width() * 0.09f,
+                rect.top + rect.height() * 0.20f
+            )
+            canvas.drawArc(arc, 198f, 144f, false, highlight)
         }
 
         override fun setAlpha(alpha: Int) {
-            fill.alpha = alpha
-            highlight.alpha = alpha
-            edge.alpha = alpha
-            innerEdge.alpha = alpha
+            drawableAlpha = alpha.coerceIn(0, 255)
             invalidateSelf()
         }
 
         override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-            fill.colorFilter = colorFilter
-            highlight.colorFilter = colorFilter
-            edge.colorFilter = colorFilter
-            innerEdge.colorFilter = colorFilter
+            drawableColorFilter = colorFilter
             invalidateSelf()
         }
 
         override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+
+        override fun onLevelChange(level: Int): Boolean {
+            invalidateSelf()
+            return true
+        }
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -4621,6 +4877,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun applyBackdrop() {
         if (::rootView.isInitialized) {
             rootView.background = selectedBackdrop()
+            invalidateLiquidGlassBackdrop()
             rootView.invalidate()
             // WebView transparency exposes the selected native backdrop on all screens.
             if (webUiReady) voxWebView?.evaluateJavascript("voxBackdropChanged()", null)
@@ -5956,11 +6213,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setStroke(dp(1), Color.argb(78, 238, 248, 252))
     }
 
-    private fun glass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
-        cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(34, 230, 238, 242))
+    private fun glass(radius: Int): android.graphics.drawable.Drawable {
+        if (nativeScroll?.visibility == View.VISIBLE) return nativeGlass(radius)
+        return GradientDrawable().apply {
+            orientation = GradientDrawable.Orientation.TL_BR
+            colors = intArrayOf(Color.argb(32, 255, 255, 255), Color.argb(15, 220, 228, 232), Color.argb(8, 150, 160, 168))
+            cornerRadius = dp(radius).toFloat()
+            setStroke(dp(1), Color.argb(34, 230, 238, 242))
+        }
     }
 
     private fun selectableGlass(): android.graphics.drawable.Drawable =
