@@ -96,6 +96,7 @@ replacement = r'''    private fun showModelPicker() {
         updateSnowControls()
         showNativeContent()
         nativeScroll?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        pageHeader.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.argb(18,255,255,255), Color.argb(3,255,255,255))).apply { cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.argb(42,255,255,255)) }
         body.removeAllViews()
         body.addView(label("АКТИВНЫЙ ЛОКАЛЬНЫЙ ИИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(7)) })
         body.addView(label("Выбор модели", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
@@ -145,6 +146,7 @@ replacement = r'''    private fun showModelPicker() {
         updateSnowControls()
         showNativeContent()
         nativeScroll?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        pageHeader.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.argb(18,255,255,255), Color.argb(3,255,255,255))).apply { cornerRadius = dp(20).toFloat(); setStroke(dp(1), Color.argb(42,255,255,255)) }
         body.removeAllViews()
 
         fun glassBackground(radius: Int = 20): GradientDrawable =
