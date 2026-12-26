@@ -38,6 +38,8 @@ jobs:
           cp overrides/GoogleAiBorderView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/GoogleAiBorderView.kt
           cp overrides/RainbowPixelOrbitView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/RainbowPixelOrbitView.kt
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
+          cp overrides/VoxExtraModels.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxExtraModels.kt
+          python3 overrides/patch_local_ai.py /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox
           mkdir -p /tmp/vox/VOX_Android/app/src/main/assets
           cat overrides/vox_panel.segment01 overrides/vox_panel.segment02 overrides/vox_panel.segment03 overrides/vox_panel.segment04 overrides/vox_panel.segment05 overrides/vox_panel.segment06 | base64 -d | gzip -dc > /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
           test -s /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
