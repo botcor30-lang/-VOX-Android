@@ -224,7 +224,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (magnitude >= 12.5f && now - lastSnowShakeAt >= 900L) {
                 lastSnowShakeAt = now
                 lastShakePeakAt = 0L
-                snowOverlay?.clearAllSnow()
+                // Shake only the settled snow bank off the panel; falling flakes continue.
+                snowOverlay?.scatterAccumulatedSnow(ax, ay)
             }
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -4910,12 +4911,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
+    private data class SnowGrain(var x: Float, var y: Float, var vx: Float, var vy: Float, var radius: Float)
     private data class SnowDebris(var x: Float, var y: Float, var vx: Float, var vy: Float, var radius: Float, var rotation: Float, var spin: Float, var life: Float)
 
     private inner class SnowOverlay(context: Context) : View(context) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val flakes = mutableListOf<SnowFlake>()
+        private val groundSnow = ArrayList<SnowGrain>(320)
         private val debris = ArrayList<SnowDebris>(64)
+        private var groundSnowScattering = false
         private var lastFrame = 0L
         private var randomSeed = 9173
         private var contactCharge = 0f
@@ -4938,7 +4942,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         fun resetAnimation() {
             flakes.clear()
+            groundSnow.clear()
             debris.clear()
+            groundSnowScattering = false
             lastFrame = 0L
             contactCharge = 0f
             shakeCleared = false
@@ -4948,25 +4954,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         fun setDeviceMotion(x: Float, y: Float, impulseX: Float = 0f, impulseY: Float = 0f) {
             tiltX = x.coerceIn(-1f, 1f)
             tiltY = y.coerceIn(-1f, 1f)
-            if (!shakeCleared && (kotlin.math.abs(impulseX) > 0.15f || kotlin.math.abs(impulseY) > 0.15f)) {
-                flakes.forEach { flake ->
-                    flake.vx = (flake.vx + impulseX.coerceIn(-8f, 8f) * 0.35f).coerceIn(-190f, 190f)
-                    flake.vy = (flake.vy + impulseY.coerceIn(-8f, 8f) * 0.35f).coerceIn(-190f, 190f)
-                }
-            }
+            // Device tilt acts on the settled granular layer, not falling flakes.
         }
 
-        fun clearAllSnow() {
-            if (shakeCleared) return
-            shakeCleared = true
-            flakes.clear()
-            debris.clear()
+        fun scatterAccumulatedSnow(shakeX: Float, shakeY: Float) {
+            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+            if (level <= 0 || width <= 0 || height <= 0 || groundSnowScattering) return
+            ensureGroundSnow(level)
+            if (groundSnow.isEmpty()) return
+            groundSnowScattering = true
             removalAnimator?.cancel()
             removalAnimator = null
             sweepX = -1f
-            contactCharge = 0f
-            prefs.edit().putInt("snow_accumulation", 0).apply()
             snowMachineButton?.translationX = 0f
+            val impulseX = shakeX.coerceIn(-1f, 1f)
+            val impulseY = shakeY.coerceIn(-1f, 1f)
+            groundSnow.forEach { grain ->
+                grain.vx = (grain.vx * 1.4f + impulseX * (190f + randomUnit() * 150f) +
+                    (randomUnit() - 0.5f) * 100f).coerceIn(-420f, 420f)
+                grain.vy = (-95f - randomUnit() * 170f + impulseY * 120f).coerceIn(-320f, 180f)
+            }
+            prefs.edit().putInt("snow_accumulation", 0).apply()
+            contactCharge = 0f
             invalidate()
         }
 
@@ -5005,6 +5014,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             sweepX = -1f
             snowMachineButton?.translationX = 0f
             invalidate()
+        }
+
+        private fun ensureGroundSnow(level: Int) {
+            if (width <= 0 || height <= 0 || level <= 0 || groundSnowScattering) return
+            val target = (level * 2.4f).toInt().coerceIn(8, 240)
+            val base = height * (.004f + level / 100f * .12f)
+            while (groundSnow.size < target) {
+                val x = randomUnit() * width
+                val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val surface = height - base * (.78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f)
+                val radius = (0.8f + randomUnit() * 2.0f) * resources.displayMetrics.density
+                groundSnow.add(SnowGrain(x, surface - randomUnit() * dp(5), 0f, 0f, radius))
+            }
+            while (groundSnow.size > target) groundSnow.removeAt(groundSnow.lastIndex)
         }
 
         fun startSnowRemoval() {
@@ -5056,7 +5079,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0 || shakeCleared) return
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
 
             val now = System.nanoTime()
             val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
@@ -5145,6 +5168,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
 
             if (level > 0) {
+                ensureGroundSnow(level)
                 val base = height * (.004f + level/100f*.12f)
                 val mound = android.graphics.Path()
                 for (step in 0..48) {
@@ -5176,6 +5200,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val y = height - base * surfaceFactor * remaining
                     if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
                 }
+            }
+            // Settled snow behaves as loose grains on the panel: tilt accelerates it,
+            // friction preserves a little inertia, and grains can travel either way.
+            if (!groundSnowScattering && level > 0) ensureGroundSnow(level)
+            if (groundSnow.isNotEmpty()) {
+                val iterator = groundSnow.iterator()
+                val baseForGrains = height * (.004f + level / 100f * .12f)
+                while (iterator.hasNext()) {
+                    val grain = iterator.next()
+                    if (groundSnowScattering) {
+                        grain.vy += 520f * density * dt
+                        grain.vx *= (1f - 0.10f * dt).coerceAtLeast(0f)
+                        grain.vy *= (1f - 0.035f * dt).coerceAtLeast(0f)
+                        grain.x += grain.vx * dt
+                        grain.y += grain.vy * dt
+                        if (grain.x < -dp(24) || grain.x > width + dp(24) ||
+                            grain.y > height + dp(24) || grain.y < -dp(90)) {
+                            iterator.remove()
+                            continue
+                        }
+                    } else {
+                        grain.vx = (grain.vx + tiltX * 210f * density * dt).coerceIn(-220f * density, 220f * density)
+                        grain.vy = (grain.vy + tiltY * 130f * density * dt).coerceIn(-130f * density, 130f * density)
+                        val friction = (1f - 1.8f * dt).coerceAtLeast(0f)
+                        grain.vx *= friction
+                        grain.vy *= friction
+                        grain.x += grain.vx * dt
+                        grain.y += grain.vy * dt
+                        if (grain.x < -grain.radius) grain.x = width + grain.radius
+                        if (grain.x > width + grain.radius) grain.x = -grain.radius
+                        val ratio = (grain.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val surface = height - baseForGrains * (0.78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * 0.14f)
+                        if (grain.y + grain.radius > surface) {
+                            grain.y = surface - grain.radius
+                            grain.vy *= -0.12f
+                        }
+                    }
+                    paint.style = android.graphics.Paint.Style.FILL
+                    paint.color = Color.rgb(250, 253, 255)
+                    canvas.drawCircle(grain.x, grain.y, grain.radius, paint)
+                }
+                if (groundSnowScattering && groundSnow.isEmpty()) groundSnowScattering = false
             }
             if (sweepX >= 0f) {
                 // The tractor moves right-to-left and throws loose snow forward, to the left.
