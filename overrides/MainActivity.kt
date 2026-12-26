@@ -2487,8 +2487,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun quickCard(title: String, desc: String, action: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-        elevation = 0f
+        background = if (nativeScroll?.visibility == View.VISIBLE) nativeGlass(18)
+            else android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+        elevation = if (nativeScroll?.visibility == View.VISIBLE) dp(1).toFloat() else 0f
         setPadding(dp(10), dp(12), dp(10), dp(12))
         isClickable = true
         isFocusable = true
