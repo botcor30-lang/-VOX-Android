@@ -45,8 +45,7 @@ internal object VoxExtraModels {
             "Умная",
             6,
             "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"
-        )
-
+        ),
         VoxModelInfo(
             "deepseek-r1-1b5",
             "DeepSeek R1 Distill · 1.5B",
