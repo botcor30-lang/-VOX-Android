@@ -4998,7 +4998,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             removalAnimator?.cancel()
             sweepX = -1f
             snowMachineButton?.translationX = 0f
-            setStatus("Снег стряхнут")
             invalidate()
         }
 
