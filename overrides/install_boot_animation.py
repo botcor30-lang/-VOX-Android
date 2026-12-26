@@ -67,11 +67,11 @@ replace_once(
 
 # Force the Android launch window itself to black, before Activity content exists.
 replace_once(
-    '        super.onCreate(savedInstanceState)\\n',
-    '        super.onCreate(savedInstanceState)\\n'
+    '        ensureBundledRollbackBackup()\\n',
     '        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))\\n'
     '        window.statusBarColor = android.graphics.Color.BLACK\\n'
-    '        window.navigationBarColor = android.graphics.Color.BLACK\\n',
+    '        window.navigationBarColor = android.graphics.Color.BLACK\\n'
+    '        ensureBundledRollbackBackup()\\n',
     'black-launch-window'
 )
 
