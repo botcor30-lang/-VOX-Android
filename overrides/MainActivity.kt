@@ -4936,6 +4936,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private var tiltX = 0f
         private var tiltY = 0f
         private var shakeCleared = false
+        private var groundSnowWidth = 0
+        private var groundSnowHeight = 0
+        private val bankPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
 
         init {
             setWillNotDraw(false)
@@ -4951,6 +4954,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         fun resetAnimation() {
             flakes.clear()
             groundSnow.clear()
+            groundSnowWidth = 0
+            groundSnowHeight = 0
             debris.clear()
             groundSnowScattering = false
             lastFrame = 0L
@@ -5024,21 +5029,68 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             invalidate()
         }
 
+        private fun snowSurfaceY(x: Float, level: Int): Float {
+            val base = height * (.004f + level.coerceIn(0, 100) / 100f * .12f)
+            val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+            val broadWave = kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .11f
+            val fineWave = kotlin.math.sin(ratio * Math.PI.toFloat() * 6f + .7f) * .025f
+            // Screen-space gravity changes the bank's slope instead of pinning loose grains
+            // against the left/right edge of the overlay.
+            val tiltSlope = tiltX.coerceIn(-1f, 1f) * (ratio - .5f) * .22f
+            val depthFactor = (.80f + broadWave + fineWave + tiltSlope).coerceIn(.52f, 1.08f)
+            return height - base * depthFactor
+        }
+
+        private fun drawSnowBank(canvas: android.graphics.Canvas, level: Int) {
+            if (level <= 0 || width <= 0 || height <= 0) return
+            val step = dp(5).coerceAtLeast(2)
+            val path = android.graphics.Path()
+            path.moveTo(0f, height.toFloat())
+            path.lineTo(0f, snowSurfaceY(0f, level))
+            var x = step
+            while (x < width) {
+                path.lineTo(x.toFloat(), snowSurfaceY(x.toFloat(), level))
+                x += step
+            }
+            path.lineTo(width.toFloat(), snowSurfaceY(width.toFloat(), level))
+            path.lineTo(width.toFloat(), height.toFloat())
+            path.close()
+            val top = snowSurfaceY(width * .5f, level)
+            bankPaint.style = android.graphics.Paint.Style.FILL
+            bankPaint.shader = android.graphics.LinearGradient(
+                0f, top, 0f, height.toFloat(),
+                Color.rgb(249, 252, 255), Color.rgb(224, 234, 243),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(path, bankPaint)
+            bankPaint.shader = null
+        }
+
         private fun ensureGroundSnow(level: Int) {
             if (width <= 0 || height <= 0 || level <= 0 || groundSnowScattering) return
-            // The complete snow bank is made from grains, not a solid mound with decorative dots.
-            val target = (level * 24).coerceIn(24, 2400)
-            val base = height * (.004f + level / 100f * .12f)
+            // The continuous, naturally uneven bank is the collision/rendering surface.
+            // These grains add a restrained granular texture; they no longer simulate as
+            // independent rigid particles that can jam against the screen boundaries.
+            if (groundSnowWidth != width || groundSnowHeight != height) {
+                groundSnow.clear()
+                groundSnowWidth = width
+                groundSnowHeight = height
+            }
+            val target = (level * 18).coerceIn(36, 1800)
             while (groundSnow.size < target) {
                 val x = dp(2).toFloat() + randomUnit() * (width - dp(4)).coerceAtLeast(1).toFloat()
-                val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                val surface = height - base * (.78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f)
+                val surface = snowSurfaceY(x, level)
                 val depth = (height - surface).coerceAtLeast(dp(2).toFloat())
                 val y = surface + randomUnit() * depth
-                val radius = (0.65f + randomUnit() * 0.95f) * resources.displayMetrics.density
+                val radius = (.45f + randomUnit() * .75f) * resources.displayMetrics.density
                 groundSnow.add(SnowGrain(x, y, 0f, 0f, radius))
             }
             while (groundSnow.size > target) groundSnow.removeAt(groundSnow.lastIndex)
+            groundSnow.forEach { grain ->
+                val surface = snowSurfaceY(grain.x, level)
+                if (grain.y < surface + grain.radius) grain.y = surface + grain.radius
+                if (grain.y > height - grain.radius) grain.y = height - grain.radius
+            }
         }
 
         fun startSnowRemoval() {
@@ -5087,7 +5139,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val w = width.coerceAtLeast(1).toFloat()
             val h = height.coerceAtLeast(1).toFloat()
             val size = prefs.getInt("snow_size", 3).coerceIn(1,8) * resources.displayMetrics.density
-            return SnowFlake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*22f, (18f+randomUnit()*52f)*resources.displayMetrics.density, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
+            // Velocities are stored in dp/s and converted to screen pixels exactly once in onDraw.
+            return SnowFlake(randomUnit()*w, -randomUnit()*h, (randomUnit()-.5f)*18f, 28f+randomUnit()*34f, randomUnit()*6.28f, size*(.45f+randomUnit()*.9f))
         }
 
         override fun onDraw(canvas: android.graphics.Canvas) {
@@ -5111,24 +5164,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
             flakes.forEachIndexed { index, flake ->
                 flake.phase += dt * (1.2f + index%5*.18f)
-                // Device tilt accelerates particles; velocity persists between frames.
-                flake.vx = (flake.vx + tiltX * 125f * dt).coerceIn(-190f, 190f)
-                flake.vy = (flake.vy + tiltY * 125f * dt).coerceIn(-190f, 190f)
-                val damping = (1f - 0.16f * dt).coerceAtLeast(0f)
+                // Downward gravity is always present. Tilt only adds horizontal drift,
+                // so a sideways/upside-down phone cannot make flakes float upward.
+                flake.vx = (flake.vx + tiltX * 38f * dt).coerceIn(-95f, 95f)
+                flake.vy = (flake.vy + 105f * dt).coerceIn(38f, 135f)
+                val damping = (1f - 0.10f * dt).coerceAtLeast(0f)
                 flake.vx *= damping
-                flake.vy *= damping
-                flake.x += (flake.vx + kotlin.math.sin(flake.phase)*10f) * dt * speed * density
+                flake.x += (flake.vx + kotlin.math.sin(flake.phase)*9f) * dt * speed * density
                 flake.y += flake.vy * dt * speed * density
 
-                if (flake.x < -20f || flake.x > width+20f || flake.y < -flake.radius*3f) {
+                if (flake.x < -20f || flake.x > width+20f) {
                     if (flake.x < -20f) flake.x = width + flake.radius
-                    else if (flake.x > width + 20f) flake.x = -flake.radius
-                    if (flake.y < -flake.radius*3f) flake.y = height + flake.radius
+                    else flake.x = -flake.radius
                 } else {
-                    val xRatio = (flake.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(xRatio * Math.PI.toFloat() * 2f) * .14f
-                    val snowBase = height * (.004f + level/100f*.12f)
-                    val surfaceY = height - snowBase * surfaceFactor
+                    val surfaceY = snowSurfaceY(flake.x, level)
                     if (flake.y + flake.radius >= surfaceY) {
                         // Accumulation is driven only by actual flake-to-surface collisions.
                         if (removalAnimator?.isRunning != true && growthRate > 0 && level < 100) {
@@ -5180,10 +5229,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
 
-            if (level > 0 && removalAnimator?.isRunning != true) ensureGroundSnow(level)
-            // Settled snow behaves as loose grains on the panel: tilt accelerates it,
-            // friction preserves a little inertia, and grains can travel either way.
-            if (!groundSnowScattering && level > 0) ensureGroundSnow(level)
+            if (level > 0 && !groundSnowScattering) {
+                ensureGroundSnow(level)
+                drawSnowBank(canvas, level)
+            }
             if (groundSnow.isNotEmpty()) {
                 val iterator = groundSnow.iterator()
                 val baseForGrains = height * (.004f + level / 100f * .12f)
@@ -5201,31 +5250,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             continue
                         }
                     } else {
-                        // Screen-space gravity follows the phone's current orientation.
-                        grain.vx = (grain.vx + tiltX * 520f * density * dt).coerceIn(-520f * density, 520f * density)
-                        grain.vy = (grain.vy + tiltY * 520f * density * dt).coerceIn(-520f * density, 520f * density)
-                        val friction = (1f - 0.42f * dt).coerceAtLeast(0f)
-                        grain.vx *= friction
-                        grain.vy *= friction
-                        grain.x += grain.vx * dt
-                        grain.y += grain.vy * dt
-                        if (grain.x < grain.radius) {
-                            grain.x = grain.radius
-                            grain.vx = kotlin.math.abs(grain.vx) * 0.12f
-                            grain.vy *= 0.96f
-                        } else if (grain.x > width - grain.radius) {
-                            grain.x = width - grain.radius
-                            grain.vx = -kotlin.math.abs(grain.vx) * 0.12f
-                            grain.vy *= 0.96f
-                        }
-                        if (grain.y < grain.radius) {
-                            grain.y = grain.radius
-                            grain.vy = kotlin.math.abs(grain.vy) * 0.12f
-                        } else if (grain.y > height - grain.radius) {
-                            grain.y = height - grain.radius
-                            grain.vy = -kotlin.math.abs(grain.vy) * 0.12f
-                            grain.vx *= 0.96f
-                        }
+                        // Resting grains are surface texture, not free rigid bodies:
+                        // the bank's continuous contour responds to tilt without edge-jamming.
+                        val surface = snowSurfaceY(grain.x, level)
+                        if (grain.y < surface + grain.radius) grain.y = surface + grain.radius
+                        if (grain.y > height - grain.radius) grain.y = height - grain.radius
                     }
                     paint.style = android.graphics.Paint.Style.FILL
                     paint.color = Color.rgb(250, 253, 255)
