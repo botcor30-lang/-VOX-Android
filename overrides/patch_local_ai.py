@@ -165,7 +165,7 @@ replacement = r'''    private fun showModelPicker() {
             textSize = 14f
             setTextColor(white)
             setHintTextColor(Color.argb(145,220,225,232))
-            singleLine = true
+            setSingleLine(true)
             background = glassBackground(17)
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
