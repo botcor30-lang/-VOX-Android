@@ -2575,12 +2575,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(0.8f)
+            strokeWidth = (dp(1) * 0.8f)
             color = Color.argb(92, 250, 251, 244)
         }
         private val innerEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(0.55f)
+            strokeWidth = (dp(1) * 0.55f)
             color = Color.argb(30, 255, 255, 248)
         }
         private val reflectionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -2702,9 +2702,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
                     // A fixed broad upper-left light with a tight specular peak.
                     val lightDot = clamp01((-nx * 0.46f) + (-ny * 0.62f) + z * 0.78f)
-                    val specular = kotlin.math.pow(lightDot, 28f) * 0.17f
-                    val softReflection = kotlin.math.pow(lightDot, 6f) * 0.055f
-                    val fresnel = kotlin.math.pow(edge, 4f) * 0.19f
+                    val specular = Math.pow(lightDot.toDouble(), 28.0).toFloat() * 0.17f
+                    val softReflection = Math.pow(lightDot.toDouble(), 6.0).toFloat() * 0.055f
+                    val fresnel = Math.pow(edge.toDouble(), 4.0).toFloat() * 0.19f
                     val transmission = 1f - edge * 0.035f
                     val illumination = transmission + specular + softReflection
 
@@ -2777,7 +2777,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             edgePaint.alpha = drawableAlpha
             canvas.drawRoundRect(rect, radius, radius, edgePaint)
 
-            val inset = dp(1.25f).toFloat()
+            val inset = (dp(1) * 1.25f)
             val inner = android.graphics.RectF(
                 rect.left + inset, rect.top + inset,
                 rect.right - inset, rect.bottom - inset
