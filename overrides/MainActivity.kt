@@ -120,7 +120,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var gravityX = 0f
     private var gravityY = 0f
     private var gravityZ = 0f
+    private var gravityInitialized = false
     private var lastShakePeakAt = 0L
+    private var snowTiltX = 0f
+    private var snowTiltY = 0f
+    private var voxBootInProgress = true
     private var lastSnowShakeAt = 0L
     private var generationProgressBar: ProgressBar? = null
     private var generationProgressLabel: TextView? = null
@@ -155,6 +159,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
         }
+        // Force black again after the normal edge-to-edge setup.
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
         tts = TextToSpeech(this, this)
         refreshHomePrompt(force = true)
         buildUi()
@@ -182,6 +190,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             snowSensorManager?.unregisterListener(snowShakeListener)
             snowSensorRegistered = false
             gravityX = 0f; gravityY = 0f; gravityZ = 0f
+            gravityInitialized = false
+            snowTiltX = 0f; snowTiltY = 0f
+            snowOverlay?.setDeviceMotion(0f, 0f)
             lastShakePeakAt = 0L
         }
     }
@@ -189,23 +200,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val snowShakeListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
             if (!prefs.getBoolean("snow_enabled", false) || currentTab != "conversation") return
+            val x = event.values[0]
+            val y = event.values[1]
+            val z = event.values[2]
+            if (!gravityInitialized) {
+                gravityX = x; gravityY = y; gravityZ = z
+                gravityInitialized = true
+                return
+            }
             val alpha = 0.82f
-            gravityX = alpha * gravityX + (1f - alpha) * event.values[0]
-            gravityY = alpha * gravityY + (1f - alpha) * event.values[1]
-            gravityZ = alpha * gravityZ + (1f - alpha) * event.values[2]
-            val ax = event.values[0] - gravityX
-            val ay = event.values[1] - gravityY
-            val az = event.values[2] - gravityZ
+            gravityX = alpha * gravityX + (1f - alpha) * x
+            gravityY = alpha * gravityY + (1f - alpha) * y
+            gravityZ = alpha * gravityZ + (1f - alpha) * z
+            val ax = x - gravityX
+            val ay = y - gravityY
+            val az = z - gravityZ
+            snowTiltX = (gravityX / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+            snowTiltY = (gravityY / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+            snowOverlay?.setDeviceMotion(snowTiltX, snowTiltY)
             val magnitude = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
             val now = android.os.SystemClock.elapsedRealtime()
-            if (magnitude < 19.5f || now - lastSnowShakeAt < 1400L) return
-            val interval = now - lastShakePeakAt
-            lastShakePeakAt = now
-            if (interval in 70L..520L) {
+            // One clear acceleration peak is enough; cooldown filters duplicate callbacks.
+            if (magnitude >= 12.5f && now - lastSnowShakeAt >= 900L) {
                 lastSnowShakeAt = now
-                val planar = kotlin.math.sqrt(ax * ax + ay * ay).coerceAtLeast(1f)
-                snowOverlay?.releaseAccumulatedSnow(ax / planar, ay / planar)
                 lastShakePeakAt = 0L
+                snowOverlay?.clearAllSnow()
             }
         }
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -4652,7 +4671,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun applyBackdrop() {
         if (::rootView.isInitialized) {
-            rootView.background = selectedBackdrop()
+            rootView.background = if (voxBootInProgress) android.graphics.drawable.ColorDrawable(Color.BLACK) else selectedBackdrop()
             invalidateLiquidGlassBackdrop()
             rootView.invalidate()
             // WebView transparency exposes the selected native backdrop on all screens.
@@ -4661,8 +4680,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
         // Keep both system bars transparent so the selected wallpaper continues
         // behind the status/navigation areas instead of leaving a solid color strip.
-        window.statusBarColor = Color.TRANSPARENT
-        window.navigationBarColor = Color.TRANSPARENT
+        window.statusBarColor = if (voxBootInProgress) Color.BLACK else Color.TRANSPARENT
+        window.navigationBarColor = if (voxBootInProgress) Color.BLACK else Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
@@ -4902,6 +4921,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private var contactCharge = 0f
         private var sweepX = -1f
         private var removalAnimator: android.animation.ValueAnimator? = null
+        private var tiltX = 0f
+        private var tiltY = 0f
+        private var shakeCleared = false
 
         init {
             setWillNotDraw(false)
@@ -4919,6 +4941,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             debris.clear()
             lastFrame = 0L
             contactCharge = 0f
+            shakeCleared = false
+            invalidate()
+        }
+
+        fun setDeviceMotion(x: Float, y: Float) {
+            tiltX = x.coerceIn(-1f, 1f)
+            tiltY = y.coerceIn(-1f, 1f)
+        }
+
+        fun clearAllSnow() {
+            if (shakeCleared) return
+            shakeCleared = true
+            flakes.clear()
+            debris.clear()
+            removalAnimator?.cancel()
+            removalAnimator = null
+            sweepX = -1f
+            contactCharge = 0f
+            prefs.edit().putInt("snow_accumulation", 0).apply()
+            snowMachineButton?.translationX = 0f
             invalidate()
         }
 
@@ -5009,7 +5051,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         override fun onDraw(canvas: android.graphics.Canvas) {
             super.onDraw(canvas)
-            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0) return
+            if (!prefs.getBoolean("snow_enabled", false) || visibility != View.VISIBLE || width <= 0 || height <= 0 || shakeCleared) return
 
             val now = System.nanoTime()
             val dt = if (lastFrame == 0L) 0.016f else ((now-lastFrame)/1_000_000_000f).coerceIn(0f, .05f)
@@ -5023,19 +5065,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             var level = prefs.getInt("snow_accumulation", 0).coerceIn(0,100)
             val growthRate = prefs.getInt("snow_accumulation_rate",35).coerceIn(0,100)
             val style = prefs.getInt("snow_style", 0).coerceIn(0,3)
-            val alpha = if (style == 3) 125 else 220
-            paint.color = Color.argb(alpha, 245, 250, 255)
+            paint.color = Color.rgb(245, 250, 255)
             paint.style = android.graphics.Paint.Style.FILL
 
             flakes.forEachIndexed { index, flake ->
                 flake.phase += dt * (1.2f + index%5*.18f)
+                // Device tilt accelerates particles; velocity persists between frames.
+                flake.vx = (flake.vx + tiltX * 125f * dt).coerceIn(-190f, 190f)
+                flake.vy = (flake.vy + tiltY * 125f * dt).coerceIn(-190f, 190f)
+                val damping = (1f - 0.16f * dt).coerceAtLeast(0f)
+                flake.vx *= damping
+                flake.vy *= damping
                 flake.x += (flake.vx + kotlin.math.sin(flake.phase)*10f) * dt * speed * density
-                flake.y += flake.vy * dt * speed
+                flake.y += flake.vy * dt * speed * density
 
-                if (flake.x < -20f || flake.x > width+20f) {
-                    val fresh = createFlake()
-                    flake.x = fresh.x; flake.y = -fresh.radius*2
-                    flake.vx = fresh.vx; flake.vy = fresh.vy; flake.phase = fresh.phase; flake.radius = fresh.radius
+                if (flake.x < -20f || flake.x > width+20f || flake.y < -flake.radius*3f) {
+                    if (flake.x < -20f) flake.x = width + flake.radius
+                    else if (flake.x > width + 20f) flake.x = -flake.radius
+                    if (flake.y < -flake.radius*3f) flake.y = height + flake.radius
                 } else {
                     val xRatio = (flake.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                     val surfaceFactor = .78f + kotlin.math.sin(xRatio * Math.PI.toFloat() * 2f) * .14f
@@ -5053,7 +5100,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             }
                         }
                         val fresh = createFlake()
-                        flake.x = fresh.x
+                        flake.x = randomUnit() * width
                         flake.y = -fresh.radius * 2f
                         flake.vx = fresh.vx
                         flake.vy = fresh.vy
@@ -5163,8 +5210,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         iterator.remove()
                         continue
                     }
-                    val fade = (bit.life / 0.45f).coerceIn(0f, 1f)
-                    paint.color = Color.argb((245f * fade).toInt(), 250, 253, 255)
+                    paint.color = Color.rgb(250, 253, 255)
                     canvas.save()
                     canvas.rotate(bit.rotation, bit.x, bit.y)
                     canvas.drawCircle(bit.x, bit.y, bit.radius, paint)
