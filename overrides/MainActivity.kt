@@ -2806,7 +2806,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
             val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
-                strokeWidth = dp(0.8f).toFloat()
+                strokeWidth = (dp(1) * 0.8f)
                 color = Color.argb((drawableAlpha * 72 / 255).coerceIn(0, 255), 255, 255, 248)
             }
             val arc = android.graphics.RectF(
