@@ -21,7 +21,12 @@ s = once(s, '    )\n\n    fun catalog(): List<VoxModelInfo> = models',
           '    ) + VoxExtraModels.models\n\n    fun catalog(): List<VoxModelInfo> = models',
           "append verified models")
 s = once(s, '    fun catalog(): List<VoxModelInfo> = models\n',
-          '    fun catalog(): List<VoxModelInfo> = models\n' +
+          '    fun catalog(): List<VoxModelInfo> = models.map { model -> when (model.id) {\n' +
+          '        "chat05", "coder05" -> model.copy(category = if (model.id.startsWith("coder")) "Программирование" else "Универсальные", level = "Лёгкая", recommendedRamGb = 3)\n' +
+          '        "chat15", "coder15" -> model.copy(category = if (model.id.startsWith("coder")) "Программирование" else "Универсальные", recommendedRamGb = 4)\n' +
+          '        "coder3" -> model.copy(category = "Программирование", recommendedRamGb = 6)\n' +
+          '        else -> model\n' +
+          '    } }\n' +
           '    fun compatibilityReason(context: Context, id: String): String? {\n' +
           '        val model = models.firstOrNull { it.id == id } ?: return "Модель не найдена"\n' +
           '        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager\n' +
@@ -51,7 +56,7 @@ s = once(s,
     '                        val block = ByteArray(1024 * 1024)\n' +
     '                        while (true) { val n = input.read(block); if (n < 0) break; digest.update(block, 0, n) }\n' +
     '                    }\n' +
-    '                    val actual = digest.digest().joinToString("") { "%02x".format(it) }\n' +
+    '                    val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }\n' +
     '                    if (!actual.equals(model.sha256, ignoreCase = true)) { partial.delete(); throw IllegalStateException("Контрольная сумма модели не совпала; файл удалён") }\n' +
     '                }\n' +
     '                if (target.exists()) target.delete()',
@@ -78,6 +83,7 @@ replacement = r'''    private fun showModelPicker() {
         currentTab = "model_picker"
         updateSnowControls()
         showNativeContent()
+        nativeScroll?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         body.removeAllViews()
         body.addView(label("АКТИВНЫЙ ЛОКАЛЬНЫЙ ИИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(7)) })
         body.addView(label("Выбор модели", 27f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
@@ -126,6 +132,7 @@ replacement = r'''    private fun showModelPicker() {
         currentTab = "local_models"
         updateSnowControls()
         showNativeContent()
+        nativeScroll?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         body.removeAllViews()
 
         fun glassBackground(radius: Int = 20): GradientDrawable =
