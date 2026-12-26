@@ -50,16 +50,10 @@ replace_once(
     'attach-boot-overlay'
 )
 
-replace_once(
-    '            override fun onPageFinished(view: WebView?, url: String?) {\n'
-    '                super.onPageFinished(view, url)\n'
-    '                webUiReady = true\n',
-    '            override fun onPageFinished(view: WebView?, url: String?) {\n'
-    '                super.onPageFinished(view, url)\n'
-    '                webUiReady = true\n'
-    '                updateVoxBootReadiness()\n',
-    'webview-ready'
-)
+needle = '                webUiReady = true\n'
+if needle not in s:
+    raise SystemExit("VOX boot patch failed (webview-ready): readiness marker not found")
+s = s.replace(needle, needle + '                updateVoxBootReadiness()\n', 1)
 
 # Insert one small readiness gate before the existing native-content methods.
 replace_once(
