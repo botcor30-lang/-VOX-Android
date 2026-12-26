@@ -119,6 +119,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var liquidGlassBackdropRootWidth = 0
     private var liquidGlassBackdropRootHeight = 0
     private var liquidGlassBackdropGeneration = 0
+    private var capturingLiquidGlassBackdrop = false
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2483,8 +2484,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun ensureLiquidGlassBackdrop(): android.graphics.Bitmap? {
-        if (!::rootView.isInitialized) return null
+    private fun ensureLiquidGlassBackdrop(excludedOwner: View? = null): android.graphics.Bitmap? {
+        if (!::rootView.isInitialized || capturingLiquidGlassBackdrop) return null
         val root = rootView
         val rw = root.width
         val rh = root.height
@@ -2496,25 +2497,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             liquidGlassBackdropPixels != null
         ) return cached
 
-        val drawable = root.background ?: return null
-        val scale = minOf(0.52f, 920f / maxOf(rw, rh).toFloat())
+        val scale = minOf(0.42f, 760f / maxOf(rw, rh).toFloat())
         val bw = (rw * scale).toInt().coerceAtLeast(1)
         val bh = (rh * scale).toInt().coerceAtLeast(1)
         val bitmap = android.graphics.Bitmap.createBitmap(
             bw, bh, android.graphics.Bitmap.Config.ARGB_8888
         )
-        val oldBounds = android.graphics.Rect(drawable.bounds)
+        val oldVisibility = excludedOwner?.visibility
         try {
-            drawable.setBounds(0, 0, rw, rh)
+            // Capture the real UI behind the glass, not merely the wallpaper.
+            // Other glass drawables skip themselves during this guarded snapshot,
+            // preventing recursive rendering and keeping the source transparent.
+            capturingLiquidGlassBackdrop = true
+            if (excludedOwner != null) excludedOwner.visibility = View.INVISIBLE
             val snapshotCanvas = Canvas(bitmap)
             snapshotCanvas.scale(bw.toFloat() / rw, bh.toFloat() / rh)
-            drawable.draw(snapshotCanvas)
+            root.draw(snapshotCanvas)
         } catch (_: Exception) {
             bitmap.recycle()
-            drawable.setBounds(oldBounds)
             return null
         } finally {
-            drawable.setBounds(oldBounds)
+            if (excludedOwner != null && oldVisibility != null) {
+                excludedOwner.visibility = oldVisibility
+            }
+            capturingLiquidGlassBackdrop = false
         }
 
         val pixels = IntArray(bw * bh)
@@ -2734,10 +2740,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         override fun draw(canvas: Canvas) {
+            if (capturingLiquidGlassBackdrop) return
             val b = bounds
             if (b.isEmpty) return
             val owner = callback as? View
-            val sourceBitmap = ensureLiquidGlassBackdrop()
+            val sourceBitmap = ensureLiquidGlassBackdrop(owner)
             if (owner == null || sourceBitmap == null) {
                 val fallback = android.graphics.RectF(b)
                 canvas.drawRoundRect(fallback, corner, corner, shadowPaint)
