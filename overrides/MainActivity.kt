@@ -248,9 +248,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
             setPadding(dp(16), dp(12), dp(16), dp(22))
-            background = nativeGlass(24)
-            clipToOutline = true
-            elevation = dp(7).toFloat()
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            clipToOutline = false
+            elevation = 0f
             visibility = View.GONE
         }
         pageHeader = LinearLayout(this).apply {
@@ -327,7 +327,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 lp.gravity = Gravity.TOP
                 scroll.layoutParams = lp
             }
-            scroll.background = nativeGlass(24)
+            scroll.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            scroll.elevation = 0f
             scroll.visibility = View.VISIBLE
             scroll.bringToFront()
         }
@@ -2839,8 +2840,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = if (nativeScroll?.visibility == View.VISIBLE) nativeGlass(22) else glass(22)
-        elevation = dp(1).toFloat()
+        // Native pages keep only the individual glass controls; remove the large card plate behind them.
+        background = if (nativeScroll?.visibility == View.VISIBLE)
+            android.graphics.drawable.ColorDrawable(Color.TRANSPARENT) else glass(22)
+        elevation = if (nativeScroll?.visibility == View.VISIBLE) 0f else dp(1).toFloat()
         setPadding(dp(16), dp(16), dp(16), dp(16))
     }
 
