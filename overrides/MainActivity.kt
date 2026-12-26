@@ -5018,22 +5018,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         private fun ensureGroundSnow(level: Int) {
             if (width <= 0 || height <= 0 || level <= 0 || groundSnowScattering) return
-            val target = (level * 2.4f).toInt().coerceIn(8, 240)
+            // The complete snow bank is made from grains, not a solid mound with decorative dots.
+            val target = (level * 24).coerceIn(24, 2400)
             val base = height * (.004f + level / 100f * .12f)
             while (groundSnow.size < target) {
-                val x = randomUnit() * width
+                val x = dp(2).toFloat() + randomUnit() * (width - dp(4)).coerceAtLeast(1).toFloat()
                 val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
                 val surface = height - base * (.78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f)
-                val radius = (0.8f + randomUnit() * 2.0f) * resources.displayMetrics.density
-                groundSnow.add(SnowGrain(x, surface - randomUnit() * dp(5), 0f, 0f, radius))
+                val depth = (height - surface).coerceAtLeast(dp(2).toFloat())
+                val y = surface + randomUnit() * depth
+                val radius = (0.65f + randomUnit() * 0.95f) * resources.displayMetrics.density
+                groundSnow.add(SnowGrain(x, y, 0f, 0f, radius))
             }
             while (groundSnow.size > target) groundSnow.removeAt(groundSnow.lastIndex)
         }
 
         fun startSnowRemoval() {
             if (removalAnimator?.isRunning == true) return
-            if (prefs.getInt("snow_accumulation", 0) <= 0) {
-                setStatus("Снег ещё не накопился")
+            if (prefs.getInt("snow_accumulation", 0) <= 0 && groundSnow.isEmpty()) {
+                setStatus("Снег уже чистый")
                 return
             }
             if (width <= 0) return
@@ -5052,7 +5055,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     override fun onAnimationEnd(animation: android.animation.Animator) {
                         prefs.edit().putInt("snow_accumulation", 0).apply()
                         contactCharge = 0f
-                        // Keep the snowfall particles alive; only the accumulated ground layer is cleared.
+                        groundSnow.clear()
+                        groundSnowScattering = false
+                        // Keep falling flakes alive; only every accumulated snow grain is cleared.
                         sweepX = -1f
                         snowMachineButton?.translationX = 0f
                         invalidate()
@@ -5167,40 +5172,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
 
-            if (level > 0) {
-                ensureGroundSnow(level)
-                val base = height * (.004f + level/100f*.12f)
-                val mound = android.graphics.Path()
-                for (step in 0..48) {
-                    val x = width * (step / 48f)
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) {
-                        val behindTractor = x - sweepX
-                        remaining = (1f - behindTractor / dp(72).toFloat()).coerceIn(0f, 1f)
-                    }
-                    val y = height - base * surfaceFactor * remaining
-                    if (step == 0) mound.moveTo(x, y) else mound.lineTo(x, y)
-                }
-                mound.lineTo(width.toFloat(), height.toFloat())
-                mound.lineTo(0f, height.toFloat())
-                mound.close()
-                paint.style = android.graphics.Paint.Style.FILL
-                paint.color = Color.argb(246,250,253,255)
-                canvas.drawPath(mound,paint)
-
-                paint.color = Color.argb(238,255,255,255)
-                for (i in 0 until 24) {
-                    val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
-                    val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                    val surfaceFactor = .78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * .14f
-                    var remaining = 1f
-                    if (sweepX >= 0f && x > sweepX) remaining = (1f - (x-sweepX)/dp(72).toFloat()).coerceIn(0f,1f)
-                    val y = height - base * surfaceFactor * remaining
-                    if (remaining > .12f) canvas.drawCircle(x,y,(.7f+(i%3)*.35f)*density,paint)
-                }
-            }
+            if (level > 0 && removalAnimator?.isRunning != true) ensureGroundSnow(level)
             // Settled snow behaves as loose grains on the panel: tilt accelerates it,
             // friction preserves a little inertia, and grains can travel either way.
             if (!groundSnowScattering && level > 0) ensureGroundSnow(level)
@@ -5221,20 +5193,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             continue
                         }
                     } else {
-                        grain.vx = (grain.vx + tiltX * 210f * density * dt).coerceIn(-220f * density, 220f * density)
-                        grain.vy = (grain.vy + tiltY * 130f * density * dt).coerceIn(-130f * density, 130f * density)
-                        val friction = (1f - 1.8f * dt).coerceAtLeast(0f)
+                        // Screen-space gravity follows the phone's current orientation.
+                        grain.vx = (grain.vx + tiltX * 520f * density * dt).coerceIn(-520f * density, 520f * density)
+                        grain.vy = (grain.vy + tiltY * 520f * density * dt).coerceIn(-520f * density, 520f * density)
+                        val friction = (1f - 0.42f * dt).coerceAtLeast(0f)
                         grain.vx *= friction
                         grain.vy *= friction
                         grain.x += grain.vx * dt
                         grain.y += grain.vy * dt
-                        if (grain.x < -grain.radius) grain.x = width + grain.radius
-                        if (grain.x > width + grain.radius) grain.x = -grain.radius
-                        val ratio = (grain.x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                        val surface = height - baseForGrains * (0.78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * 0.14f)
-                        if (grain.y + grain.radius > surface) {
-                            grain.y = surface - grain.radius
-                            grain.vy *= -0.12f
+                        if (grain.x < grain.radius) {
+                            grain.x = grain.radius
+                            grain.vx = kotlin.math.abs(grain.vx) * 0.12f
+                            grain.vy *= 0.96f
+                        } else if (grain.x > width - grain.radius) {
+                            grain.x = width - grain.radius
+                            grain.vx = -kotlin.math.abs(grain.vx) * 0.12f
+                            grain.vy *= 0.96f
+                        }
+                        if (grain.y < grain.radius) {
+                            grain.y = grain.radius
+                            grain.vy = kotlin.math.abs(grain.vy) * 0.12f
+                        } else if (grain.y > height - grain.radius) {
+                            grain.y = height - grain.radius
+                            grain.vy = -kotlin.math.abs(grain.vy) * 0.12f
+                            grain.vx *= 0.96f
                         }
                     }
                     paint.style = android.graphics.Paint.Style.FILL
