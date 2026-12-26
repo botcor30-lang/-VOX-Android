@@ -472,19 +472,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         val entries = listOf(
             Triple("Настройки VOX", "Общие параметры и поведение помощника", "⚙"),
-            Triple("Профиль", "Локальная карточка и данные профиля", "◉"),
             Triple("Голос и озвучка", "Голосовой ввод и системный синтез речи", "♫"),
-            Triple("История", "Чаты, восстановление и корзина", "▤"),
             Triple("Поиск по истории", "Поиск по сохранённым диалогам", "⌕"),
             Triple("Локальные модели", "Модели искусственного интеллекта на устройстве", "◈"),
-            Triple("Оформление", "Темы, цвета и внешний вид", "◐"),
-            Triple("Настройка кнопок", "Порядок и видимость элементов управления", "☷"),
             Triple("Настройки интерфейса", "Фон и параметры отображения", "▧")
         )
         val actions = listOf<() -> Unit>(
-            { showSettings() }, { showLocalProfile() }, { showVoiceSettings() },
-            { showHistory() }, { showHistorySearch() }, { showLocalModels() },
-            { showStyles() }, { showButtonCustomization() }, { showInterfaceCustomization() }
+            { showSettings() }, { showVoiceSettings() }, { showHistorySearch() },
+            { showLocalModels() }, { showInterfaceCustomization() }
         )
         entries.forEachIndexed { index, item ->
             val tile = LinearLayout(this).apply {
