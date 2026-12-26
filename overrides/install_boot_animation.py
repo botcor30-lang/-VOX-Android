@@ -40,7 +40,7 @@ replace_once(
     '        frame.addView(snowOverlay, FrameLayout.LayoutParams(-1, -1))\n'
     '        val boot = VoxBootAnimationView(this).apply {\n'
     '            onFinished = {\n'
-    '                (parent as? FrameLayout)?.removeView(this)\n'
+    '                voxBootOverlay?.let { overlay -> (overlay.parent as? FrameLayout)?.removeView(overlay) }\n'
     '                voxBootOverlay = null\n'
     '            }\n'
     '        }\n'
