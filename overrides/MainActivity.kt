@@ -264,6 +264,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         pageScroll.addView(body, ViewGroup.LayoutParams(-1, -2))
         nativeScroll = pageScroll
+        pageScroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            invalidateLiquidGlassBackdrop()
+        }
         frame.addView(pageScroll, FrameLayout.LayoutParams(-1, -1).apply {
             leftMargin = dp(12)
             rightMargin = dp(12)
