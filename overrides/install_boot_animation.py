@@ -51,9 +51,13 @@ replace_once(
 )
 
 replace_once(
-    '                webUiReady = true\n',
-    '                webUiReady = true\n'
-    '                updateVoxBootReadiness()\n',
+    '            override fun onPageFinished(view: WebView?, url: String?) {\\n'
+    '                super.onPageFinished(view, url)\\n'
+    '                webUiReady = true\\n',
+    '            override fun onPageFinished(view: WebView?, url: String?) {\\n'
+    '                super.onPageFinished(view, url)\\n'
+    '                webUiReady = true\\n'
+    '                updateVoxBootReadiness()\\n',
     'webview-ready'
 )
 
