@@ -186,6 +186,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val web = WebView(this)
         voxWebView = web
         web.setBackgroundColor(Color.TRANSPARENT)
+        web.isVerticalScrollBarEnabled = false
+        web.isHorizontalScrollBarEnabled = false
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -245,6 +247,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
 
         val pageScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             isFillViewport = true
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -2148,6 +2152,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
         }
         return ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             isFillViewport = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
@@ -4587,8 +4593,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (webUiReady) voxWebView?.evaluateJavascript("voxBackdropChanged()", null)
         }
         val palette = giftPalettes().firstOrNull { it.name == (prefs.getString("interface_backdrop","Onyx Black") ?: "Onyx Black") } ?: giftPalettes().first()
-        window.statusBarColor = tuneColor(palette.edge)
-        window.navigationBarColor = tuneColor(palette.edge)
+        // Keep both system bars transparent so the selected wallpaper continues
+        // behind the status/navigation areas instead of leaving a solid color strip.
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isNavigationBarContrastEnforced = false
+            window.isStatusBarContrastEnforced = false
+        }
     }
 
     private fun showInterfaceCustomization() {
@@ -5714,6 +5726,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             panel.addView(item, fullLp(bottom = 3))
         }
         val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
             alpha = 0f
             translationX = -dp(24).toFloat()
             clipToPadding = false
