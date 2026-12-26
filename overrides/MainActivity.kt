@@ -2809,10 +2809,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        // Native pages keep only the individual glass controls; remove the large card plate behind them.
-        background = if (nativeScroll?.visibility == View.VISIBLE)
-            android.graphics.drawable.ColorDrawable(Color.TRANSPARENT) else glass(22)
-        elevation = if (nativeScroll?.visibility == View.VISIBLE) 0f else dp(1).toFloat()
+        // Every native content card uses the same refractive optical material.
+        // The home screen keeps its original background through the existing glass() path.
+        background = if (nativeScroll?.visibility == View.VISIBLE) nativeGlass(22) else glass(22)
+        elevation = if (nativeScroll?.visibility == View.VISIBLE) dp(1).toFloat() else dp(1).toFloat()
         setPadding(dp(16), dp(16), dp(16), dp(16))
     }
 
