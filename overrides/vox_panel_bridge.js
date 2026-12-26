@@ -251,32 +251,59 @@
     });
   };
 
-  // Navigation actions are already dispatched by makeNav() in vox_panel.html.
-  // Do not wrap select(): doing so dispatches every tab/action twice.
-  // Keep the native three-action tray tied to its real navigation element.
-  // The previous generic selector-based closer could affect unrelated controls
-  // and did not reliably close the actual #more navigation tray.
+  // The navigation uses pointer capture, so the generated click can be retargeted
+  // to the nav container. Listen to pointerup on the actual tray instead.
   const moreTray = $('more');
+  const mainTray = $('main');
+  const syncMoreState = () => {
+    const trigger = mainTray && mainTray.querySelector('.items.base button[aria-label="Ещё"],.items.base button[aria-label="Еще"]');
+    if (trigger && moreTray) trigger.setAttribute('aria-expanded', moreTray.classList.contains('open') ? 'true' : 'false');
+    if (moreTray) moreTray.setAttribute('aria-hidden', moreTray.classList.contains('open') ? 'false' : 'true');
+  };
   if (moreTray) {
     moreTray.style.transform = 'translateY(30px)';
-    moreTray.style.transition = 'transform .24s cubic-bezier(.2,.7,.2,1), opacity .24s ease, visibility .24s ease';
+    moreTray.style.willChange = 'transform, opacity';
+    moreTray.style.transition = 'transform .26s cubic-bezier(.2,.7,.2,1), opacity .24s ease, visibility .24s ease';
     const trayStyle = document.createElement('style');
-    trayStyle.textContent = '#more.open{transform:translateY(0)!important}#more:not(.open){transform:translateY(30px)!important}.nav-refract-rim,.nav.moving .nav-refract-rim{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+    trayStyle.textContent = '#more.open{transform:translateY(0)!important;pointer-events:auto!important}#more:not(.open){transform:translateY(30px)!important;pointer-events:none!important}.nav-refract-rim,.nav.moving .nav-refract-rim{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
     document.head.append(trayStyle);
-  }
-  document.addEventListener('click', event => {
-    const target = event.target && event.target.closest
-      ? event.target.closest('#more .items.base button, #main .items.base button')
-      : null;
-    if (!target) return;
-    const fromMore = !!target.closest('#more');
-    const label = (target.innerText || target.getAttribute('aria-label') || '').trim().toLowerCase();
-    const isMoreToggle = !fromMore && (label === 'ещё' || label === 'еще' || label === 'more');
-    if (isMoreToggle) return;
-    requestAnimationFrame(() => {
-      if (moreTray) moreTray.classList.remove('open');
+    moreTray.addEventListener('pointerup', () => {
+      requestAnimationFrame(() => {
+        moreTray.classList.remove('open');
+        syncMoreState();
+      });
     });
-  }, true);
+    moreTray.addEventListener('pointercancel', () => {
+      requestAnimationFrame(syncMoreState);
+    });
+  }
+  if (mainTray) {
+    mainTray.addEventListener('pointerup', () => requestAnimationFrame(syncMoreState));
+    mainTray.addEventListener('pointercancel', () => requestAnimationFrame(syncMoreState));
+  }
+  syncMoreState();
+
+  // The original capsule path used 84 samples and two live SVG filter passes.
+  // Keep the same shape while reducing per-frame path generation work.
+  if (typeof window.capsulePath === 'function') {
+    window.capsulePath = function(w, h, pad, lx, amp, sigma) {
+      const r = h / 2, steps = 44, top = [], bot = [];
+      for (let i = 0; i <= steps; i++) {
+        const px = r + (w - 2 * r) * (i / steps);
+        const dx = px - lx;
+        const g = amp * Math.exp(-(dx * dx) / (2 * sigma * sigma));
+        top.push((i ? 'L' : 'M') + px.toFixed(2) + ',' + (pad - g).toFixed(2));
+        bot.unshift('L' + px.toFixed(2) + ',' + (pad + h + g).toFixed(2));
+      }
+      const gL = amp * Math.exp(-((r - lx) * (r - lx)) / (2 * sigma * sigma));
+      const gR = amp * Math.exp(-((w - r - lx) * (w - r - lx)) / (2 * sigma * sigma));
+      const rL = r + gL, rR = r + gR;
+      return top.join(' ') + ' A' + rR.toFixed(2) + ',' + rR.toFixed(2) + ' 0 0 1 ' +
+        (w - r).toFixed(2) + ',' + (pad + h + gR).toFixed(2) + ' ' + bot.join(' ') +
+        ' A' + rL.toFixed(2) + ',' + rL.toFixed(2) + ' 0 0 1 ' + r.toFixed(2) + ',' +
+        (pad - gL).toFixed(2) + ' Z';
+    };
+  }
 
   $('send').onclick = () => {
     const text = $('text').value.trim();
