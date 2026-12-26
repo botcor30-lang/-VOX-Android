@@ -2510,7 +2510,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         private val innerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(0.65f).toFloat()
+            strokeWidth = (dp(1) * 0.65f).toFloat()
         }
 
         override fun draw(canvas: Canvas) {
@@ -2552,7 +2552,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             edge.color = Color.argb(82, 231, 238, 233)
             canvas.drawRoundRect(rect, r, r, edge)
 
-            val inset = dp(1.4f)
+            val inset = (dp(1) * 1.4f)
             val inner = android.graphics.RectF(
                 rect.left + inset, rect.top + inset,
                 rect.right - inset, rect.bottom - inset
