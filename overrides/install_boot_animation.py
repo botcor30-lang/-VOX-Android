@@ -67,7 +67,7 @@ replace_once(
 
 # Force the Android launch window itself to black, before Activity content exists.
 replace_once(
-    '        ensureBundledRollbackBackup()\\n',
+    '        ensureBundledRollbackBackup()\n',
     '        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))\\n'
     '        window.statusBarColor = android.graphics.Color.BLACK\\n'
     '        window.navigationBarColor = android.graphics.Color.BLACK\\n'
@@ -78,11 +78,11 @@ replace_once(
 # Keep the splash/boot overlay black through its fade, then restore the app's
 # transparent edge-to-edge bars so the saved VOX wallpaper is visible again.
 replace_once(
-    '                voxBootOverlay = null\\n',
+    '                voxBootOverlay = null\n',
     '                voxBootOverlay = null\\n'
-    '                window.statusBarColor = android.graphics.Color.TRANSPARENT\\n'
-    '                window.navigationBarColor = android.graphics.Color.TRANSPARENT\\n'
-    '                applyBackdrop()\\n',
+    '                window.statusBarColor = android.graphics.Color.TRANSPARENT\n'
+    '                window.navigationBarColor = android.graphics.Color.TRANSPARENT\n'
+    '                applyBackdrop()\n',
     'restore-user-backdrop-after-boot'
 )
 
