@@ -286,8 +286,9 @@ replacement = r'''    private fun showModelPicker() {
                 background = glassBackground(18)
                 setOnClickListener {
                     activeCategory = category
-                    chipRow.childrenSequence().filterIsInstance<TextView>().forEach {
-                        it.setTextColor(if (it.text == activeCategory) white else muted)
+                    for (i in 0 until chipRow.childCount) {
+                        val chipView = chipRow.getChildAt(i) as? TextView ?: continue
+                        chipView.setTextColor(if (chipView.text == activeCategory) white else muted)
                     }
                     render()
                 }
