@@ -215,8 +215,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val ax = x - gravityX
             val ay = y - gravityY
             val az = z - gravityZ
-            snowTiltX = (gravityX / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
-            snowTiltY = (gravityY / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+            // Convert the accelerometer's natural-device axes into current screen axes,
+            // so turning the phone to landscape or upside down also turns the snow flow.
+            val screenGravity = when (windowManager.defaultDisplay.rotation) {
+                android.view.Surface.ROTATION_90 -> Pair(gravityY, -gravityX)
+                android.view.Surface.ROTATION_180 -> Pair(-gravityX, -gravityY)
+                android.view.Surface.ROTATION_270 -> Pair(-gravityY, gravityX)
+                else -> Pair(gravityX, gravityY)
+            }
+            snowTiltX = (screenGravity.first / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+            snowTiltY = (screenGravity.second / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
             snowOverlay?.setDeviceMotion(snowTiltX, snowTiltY, ax, ay)
             val magnitude = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
             val now = android.os.SystemClock.elapsedRealtime()
