@@ -2585,7 +2585,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         private val reflectionPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
+            // Keep the fill effectively invisible; only its soft contact shadow is visible.
+            color = Color.argb(3, 0, 0, 0)
             setShadowLayer(dp(7).toFloat(), 0f, dp(2).toFloat(), Color.argb(58, 0, 0, 0))
         }
         private var refractedBitmap: android.graphics.Bitmap? = null
@@ -2774,7 +2775,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
 
             // Polished perimeter and a real reflected highlight, not a filled gradient.
-            edgePaint.alpha = drawableAlpha
+            edgePaint.alpha = (drawableAlpha * 92 / 255).coerceIn(0, 255)
             canvas.drawRoundRect(rect, radius, radius, edgePaint)
 
             val inset = (dp(1) * 1.25f)
@@ -2782,7 +2783,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 rect.left + inset, rect.top + inset,
                 rect.right - inset, rect.bottom - inset
             )
-            innerEdgePaint.alpha = drawableAlpha
+            innerEdgePaint.alpha = (drawableAlpha * 30 / 255).coerceIn(0, 255)
             canvas.drawRoundRect(
                 inner, maxOf(0f, radius - inset), maxOf(0f, radius - inset), innerEdgePaint
             )
@@ -2806,8 +2807,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = dp(0.8f).toFloat()
-                color = Color.argb(72, 255, 255, 248)
-                alpha = drawableAlpha
+                color = Color.argb((drawableAlpha * 72 / 255).coerceIn(0, 255), 255, 255, 248)
             }
             val arc = android.graphics.RectF(
                 rect.left + rect.width() * 0.09f,
