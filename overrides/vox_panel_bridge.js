@@ -268,6 +268,8 @@
       event.stopPropagation();
       if (api() && typeof api().showModelLibrary === 'function') api().showModelLibrary();
       else toast('Библиотека ИИ пока недоступна');
+      moreTray.classList.remove('open');
+      requestAnimationFrame(syncMoreState);
     }, true);
     host.appendChild(libraryButton);
     const libraryStyle = document.createElement('style');
