@@ -47,6 +47,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
 import android.webkit.ValueCallback
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
@@ -109,6 +113,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var voiceDictationActive = false
     private var snowOverlay: SnowOverlay? = null
     private var snowMachineButton: TextView? = null
+    private var snowSensorManager: SensorManager? = null
+    private var snowAccelerometer: Sensor? = null
+    private var snowSensorRegistered = false
+    private var snowActivityResumed = false
+    private var gravityX = 0f
+    private var gravityY = 0f
+    private var gravityZ = 0f
+    private var lastShakePeakAt = 0L
+    private var lastSnowShakeAt = 0L
     private var generationProgressBar: ProgressBar? = null
     private var generationProgressLabel: TextView? = null
     private var aiProgressPercent: Int = -1
@@ -148,10 +161,67 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 731)
     }
 
+    override fun onResume() {
+        super.onResume()
+        snowActivityResumed = true
+        syncSnowShakeSensor()
+    }
+
+    override fun onPause() {
+        snowActivityResumed = false
+        syncSnowShakeSensor()
+        super.onPause()
+    }
+
+    private fun syncSnowShakeSensor() {
+        val shouldListen = snowActivityResumed &&
+            prefs.getBoolean("snow_enabled", false) &&
+            currentTab == "conversation" &&
+            snowOverlay?.visibility == View.VISIBLE
+        if (shouldListen && !snowSensorRegistered) {
+            val manager = (getSystemService(Context.SENSOR_SERVICE) as? SensorManager) ?: return
+            val sensor = manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            snowSensorManager = manager
+            snowAccelerometer = sensor
+            snowSensorRegistered = manager.registerListener(snowShakeListener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        } else if (!shouldListen && snowSensorRegistered) {
+            snowSensorManager?.unregisterListener(snowShakeListener)
+            snowSensorRegistered = false
+            gravityX = 0f; gravityY = 0f; gravityZ = 0f
+            lastShakePeakAt = 0L
+        }
+    }
+
+    private val snowShakeListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!prefs.getBoolean("snow_enabled", false) || currentTab != "conversation") return
+            val alpha = 0.82f
+            gravityX = alpha * gravityX + (1f - alpha) * event.values[0]
+            gravityY = alpha * gravityY + (1f - alpha) * event.values[1]
+            gravityZ = alpha * gravityZ + (1f - alpha) * event.values[2]
+            val ax = event.values[0] - gravityX
+            val ay = event.values[1] - gravityY
+            val az = event.values[2] - gravityZ
+            val magnitude = kotlin.math.sqrt(ax * ax + ay * ay + az * az)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (magnitude < 19.5f || now - lastSnowShakeAt < 1400L) return
+            val interval = now - lastShakePeakAt
+            lastShakePeakAt = now
+            if (interval in 70L..520L) {
+                lastSnowShakeAt = now
+                val planar = kotlin.math.sqrt(ax * ax + ay * ay).coerceAtLeast(1f)
+                snowOverlay?.releaseAccumulatedSnow(ax / planar, ay / planar)
+                lastShakePeakAt = 0L
+            }
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
     private fun updateSnowControls() {
         val enabled = prefs.getBoolean("snow_enabled", false)
         snowOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
         snowMachineButton?.visibility = if (enabled && currentTab == "conversation") View.VISIBLE else View.GONE
+        syncSnowShakeSensor()
         snowOverlay?.invalidate()
     }
 
@@ -4825,10 +4895,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private data class SnowFlake(var x: Float, var y: Float, var vx: Float, var vy: Float, var phase: Float, var radius: Float)
+    private data class SnowDebris(var x: Float, var y: Float, var vx: Float, var vy: Float, var radius: Float, var rotation: Float, var spin: Float, var life: Float)
 
     private inner class SnowOverlay(context: Context) : View(context) {
         private val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val flakes = mutableListOf<SnowFlake>()
+        private val debris = ArrayList<SnowDebris>(64)
         private var lastFrame = 0L
         private var randomSeed = 9173
         private var contactCharge = 0f
@@ -4848,8 +4920,47 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         fun resetAnimation() {
             flakes.clear()
+            debris.clear()
             lastFrame = 0L
             contactCharge = 0f
+            invalidate()
+        }
+
+        fun releaseAccumulatedSnow(shakeX: Float, shakeY: Float) {
+            val level = prefs.getInt("snow_accumulation", 0).coerceIn(0, 100)
+            if (level <= 0 || width <= 0 || height <= 0 || debris.isNotEmpty()) return
+            val density = resources.displayMetrics.density
+            val amount = (24 + level * 0.42f).toInt().coerceIn(24, 64)
+            val base = height * (0.004f + level / 100f * 0.12f)
+            val center = width * 0.5f
+            debris.clear()
+            repeat(amount) {
+                val x = randomUnit() * width
+                val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                val surfaceFactor = 0.78f + kotlin.math.sin(ratio * Math.PI.toFloat() * 2f) * 0.14f
+                val y = height - base * surfaceFactor - randomUnit() * dp(5)
+                val outward = if (x < center) -1f else 1f
+                val radius = (1.1f + randomUnit() * 3.8f) * density
+                val impulse = 55f + randomUnit() * 115f
+                debris.add(
+                    SnowDebris(
+                        x = x,
+                        y = y,
+                        vx = outward * (18f + randomUnit() * 48f) * density + shakeX * impulse * density,
+                        vy = -(35f + randomUnit() * 105f) * density - kotlin.math.abs(shakeY) * 24f * density,
+                        radius = radius,
+                        rotation = randomUnit() * 360f,
+                        spin = (randomUnit() - 0.5f) * 420f,
+                        life = 1.8f + randomUnit() * 1.1f
+                    )
+                )
+            }
+            prefs.edit().putInt("snow_accumulation", 0).apply()
+            contactCharge = 0f
+            removalAnimator?.cancel()
+            sweepX = -1f
+            snowMachineButton?.translationX = 0f
+            setStatus("Снег стряхнут")
             invalidate()
         }
 
@@ -5004,10 +5115,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 mound.lineTo(0f, height.toFloat())
                 mound.close()
                 paint.style = android.graphics.Paint.Style.FILL
-                paint.color = Color.argb(215,238,247,255)
+                paint.color = Color.argb(246,250,253,255)
                 canvas.drawPath(mound,paint)
 
-                paint.color = Color.argb(210,255,255,255)
+                paint.color = Color.argb(238,255,255,255)
                 for (i in 0 until 24) {
                     val x = ((i*71f+now/75_000_000f) % width.coerceAtLeast(1)).toFloat()
                     val ratio = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -5036,6 +5147,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     canvas.drawLine(x, y, x - length, y - dp(1 + i % 3).toFloat(), paint)
                 }
                 paint.style = android.graphics.Paint.Style.FILL
+            }
+            if (debris.isNotEmpty()) {
+                canvas.save()
+                // Canvas is clipped to the overlay bounds: fragments visibly leave the panel
+                // and disappear only after falling beyond its edge.
+                paint.style = android.graphics.Paint.Style.FILL
+                val iterator = debris.iterator()
+                while (iterator.hasNext()) {
+                    val bit = iterator.next()
+                    bit.life -= dt
+                    bit.vy += 520f * density * dt
+                    bit.vx *= (1f - 0.16f * dt).coerceAtLeast(0f)
+                    bit.x += bit.vx * dt
+                    bit.y += bit.vy * dt
+                    bit.rotation += bit.spin * dt
+                    if (bit.life <= 0f || bit.y - bit.radius > height + dp(12) ||
+                        bit.x < -dp(30) || bit.x > width + dp(30)) {
+                        iterator.remove()
+                        continue
+                    }
+                    val fade = (bit.life / 0.45f).coerceIn(0f, 1f)
+                    paint.color = Color.argb((245f * fade).toInt(), 250, 253, 255)
+                    canvas.save()
+                    canvas.rotate(bit.rotation, bit.x, bit.y)
+                    canvas.drawCircle(bit.x, bit.y, bit.radius, paint)
+                    canvas.drawCircle(bit.x - bit.radius * 0.55f, bit.y - bit.radius * 0.25f, bit.radius * 0.58f, paint)
+                    canvas.drawCircle(bit.x + bit.radius * 0.48f, bit.y - bit.radius * 0.18f, bit.radius * 0.46f, paint)
+                    canvas.restore()
+                }
+                canvas.restore()
             }
             postInvalidateOnAnimation()
         }
@@ -5811,6 +5952,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         speech?.destroy()
         isListening = false
         tts?.shutdown()
+        snowSensorManager?.unregisterListener(snowShakeListener)
+        snowSensorRegistered = false
+        snowSensorManager = null
+        snowOverlay = null
         super.onDestroy()
     }
 
