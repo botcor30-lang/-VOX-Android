@@ -39,6 +39,8 @@ jobs:
           cp overrides/RainbowPixelOrbitView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/RainbowPixelOrbitView.kt
           cp overrides/LocalAi.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/LocalAi.kt
           cp overrides/VoxExtraModels.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxExtraModels.kt
+          cp overrides/VoxBootManager.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxBootManager.kt
+          cp overrides/VoxBootAnimationView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxBootAnimationView.kt
           python3 overrides/patch_local_ai.py /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox
           mkdir -p /tmp/vox/VOX_Android/app/src/main/assets
           cat overrides/vox_panel.segment01 overrides/vox_panel.segment02 overrides/vox_panel.segment03 overrides/vox_panel.segment04 overrides/vox_panel.segment05 overrides/vox_panel.segment06 | base64 -d | gzip -dc > /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
@@ -291,6 +293,9 @@ jobs:
           </vector>""", encoding="utf-8")
           print("VOX island, message preference, expanded commands and adaptive icon configured")
           PY
+      - name: Integrate cinematic VOX boot sequence
+        run: |
+          python3 overrides/install_boot_animation.py /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox
       - name: Configure Android JVM targets
         run: |
           python3 - <<'PY'
