@@ -2779,11 +2779,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
 
             val rect = android.graphics.RectF(b)
-            val radius = minOf(corner, rect.width() * 0.5f, rect.height() * 0.5f)
+            val halfW = rect.width() * 0.5f
+            val halfH = rect.height() * 0.5f
+            val aspect = maxOf(halfW, halfH) / minOf(halfW, halfH).coerceAtLeast(1f)
+            val ellipseShape = aspect <= 1.18f
+            val capsuleShape = !ellipseShape && corner >= minOf(halfW, halfH) * 0.78f
+            val radius = if (capsuleShape) minOf(halfW, halfH)
+                else minOf(corner, halfW, halfH)
             val pressScale = 1f - pressProgress * 0.018f
             val opticalSave = canvas.save()
             canvas.scale(pressScale, pressScale, rect.centerX(), rect.centerY())
-            canvas.drawRoundRect(rect, radius, radius, shadowPaint)
+            if (ellipseShape) canvas.drawOval(rect, shadowPaint)
+            else canvas.drawRoundRect(rect, radius, radius, shadowPaint)
 
             refractedBitmap?.let { bitmap ->
                 bitmapPaint.alpha = drawableAlpha
@@ -2791,9 +2798,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 canvas.drawBitmap(bitmap, null, rect, bitmapPaint)
             }
 
-            // Polished perimeter and a real reflected highlight, not a filled gradient.
+            // Polished perimeter follows the same geometry as the refracted lens.
             edgePaint.alpha = (drawableAlpha * 92 / 255).coerceIn(0, 255)
-            canvas.drawRoundRect(rect, radius, radius, edgePaint)
+            if (ellipseShape) canvas.drawOval(rect, edgePaint)
+            else canvas.drawRoundRect(rect, radius, radius, edgePaint)
 
             val inset = (dp(1) * 1.25f)
             val inner = android.graphics.RectF(
@@ -2801,7 +2809,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 rect.right - inset, rect.bottom - inset
             )
             innerEdgePaint.alpha = (drawableAlpha * 30 / 255).coerceIn(0, 255)
-            canvas.drawRoundRect(
+            if (ellipseShape) canvas.drawOval(inner, innerEdgePaint)
+            else canvas.drawRoundRect(
                 inner, maxOf(0f, radius - inset), maxOf(0f, radius - inset), innerEdgePaint
             )
 
