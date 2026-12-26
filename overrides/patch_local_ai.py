@@ -46,6 +46,18 @@ s = once(s, '    fun catalog(): List<VoxModelInfo> = models\n',
           '        return removed\n' +
           '    }\n',
           "device compatibility and model deletion")
+
+s = once(s,
+    '    fun selectModel(context: Context, id: String) {\n' +
+    '        require(models.any { it.id == id }) { "Неизвестная модель" }\n' +
+    '        context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).edit().putString(PREF_MODEL, id).apply()\n' +
+    '    }',
+    '    fun selectModel(context: Context, id: String) {\n' +
+    '        require(models.any { it.id == id }) { "Неизвестная модель" }\n' +
+    '        if (selectedModelId(context) != id) { loadedModel = null; loadedPath = null; System.gc() }\n' +
+    '        context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).edit().putString(PREF_MODEL, id).apply()\n' +
+    '    }',
+    "release old native model when switching")
 s = once(s,
     '                if (partial.length() < model.minimumBytes) throw IllegalStateException("Файл модели скачался не полностью: " + partial.length() + " байт")\n' +
     '                if (target.exists()) target.delete()',
