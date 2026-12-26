@@ -486,18 +486,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(15), dp(14), dp(13), dp(14))
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(Color.argb(174, 42, 48, 51), Color.argb(142, 20, 24, 27))).apply {
-                    cornerRadius = dp(19).toFloat()
-                    setStroke(dp(1), Color.argb(62, 255, 255, 255))
-                }
+                background = nativeGlass(19)
                 elevation = dp(2).toFloat()
                 addView(label(item.third, 21f, accent, true).apply {
                     gravity = Gravity.CENTER
-                    background = GradientDrawable().apply {
+                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(Color.argb(45, 205, 216, 212), Color.argb(17, 100, 112, 109))).apply {
                         shape = GradientDrawable.OVAL
-                        setColor(Color.argb(35, 205, 222, 222))
-                        setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                        setStroke(dp(1), Color.argb(78, 238, 244, 238))
                     }
                 }, LinearLayout.LayoutParams(dp(42), dp(42)))
                 addView(LinearLayout(this@MainActivity).apply {
@@ -2495,16 +2491,93 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
-    private fun nativeGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        // Clear, lightly frosted glass. The user's wallpaper remains visible through it.
-        colors = intArrayOf(
-            Color.argb(12, 104, 96, 116),
-            Color.argb(8, 92, 84, 104),
-            Color.argb(5, 76, 70, 88)
-        )
-        cornerRadius = dp(radius).toFloat()
-        // No outline: keep the glass edge completely clean and unobtrusive.
+    private fun nativeGlass(radius: Int): android.graphics.drawable.Drawable =
+        NativeLiquidGlassDrawable(dp(radius).toFloat())
+
+    /**
+     * Shared VOX glass material for every native card, action and internal page.
+     * It uses layered light transport, a restrained specular highlight and a
+     * polished perimeter. The wallpaper remains visible through the surface.
+     */
+    private inner class NativeLiquidGlassDrawable(
+        private val corner: Float
+    ) : android.graphics.drawable.Drawable() {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val highlight = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1).toFloat()
+        }
+        private val innerEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(0.65f).toFloat()
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val rect = android.graphics.RectF(b)
+            val r = minOf(corner, rect.width() / 2f, rect.height() / 2f)
+
+            fill.shader = android.graphics.LinearGradient(
+                rect.left, rect.top, rect.right * 0.35f, rect.bottom,
+                intArrayOf(
+                    Color.argb(42, 226, 232, 229),
+                    Color.argb(29, 151, 162, 158),
+                    Color.argb(22, 65, 75, 74),
+                    Color.argb(48, 12, 18, 21)
+                ),
+                floatArrayOf(0f, 0.28f, 0.68f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(rect, r, r, fill)
+
+            // Broad, soft reflection from the upper-left light source.
+            highlight.shader = android.graphics.RadialGradient(
+                rect.left + rect.width() * 0.22f,
+                rect.top + rect.height() * 0.04f,
+                rect.width() * 0.92f,
+                intArrayOf(
+                    Color.argb(30, 255, 255, 248),
+                    Color.argb(12, 245, 248, 242),
+                    Color.TRANSPARENT
+                ),
+                floatArrayOf(0f, 0.42f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(rect, r, r, highlight)
+            highlight.shader = null
+            fill.shader = null
+
+            edge.color = Color.argb(82, 231, 238, 233)
+            canvas.drawRoundRect(rect, r, r, edge)
+
+            val inset = dp(1.4f)
+            val inner = android.graphics.RectF(
+                rect.left + inset, rect.top + inset,
+                rect.right - inset, rect.bottom - inset
+            )
+            innerEdge.color = Color.argb(34, 255, 255, 250)
+            canvas.drawRoundRect(inner, maxOf(0f, r - inset), maxOf(0f, r - inset), innerEdge)
+        }
+
+        override fun setAlpha(alpha: Int) {
+            fill.alpha = alpha
+            highlight.alpha = alpha
+            edge.alpha = alpha
+            innerEdge.alpha = alpha
+            invalidateSelf()
+        }
+
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+            fill.colorFilter = colorFilter
+            highlight.colorFilter = colorFilter
+            edge.colorFilter = colorFilter
+            innerEdge.colorFilter = colorFilter
+            invalidateSelf()
+        }
+
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
     }
 
     private fun card() = LinearLayout(this).apply {
