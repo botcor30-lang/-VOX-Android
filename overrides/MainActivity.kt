@@ -161,12 +161,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 731)
     }
 
-    override fun onResume() {
-        super.onResume()
-        snowActivityResumed = true
-        syncSnowShakeSensor()
-    }
-
     override fun onPause() {
         snowActivityResumed = false
         syncSnowShakeSensor()
@@ -752,6 +746,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onResume() {
         super.onResume()
+        snowActivityResumed = true
+        syncSnowShakeSensor()
         refreshHomePrompt()
         scheduleHourlyPromptRefresh()
     }
