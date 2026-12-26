@@ -2570,6 +2570,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private var cachedRootY = Int.MIN_VALUE
         private var drawableAlpha = 255
         private var drawableColorFilter: android.graphics.ColorFilter? = null
+        private var pressProgress = 0f
+        private var pressAnimator: ValueAnimator? = null
+
+        override fun isStateful(): Boolean = true
+
+        override fun onStateChange(state: IntArray): Boolean {
+            val pressed = state.contains(android.R.attr.state_pressed) ||
+                state.contains(android.R.attr.state_focused)
+            val target = if (pressed) 1f else 0f
+            if (kotlin.math.abs(target - pressProgress) < 0.001f) return false
+            pressAnimator?.cancel()
+            pressAnimator = ValueAnimator.ofFloat(pressProgress, target).apply {
+                duration = if (pressed) 105L else 165L
+                interpolator = android.view.animation.DecelerateInterpolator(1.7f)
+                addUpdateListener {
+                    pressProgress = it.animatedValue as Float
+                    invalidateSelf()
+                }
+                start()
+            }
+            return true
+        }
 
         override fun onBoundsChange(bounds: android.graphics.Rect) {
             super.onBoundsChange(bounds)
@@ -2630,14 +2652,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val x = (ox + 0.5f) / renderScale
                     val lx = (x - cx) / halfW
 
-                    // Rounded-rectangle signed distance gives a clean optical edge.
-                    val qx = kotlin.math.abs(x - cx) - (halfW - radius)
-                    val qy = kotlin.math.abs(y - cy) - (halfH - radius)
-                    val outsideX = maxOf(qx, 0f)
-                    val outsideY = maxOf(qy, 0f)
-                    val distance = kotlin.math.sqrt(outsideX * outsideX + outsideY * outsideY) +
-                        minOf(maxOf(qx, qy), 0f) - radius
-                    val alpha = clamp01(0.5f - distance * renderScale)
+                    // Shape-aware optical boundary: square controls become circular
+                    // lenses, wide compact controls become capsules, and larger cards
+                    // retain their rounded-rectangle silhouette.
+                    val aspect = maxOf(halfW, halfH) / minOf(halfW, halfH).coerceAtLeast(1f)
+                    val ellipseShape = aspect <= 1.18f
+                    val capsuleShape = !ellipseShape && radius >= minOf(halfW, halfH) * 0.78f
+                    val alpha = if (ellipseShape) {
+                        val radialEdge = kotlin.math.sqrt(lx * lx + ly * ly)
+                        clamp01(0.5f + (1f - radialEdge) * minOf(halfW, halfH) * renderScale)
+                    } else {
+                        val effectiveRadius = if (capsuleShape) minOf(halfW, halfH) else radius
+                        val qx = kotlin.math.abs(x - cx) - (halfW - effectiveRadius)
+                        val qy = kotlin.math.abs(y - cy) - (halfH - effectiveRadius)
+                        val outsideX = maxOf(qx, 0f)
+                        val outsideY = maxOf(qy, 0f)
+                        val distance = kotlin.math.sqrt(outsideX * outsideX + outsideY * outsideY) +
+                            minOf(maxOf(qx, qy), 0f) - effectiveRadius
+                        clamp01(0.5f - distance * renderScale)
+                    }
                     if (alpha <= 0f) continue
 
                     // Convex elliptical dome and its local surface normal.
@@ -2737,6 +2770,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
             val rect = android.graphics.RectF(b)
             val radius = minOf(corner, rect.width() * 0.5f, rect.height() * 0.5f)
+            val pressScale = 1f - pressProgress * 0.018f
+            val opticalSave = canvas.save()
+            canvas.scale(pressScale, pressScale, rect.centerX(), rect.centerY())
             canvas.drawRoundRect(rect, radius, radius, shadowPaint)
 
             refractedBitmap?.let { bitmap ->
@@ -2760,9 +2796,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
 
             reflectionPaint.shader = android.graphics.RadialGradient(
-                rect.left + rect.width() * 0.22f,
-                rect.top + rect.height() * 0.055f,
-                rect.width() * 0.78f,
+                rect.left + rect.width() * (0.22f + pressProgress * 0.035f),
+                rect.top + rect.height() * (0.055f + pressProgress * 0.025f),
+                rect.width() * (0.78f - pressProgress * 0.035f),
                 intArrayOf(
                     Color.argb(45, 255, 255, 247),
                     Color.argb(14, 255, 255, 247),
@@ -2786,7 +2822,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 rect.right - rect.width() * 0.09f,
                 rect.top + rect.height() * 0.20f
             )
+            highlight.color = Color.argb(
+                ((72f + pressProgress * 28f) * drawableAlpha / 255f).toInt().coerceIn(0, 255),
+                255, 255, 248
+            )
             canvas.drawArc(arc, 198f, 144f, false, highlight)
+            canvas.restoreToCount(opticalSave)
         }
 
         override fun setAlpha(alpha: Int) {
