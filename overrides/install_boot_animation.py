@@ -41,6 +41,7 @@ replace_once(
     '        val boot = VoxBootAnimationView(this).apply {\n'
     '            onFinished = {\n'
     '                voxBootOverlay?.let { overlay -> (overlay.parent as? FrameLayout)?.removeView(overlay) }\n'
+    '                voxBootInProgress = false\n'
     '                voxBootOverlay = null\n'
     '            }\n'
     '        }\n'
