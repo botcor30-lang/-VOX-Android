@@ -4167,6 +4167,83 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private fun showSettings() {
+        currentTab = "settings"
+        updateSnowControls()
+        showNativeContent()
+        body.removeAllViews()
+        body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
+        body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
+        body.addView(card().apply {
+            addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
+            addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Обои из галереи, цвета сообщений, акцент и прозрачность.", 12f, muted))
+            setOnClickListener { nativeBackStack.add("settings"); showStyles() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
+            addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            setOnClickListener { nativeBackStack.add("settings"); showInterfaceCustomization() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ОБЩЕНИЕ С VOX", 9f, muted, true))
+            addView(label("Характер и стиль ответов", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Режим собеседника, тон, мат и длина ответов.", 12f, muted))
+            setOnClickListener { nativeBackStack.add("settings"); showAiPersonalitySettings() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ЛОКАЛЬНЫЙ ИИ", 9f, muted, true))
+            addView(label("Модели на телефоне", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбери модель от компактной до мощной. Скачивание запускается отдельно после выбора.", 12f, muted))
+            setOnClickListener { nativeBackStack.add("settings"); showLocalModels() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ГОЛОС", 9f, muted, true))
+            addView(label("Голос и озвучка", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбор системного голоса и проверка звучания.", 12f, muted))
+            setOnClickListener { nativeBackStack.add("settings"); showVoiceSettings() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ПОИСК", 9f, muted, true))
+            addView(label("Поиск по всей истории", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Найди сообщения во всех чатах и записи команд на этом телефоне.", 12f, muted))
+            setOnClickListener { nativeBackStack.add("settings"); showHistorySearch() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ОБНОВЛЕНИЕ", 9f, muted, true))
+            addView(label("Установить обновление из файла", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label("Выбери APK, уже сохранённый на телефоне. Установка проходит через Android, без сервера.", 12f, muted))
+            setOnClickListener { chooseLocalUpdate() }
+            isClickable = true
+            isFocusable = true
+        }, fullLp(bottom = 10))
+        body.addView(card().apply {
+            addView(label("ВОССТАНОВЛЕНИЕ", 9f, muted, true))
+            addView(label("Откатить обновление", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
+            addView(label(
+                if (java.io.File(filesDir, "rollback/vox_previous.apk").exists())
+                    "Вернуть предыдущую установленную версию VOX."
+                else "Резервная копия появится после установки следующего обновления через VOX.",
+                12f, muted
+            ))
+            setOnClickListener { rollbackUpdate() }
+            isClickable = true
+        }, fullLp(bottom = 10))
+        animateScreen()
+    }
+
     private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)
 
     private fun giftPalettes(): List<GiftPalette> = listOf(
