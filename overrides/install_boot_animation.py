@@ -22,7 +22,7 @@ replace_once(
 )
 
 replace_once(
-    '        buildUi()\n        if (Build.VERSION.SDK_INT >= 33',
+    '        buildUi()\n        handleExternalIntent(intent)\n        if (Build.VERSION.SDK_INT >= 33',
     '        buildUi()\n'
     '        val bootManager = VoxBootManager(this)\n'
     '        bootManager.initialize(prefs) { report ->\n'
@@ -31,6 +31,7 @@ replace_once(
     '            if (!report.canOpenApp) android.util.Log.w("VOX-Boot", "Boot checks completed with warnings: ${report.warnings.joinToString()}")\n'
     '            updateVoxBootReadiness()\n'
     '        }\n'
+    '        handleExternalIntent(intent)\n'
     '        if (Build.VERSION.SDK_INT >= 33',
     'start-boot-manager'
 )

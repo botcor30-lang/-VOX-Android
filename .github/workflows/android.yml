@@ -27,8 +27,12 @@ jobs:
           gradle-version: '8.9'
       - name: Extract VOX project
         run: |
+          set -euo pipefail
+          test -s VOX_Android_MVP.zip
           mkdir -p /tmp/vox
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
+          test -f /tmp/vox/VOX_Android/app/src/main/AndroidManifest.xml
+          test -f /tmp/vox/VOX_Android/app/build.gradle.kts -o -f /tmp/vox/VOX_Android/app/build.gradle
           cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
@@ -41,6 +45,7 @@ jobs:
           cp overrides/VoxExtraModels.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxExtraModels.kt
           cp overrides/VoxBootManager.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxBootManager.kt
           cp overrides/VoxBootAnimationView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxBootAnimationView.kt
+          cp overrides/VoxScheduleManager.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxScheduleManager.kt
           python3 overrides/patch_local_ai.py /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox
           mkdir -p /tmp/vox/VOX_Android/app/src/main/assets
           cat overrides/vox_panel.segment01 overrides/vox_panel.segment02 overrides/vox_panel.segment03 overrides/vox_panel.segment04 overrides/vox_panel.segment05 overrides/vox_panel.segment06 | base64 -d | gzip -dc > /tmp/vox/VOX_Android/app/src/main/assets/vox_panel.html
@@ -67,7 +72,7 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/15955734199/zip" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/17969588214/zip" \
             -o "$RUNNER_TEMP/vox-previous.zip"
           unzip -p "$RUNNER_TEMP/vox-previous.zip" VOX.apk > "$PROJECT_ROOT/app/src/main/assets/rollback/vox_previous.apk"
           test -s "$PROJECT_ROOT/app/src/main/assets/rollback/vox_previous.apk"
@@ -87,26 +92,8 @@ jobs:
               pattern = r"\s+".join(re.escape(part) for part in old.split())
               s, count = re.subn(pattern, lambda _: new, s, count=1)
               if count != 1:
-                  print("Skipping unavailable source patch: " + label)
+                  raise SystemExit("Required source patch " + label + " expected exactly one match, got " + str(count))
                   return
-
-          once("        buildUi()\n    }", """        buildUi()
-                  if (intent.getBooleanExtra("vox_listen_now", false)) {
-                      window.decorView.postDelayed({ showConversation(); startListening() }, 350)
-                      intent.removeExtra("vox_listen_now")
-                  }
-              }
-
-              override fun onNewIntent(intent: Intent?) {
-                  super.onNewIntent(intent)
-                  if (intent == null) return
-                  setIntent(intent)
-                  if (intent.getBooleanExtra("vox_listen_now", false)) {
-                      showConversation()
-                      window.decorView.postDelayed({ startListening() }, 250)
-                      intent.removeExtra("vox_listen_now")
-                  }
-              }""", "launch-from-island")
 
           once('''        body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
                       setPadding(0, dp(16), 0, dp(8))
@@ -160,64 +147,18 @@ jobs:
 
               private fun searchYandex(raw: String) {''', "telegram-share-helper")
 
-          once('''__VOX_LEGACY_ROUTER_PATCH_DISABLED__''', '''            command.contains("позвони") || command.contains("набери номер") -> {
-                          val number = Regex("[+0-9][+0-9 ()-]{5,}").find(raw)?.value?.trim()
-                          if (number != null) {
-                              try { startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(number)))) ; setStatus("Открываю набор номера") }
-                              catch (_: Exception) { setStatus("Не удалось открыть телефон") }
-                          } else { setStatus("Не расслышал номер"); speak("Назови номер телефона") }
-                      }
-                      command.contains("поставь таймер") || command.contains("таймер на") -> {
-                          val mins = Regex("(\\\\d+)\\\\s*(?:минут|мин)").find(command)?.groupValues?.get(1)?.toIntOrNull()
-                          val secs = Regex("(\\\\d+)\\\\s*(?:секунд|сек)").find(command)?.groupValues?.get(1)?.toIntOrNull() ?: 0
-                          if (mins != null || secs > 0) {
-                              try {
-                                  startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH, ((mins ?: 0) * 60 + secs)).putExtra(AlarmClock.EXTRA_MESSAGE, "VOX"))
-                                  setStatus("Передал таймер часам")
-                              } catch (_: Exception) { setStatus("Не удалось открыть таймер") }
-                          } else { setStatus("Скажи длительность таймера"); speak("На сколько минут поставить таймер?") }
-                      }
-                      command.contains("какое время") || command.contains("сколько времени") -> speak("Сейчас " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
-                      command.contains("какая дата") || command.contains("какое сегодня число") -> speak(SimpleDateFormat("d MMMM yyyy", Locale("ru")).format(Date()))
-                      command.contains("открой камеру") || command.contains("запусти камеру") -> {
-                          try { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)); setStatus("Открываю камеру") }
-                          catch (_: Exception) { launchByName("камера") }
-                      }
-                      command.contains("карты") || command.contains("маршрут") || command.contains("открой навигатор") -> {
-                          val q = raw.replace(Regex("(?i)(открой|запусти|построй|покажи)?\\\\s*(карты|навигатор|маршрут|маршрут до)"), "").trim()
-                          try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(q.ifBlank { "рядом" })))); setStatus("Открываю карты") }
-                          catch (_: Exception) { searchYandex(raw) }
-                      }
-                      command.contains("открой календарь") || command.contains("запусти календарь") -> {
-                          try { startActivity(Intent(Intent.ACTION_MAIN).addCategory("android.intent.category.APP_CALENDAR")); setStatus("Открываю календарь") }
-                          catch (_: Exception) { setStatus("Календарь не найден") }
-                      }
-                      command.contains("открой контакты") || command.contains("запусти контакты") -> {
-                          try { startActivity(Intent(Intent.ACTION_VIEW, android.provider.ContactsContract.Contacts.CONTENT_URI)); setStatus("Открываю контакты") }
-                          catch (_: Exception) { setStatus("Контакты недоступны") }
-                      }
-                      command.contains("открой файлы") || command.contains("файловый менеджер") || command.contains("открой загрузки") -> {
-                          try { startActivity(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)); setStatus("Открываю файлы") }
-                          catch (_: Exception) { setStatus("Файловый менеджер недоступен") }
-                      }
-                      command.contains("открой bluetooth") || command.contains("открой блютуз") -> openSettings(Settings.ACTION_BLUETOOTH_SETTINGS, "Открываю Bluetooth")
-                      command.contains("открой геолокацию") || command.contains("настройки местоположения") -> openSettings(Settings.ACTION_LOCATION_SOURCE_SETTINGS, "Открываю геолокацию")
-                      command.contains("открой батарею") || command.contains("состояние батареи") -> openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS, "Открываю настройки батареи")
-                      command.contains("открой экран") || command.contains("яркость") -> openSettings(Settings.ACTION_DISPLAY_SETTINGS, "Открываю настройки экрана")
-                      command.contains("открой звук") || command.contains("громкость") || command.contains("режим без звука") -> openSettings(Settings.ACTION_SOUND_SETTINGS, "Открываю настройки звука")
-                      command.contains("открой почту") || command.contains("написать письмо") -> {
-                          try { startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))); setStatus("Открываю почту") }
-                          catch (_: Exception) { setStatus("Почтовое приложение не найдено") }
-                      }
-                      command.contains("открой галерею") || command.contains("мои фотографии") || command.contains("открой фото") -> {
-                          try { startActivity(Intent(Intent.ACTION_VIEW).setType("image/*")); setStatus("Открываю фотографии") }
-                          catch (_: Exception) { launchByName("фото") }
-                      }
-                      command.contains("открой заметки") || command.contains("запусти заметки") -> launchByName("замет")
-                      command.contains("открой музыку") || command.contains("включи музыку") -> launchByName("музык")
-                      command.contains("найди") || command.contains("поищи") || command.contains("поиск") || command.contains("загугли") ->
-                          searchYandex(raw)''', "expanded-command-router")
-
+          required_main_markers = ["auto_prepare_message", "private fun launchTelegramShare(", "VoxCommandRouter(this", "private fun execute(raw: String)", "private fun handleExternalIntent(source: Intent?)"]
+          missing = [marker for marker in required_main_markers if marker not in s]
+          if missing:
+              raise SystemExit("Required MainActivity integration missing: " + ", ".join(missing))
+          service_source = (root / "overrides" / "FloatingService.kt").read_text(encoding="utf-8")
+          router_source = (root / "overrides" / "VoxCommandRouter.kt").read_text(encoding="utf-8")
+          if "VoxScheduleManager.schedule" not in service_source:
+              raise SystemExit("FloatingService scheduler integration is missing")
+          if "private fun startIslandForeground(includeMicrophone: Boolean)" not in service_source:
+              raise SystemExit("FloatingService foreground lifecycle integration is missing")
+          if "suspend fun execute(rawInput: String)" not in router_source:
+              raise SystemExit("VoxCommandRouter is missing")
           main.write_text(s, encoding="utf-8")
 
           # Add adaptive app icon and make the overlay service explicit in the manifest.
@@ -251,19 +192,47 @@ jobs:
               launcher_query = ET.SubElement(queries, "intent")
               ET.SubElement(launcher_query, "action", {android+"name": "android.intent.action.MAIN"})
               ET.SubElement(launcher_query, "category", {android+"name": "android.intent.category.LAUNCHER"})
-          for p in ["android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE", "android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.READ_CONTACTS"]:
+          required_permissions = [
+              "android.permission.SYSTEM_ALERT_WINDOW", "android.permission.RECORD_AUDIO",
+              "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE",
+              "android.permission.FOREGROUND_SERVICE_SPECIAL_USE", "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+              "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.READ_CONTACTS"
+          ]
+          for p in required_permissions:
               if not any(x.get(android+"name") == p for x in mroot.findall("uses-permission")):
                   ET.SubElement(mroot, "uses-permission", {android+"name": p})
+          for old_permission in list(mroot.findall("uses-permission")):
+              if old_permission.get(android+"name") == "android.permission.FOREGROUND_SERVICE_DATA_SYNC":
+                  mroot.remove(old_permission)
           app = mroot.find("application")
           if app is None: raise SystemExit("Manifest has no application element")
           app.set(android+"icon", "@mipmap/ic_launcher")
           app.set(android+"roundIcon", "@mipmap/ic_launcher")
-          if not any(x.get(android+"name") == ".FloatingService" for x in app.findall("service")):
-              ET.SubElement(app, "service", {android+"name": ".FloatingService", android+"exported": "false", android+"foregroundServiceType": "dataSync"})
-          else:
-              next(x for x in app.findall("service") if x.get(android+"name") == ".FloatingService").set(android+"foregroundServiceType", "dataSync")
-          if not any(x.get(android+"name") == ".ScheduledActionReceiver" for x in app.findall("receiver")):
-              ET.SubElement(app, "receiver", {android+"name": ".ScheduledActionReceiver", android+"exported": "false"})
+          service = next((x for x in app.findall("service") if x.get(android+"name") == ".FloatingService"), None)
+          if service is None:
+              service = ET.SubElement(app, "service", {android+"name": ".FloatingService", android+"exported": "false"})
+          service.set(android+"exported", "false")
+          service.set(android+"foregroundServiceType", "specialUse|microphone|shortService")
+          for prop in list(service.findall("property")):
+              if prop.get(android+"name") == "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE":
+                  service.remove(prop)
+          ET.SubElement(service, "property", {
+              android+"name": "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE",
+              android+"value": "User-visible floating VOX assistant overlay and user-requested voice commands"
+          })
+          receiver = next((x for x in app.findall("receiver") if x.get(android+"name") == ".ScheduledActionReceiver"), None)
+          if receiver is None:
+              receiver = ET.SubElement(app, "receiver", {android+"name": ".ScheduledActionReceiver", android+"exported": "false"})
+          receiver.set(android+"exported", "false")
+          boot_filter = next((f for f in receiver.findall("intent-filter")
+              if any(a.get(android+"name") == "android.intent.action.BOOT_COMPLETED" for a in f.findall("action"))), None)
+          if boot_filter is None:
+              boot_filter = ET.SubElement(receiver, "intent-filter")
+              ET.SubElement(boot_filter, "action", {android+"name": "android.intent.action.BOOT_COMPLETED"})
+              ET.SubElement(boot_filter, "action", {android+"name": "android.intent.action.MY_PACKAGE_REPLACED"})
+          for activity in app.findall("activity"):
+              if activity.get(android+"name") in (".MainActivity", "com.botcore.vox.MainActivity"):
+                  activity.set(android+"launchMode", "singleTop")
           if not any(x.get(android+"name") == ".VoxNotificationListener" for x in app.findall("service")):
               listener = ET.SubElement(app, "service", {
                   android+"name": ".VoxNotificationListener",
@@ -274,6 +243,13 @@ jobs:
               intent_filter = ET.SubElement(listener, "intent-filter")
               ET.SubElement(intent_filter, "action", {android+"name": "android.service.notification.NotificationListenerService"})
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          checked = ET.parse(manifest).getroot()
+          checked_app = checked.find("application")
+          checked_service = next((x for x in checked_app.findall("service") if x.get(android+"name") == ".FloatingService"), None)
+          if checked_service is None or checked_service.get(android+"foregroundServiceType") != "specialUse|microphone|shortService":
+              raise SystemExit("FloatingService manifest declaration did not apply")
+          if not any(x.get(android+"name") == "android.permission.RECEIVE_BOOT_COMPLETED" for x in checked.findall("uses-permission")):
+              raise SystemExit("BOOT_COMPLETED permission is missing")
 
           res = manifest.parent / "res"
           (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
@@ -376,6 +352,9 @@ jobs:
             echo "VOX_KEY_PASSWORD=$KEY_PASSWORD"
             echo "VOX_KEY_ALIAS=$KEY_ALIAS"
           } >> "$GITHUB_ENV"
+          echo "::add-mask::$STORE_PASSWORD"
+          echo "::add-mask::$KEY_PASSWORD"
+          echo "::add-mask::$KEY_ALIAS"
           echo "Persistent VOX signing identity restored and validated."
       - name: Configure VOX identity and release signing
         run: |
@@ -390,7 +369,7 @@ jobs:
           android {
               defaultConfig {
                   applicationId = "com.botcore.vox"
-                  versionCode = 100 // Keep the update code stable so the previous signed APK can be restored without a blocked downgrade
+                  versionCode = 100 + (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
                   versionName = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
               }
               signingConfigs {
@@ -428,6 +407,42 @@ jobs:
           cp "$APK" "$GITHUB_WORKSPACE/VOX.apk"
           test -s "$GITHUB_WORKSPACE/VOX.apk"
           ls -lh "$GITHUB_WORKSPACE/VOX.apk"
+      - name: Verify signed Release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$GITHUB_WORKSPACE/VOX.apk"
+          unzip -t "$APK" >/dev/null
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$(find "$SDK_ROOT/build-tools" -type f -name aapt | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose "$APK"
+          BADGING="$("$AAPT" dump badging "$APK")"
+          echo "$BADGING" | grep -F "package: name='com.botcore.vox'"
+          echo "$BADGING" | grep -F "versionCode='"
+          CONTENTS="$(unzip -Z1 "$APK")"
+          echo "$CONTENTS" | grep -Fx "assets/vox_panel.html"
+          echo "$CONTENTS" | grep -Fx "assets/vox_panel_bridge.js"
+          echo "$CONTENTS" | grep -Fx "classes.dex"
+          echo "$CONTENTS" | grep -Fx "lib/arm64-v8a/libllama.so"
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/vox-manifest-tree.txt"
+          grep -q "foregroundServiceType" "$RUNNER_TEMP/vox-manifest-tree.txt"
+          grep -q "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" "$RUNNER_TEMP/vox-manifest-tree.txt"
+          SHA="$(sha256sum "$APK" | awk '{print $1}')"
+          SIZE="$(stat -c '%s' "$APK")"
+          {
+            echo "## Release APK verification"
+            echo "- Package: com.botcore.vox"
+            echo "- Size: $SIZE bytes"
+            echo "- SHA-256: `$SHA`"
+            echo "- ZIP integrity: passed"
+            echo "- APK signature: passed"
+            echo "- Required assets and ARM64 native runtime: present"
+            echo "- Foreground service manifest declaration: present"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'APK_SHA256=%s\nAPK_SIZE=%s\n' "$SHA" "$SIZE" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
           name: VOX-APK
