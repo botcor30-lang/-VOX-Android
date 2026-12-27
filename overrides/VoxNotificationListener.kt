@@ -17,12 +17,12 @@ class VoxNotificationListener : NotificationListenerService() {
             val prefs = getSharedPreferences("vox_local", MODE_PRIVATE)
             val old = JSONArray(prefs.getString("vox_recent_notifications", "[]") ?: "[]")
             val next = JSONArray()
-            for (i in (old.length() - 29).coerceAtLeast(0) until old.length()) {
+            for (i in (old.length() - 9).coerceAtLeast(0) until old.length()) {
                 old.optJSONObject(i)?.let { next.put(it) }
             }
             next.put(JSONObject()
-                .put("title", title.take(120))
-                .put("text", text.take(500))
+                .put("title", title.take(100))
+                .put("text", text.take(240))
                 .put("package", sbn.packageName)
                 .put("time", sbn.postTime))
             prefs.edit().putString("vox_recent_notifications", next.toString()).apply()

@@ -69,21 +69,38 @@ object VoxLocalAi {
         context.getSharedPreferences("vox_local", Context.MODE_PRIVATE).edit().putString(PREF_MODEL, id).apply()
     }
 
+    private fun hasValidGgufHeader(file: File): Boolean {
+        if (!file.isFile || file.length() < 4L) return false
+        return try {
+            file.inputStream().use { input ->
+                val magic = ByteArray(4)
+                var read = 0
+                while (read < magic.size) {
+                    val count = input.read(magic, read, magic.size - read)
+                    if (count < 0) return false
+                    read += count
+                }
+                magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))
+            }
+        } catch (_: Exception) { false }
+    }
+
     fun isInstalled(context: Context, id: String): Boolean {
         val model = models.firstOrNull { it.id == id } ?: return false
         val file = File(File(context.filesDir, "vox_models"), model.fileName)
-        return file.exists() && file.length() >= model.minimumBytes
+        return file.exists() && file.length() >= model.minimumBytes && hasValidGgufHeader(file)
     }
 
     suspend fun installModel(context: Context, id: String, onStatus: (String, Int) -> Unit = { _, _ -> }) = lock.withLock {
         val model = models.firstOrNull { it.id == id } ?: error("Неизвестная модель")
         val directory = File(context.filesDir, "vox_models").apply { mkdirs() }
         val target = File(directory, model.fileName)
-        if (target.exists() && target.length() >= model.minimumBytes) {
+        if (target.exists() && target.length() >= model.minimumBytes && hasValidGgufHeader(target)) {
             selectModel(context, id)
-            onStatus("Модель уже установлена · выбрана", 100)
+            onStatus("Модель проверена · уже установлена и выбрана", 100)
             return@withLock
         }
+        if (target.exists()) target.delete()
         onStatus("Подготовка загрузки " + model.name + "…", 0)
         downloadModel(model, target, onStatus)
         selectModel(context, id)
@@ -115,7 +132,8 @@ object VoxLocalAi {
         val model = models.firstOrNull { it.id == selectedModelId(context) } ?: models.first()
         val directory = File(context.filesDir, "vox_models").apply { mkdirs() }
         val modelFile = File(directory, model.fileName)
-        if (!modelFile.exists() || modelFile.length() < model.minimumBytes) {
+        if (!modelFile.exists() || modelFile.length() < model.minimumBytes || !hasValidGgufHeader(modelFile)) {
+            if (modelFile.exists()) modelFile.delete()
             onStatus("Загружаю " + model.name + " на телефон · " + model.sizeLabel + " · один раз…")
             downloadModel(model, modelFile) { stage, _ -> onStatus(stage) }
         }
@@ -182,6 +200,11 @@ object VoxLocalAi {
     private suspend fun downloadModel(model: VoxModelInfo, target: File, onStatus: (String, Int) -> Unit) =
         withContext(Dispatchers.IO) {
             val partial = File(target.parentFile, target.name + ".part")
+            val availableBytes = android.os.StatFs(target.parentFile?.absolutePath ?: target.absolutePath).availableBytes
+            val remainingEstimate = (model.minimumBytes - partial.length()).coerceAtLeast(0L)
+            if (availableBytes < remainingEstimate + 64L * 1024L * 1024L) {
+                throw IllegalStateException("Недостаточно свободного места для загрузки модели")
+            }
             var offset = if (partial.exists()) partial.length() else 0L
             var connection: HttpURLConnection? = null
             try {
@@ -196,6 +219,13 @@ object VoxLocalAi {
                 val code = connection.responseCode
                 val append = offset > 0L && code == HttpURLConnection.HTTP_PARTIAL
                 if (code !in 200..299) throw IllegalStateException("HTTP $code при загрузке модели")
+                if (append) {
+                    val range = connection.getHeaderField("Content-Range").orEmpty()
+                    if (!range.startsWith("bytes $offset-")) {
+                        partial.delete()
+                        throw IllegalStateException("Сервер возобновил загрузку с неверного смещения")
+                    }
+                }
                 if (!append) { offset = 0L; partial.delete() }
                 val total = if (connection.contentLengthLong > 0L) offset + connection.contentLengthLong else model.minimumBytes
                 var downloaded = offset
@@ -218,7 +248,11 @@ object VoxLocalAi {
                     }
                 }
                 if (partial.length() < model.minimumBytes) throw IllegalStateException("Файл модели скачался не полностью: " + partial.length() + " байт")
-                if (target.exists()) target.delete()
+                if (!hasValidGgufHeader(partial)) {
+                    partial.delete()
+                    throw IllegalStateException("Загруженный файл не является моделью GGUF")
+                }
+                if (target.exists() && !target.delete()) throw IllegalStateException("Не удалось заменить повреждённую модель")
                 if (!partial.renameTo(target)) throw IllegalStateException("Не удалось сохранить файл модели")
                 onStatus("Модель сохранена на телефоне", 100)
             } finally { connection?.disconnect() }

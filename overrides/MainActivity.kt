@@ -71,7 +71,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
             }
-            override fun cancelPendingActions() { }
+            override fun cancelPendingActions() {
+                val count = VoxScheduleManager.cancelAll(this@MainActivity)
+                setStatus(if (count == 0) "Запланированных действий нет" else "Отменено действий: $count")
+            }
         })
     }
 
@@ -166,7 +169,43 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         refreshHomePrompt(force = true)
         buildUi()
+        handleExternalIntent(intent)
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 731)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleExternalIntent(intent)
+    }
+
+    private fun handleExternalIntent(source: Intent?) {
+        if (source == null) return
+        val scheduled = source.getStringExtra("vox_scheduled_command")?.trim().orEmpty()
+        if (scheduled.isNotBlank()) {
+            val id = source.getIntExtra("vox_scheduled_id", -1)
+            source.removeExtra("vox_scheduled_command")
+            source.removeExtra("vox_scheduled_id")
+            window.decorView.post {
+                execute(scheduled)
+                VoxScheduleManager.complete(this, id)
+            }
+        }
+        if (source.getBooleanExtra("vox_listen_now", false)) {
+            source.removeExtra("vox_listen_now")
+            window.decorView.postDelayed({ startListening() }, 350)
+        }
+        handleInstallerResult(source)
+    }
+
+    private fun handleInstallerResult(source: Intent?) {
+        if (source?.action != "com.botcore.vox.ROLLBACK_RESULT") return
+        val status = source.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS,
+            android.content.pm.PackageInstaller.STATUS_FAILURE)
+        val message = source.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        setStatus(if (status == android.content.pm.PackageInstaller.STATUS_SUCCESS)
+            "Предыдущая версия VOX установлена"
+        else "Откат не выполнен" + if (message.isBlank()) "" else ": $message")
     }
 
     override fun onPause() {
@@ -2761,33 +2800,43 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun runSystemCheck() {
-        val battery = try {
-            (getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager)
-                .getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
-        } catch (_: Exception) { -1 }
-        val freeMb = try {
-            val stat = android.os.StatFs(filesDir.absolutePath)
-            stat.availableBytes / (1024L * 1024L)
+        val battery = try { (getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager).getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) } catch (_: Exception) { -1 }
+        val freeMb = try { android.os.StatFs(filesDir.absolutePath).availableBytes / (1024L * 1024L) } catch (_: Exception) { -1L }
+        val memory = try {
+            val info = android.app.ActivityManager.MemoryInfo()
+            (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(info)
+            info.availMem / (1024L * 1024L)
         } catch (_: Exception) { -1L }
-        val mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val notifications = Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val micPermission = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val speechAvailable = try { SpeechRecognizer.isRecognitionAvailable(this) } catch (_: Exception) { false }
+        val offlineSpeechAvailable = try { Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this) } catch (_: Exception) { false }
+        val notifications = Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val overlay = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
+        val notificationListener = try { android.provider.Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true } catch (_: Exception) { false }
         val modelId = VoxLocalAi.selectedModelId(this)
-        val modelInstalled = VoxLocalAi.isInstalled(this, modelId)
+        val modelFileValid = try { VoxLocalAi.isInstalled(this, modelId) } catch (_: Exception) { false }
+        val nativeRuntime = try { Class.forName("dev.ffmpegkit.llama.Llama", false, javaClass.classLoader); true } catch (_: Throwable) { false }
+        val pendingActions = VoxScheduleManager.pendingCount(this)
         val report = buildString {
-            append("Проверка системы завершена.\n")
-            append("• VOX: приложение запущено, Android ").append(Build.VERSION.RELEASE).append("\n")
-            append("• Микрофон: ").append(if (mic) "доступ разрешён" else "нет разрешения").append("\n")
-            append("• Уведомления: ").append(if (notifications) "доступны" else "нет разрешения").append("\n")
-            append("• Батарея: ").append(if (battery >= 0) "$battery%" else "нет данных").append("\n")
+            append("Диагностика доступности VOX. Функциональные тесты микрофона и AI-инференса здесь не запускаются.\n")
+            append("• Android: ").append(Build.VERSION.RELEASE).append(" · API ").append(Build.VERSION.SDK_INT).append("\n")
+            append("• Разрешение микрофона: ").append(if (micPermission) "выдано" else "не выдано").append("\n")
+            append("• Сервис распознавания: ").append(if (speechAvailable) "обнаружен" else "не обнаружен").append("\n")
+            append("• Офлайн-распознавание: ").append(if (offlineSpeechAvailable) "движок заявляет поддержку" else "не подтверждено").append("\n")
+            append("• Разрешение плавающего окна: ").append(if (overlay) "выдано" else "не выдано").append("\n")
+            append("• Уведомления: ").append(if (notifications) "разрешены или не требуют разрешения" else "разрешение не выдано").append("\n")
+            append("• Доступ к уведомлениям: ").append(if (notificationListener) "включён" else "не включён").append("\n")
+            append("• Нативный класс локального AI: ").append(if (nativeRuntime) "доступен" else "не найден").append("\n")
+            append("• Файл модели ").append(modelId).append(": ").append(if (modelFileValid) "размер и заголовок GGUF проверены" else "не установлен или не прошёл базовую проверку").append("\n")
+            append("• Запланированные действия: ").append(pendingActions).append("\n")
             append("• Свободное место: ").append(if (freeMb >= 0) "$freeMb МБ" else "нет данных").append("\n")
-            append("• Локальная модель: ").append(if (modelInstalled) "установлена" else "не установлена")
-                .append(" (").append(modelId).append(")")
+            append("• Доступная RAM: ").append(if (memory >= 0) "$memory МБ" else "нет данных").append("\n")
+            append("• Батарея: ").append(if (battery >= 0) "$battery%" else "нет данных")
         }
-        setStatus("Проверка системы завершена")
-        addHistory("Проверка системы", report)
+        setStatus("Диагностика завершена · доступность подсистем проверена")
+        addHistory("Диагностика системы", report)
         appendChatMessage("assistant", report)
-        speak("Проверка системы завершена")
+        speak("Диагностика завершена")
         if (currentTab == "conversation") showConversation()
     }
 
@@ -3536,6 +3585,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { setStatus("Не удалось передать напоминание часам") }
     }
 
+    private fun chooseWallpaper() {
+        try {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/*"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            }
+            startActivityForResult(picker, 910)
+            setStatus("Открываю выбор обоев")
+        } catch (_: Exception) { setStatus("Не удалось открыть галерею") }
+    }
+
     private fun openMediaPicker(video: Boolean) {
         try {
             val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
@@ -3890,6 +3951,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("Стили", 28f, white, true).apply { setPadding(0, 0, 0, dp(5)) })
         body.addView(label("ОБОИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(6)) })
         body.addView(label("Настрой оформление, кнопки и фон приложения.", 12f, muted).apply { setPadding(0, 0, 0, dp(14)) })
+        body.addView(actionChip("ВЫБРАТЬ ОБОИ ИЗ ГАЛЕРЕИ") { chooseWallpaper() }, fullLp(bottom = 10))
         body.addView(actionChip("НАСТРОИТЬ КНОПКИ НА ЭКРАНЕ") { nativeBackStack.add("styles"); showButtonCustomization() }, fullLp(bottom = 10))
         body.addView(actionChip("УБРАТЬ ФОТО И ВЕРНУТЬ СТАНДАРТНЫЙ ФОН") {
             prefs.edit().remove("style_wallpaper_uri").apply()
@@ -4050,388 +4112,61 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         updateSnowControls()
         showNativeContent()
         body.removeAllViews()
-
-        // Профиль полностью заменён ATM-картой. Все значения карты редактируются локально.
-        val paletteName = prefs.getString("interface_backdrop", "Onyx Black") ?: "Onyx Black"
-        val palette = giftPalettes().firstOrNull { it.name == paletteName } ?: giftPalettes().first()
-        fun blend(a: Int, b: Int, amount: Float): Int {
-            val t = amount.coerceIn(0f, 1f)
-            return Color.rgb(
-                (Color.red(a) * (1f - t) + Color.red(b) * t).toInt(),
-                (Color.green(a) * (1f - t) + Color.green(b) * t).toInt(),
-                (Color.blue(a) * (1f - t) + Color.blue(b) * t).toInt()
-            )
+        val localId = prefs.getString("local_profile_id", null)?.takeIf { it.isNotBlank() } ?: run {
+            val created = "VOX-" + java.util.UUID.randomUUID().toString().replace("-", "").take(12).uppercase(Locale.ROOT)
+            prefs.edit().putString("local_profile_id", created).apply()
+            created
         }
-        val violet = Color.rgb(168, 85, 247)
-        val glassTop = blend(palette.center, Color.WHITE, 0.22f)
-        val glassBottom = blend(palette.edge, violet, 0.24f)
-        val cardStart = blend(palette.center, violet, 0.56f)
-        val cardEnd = blend(palette.edge, violet, 0.72f)
-        val holder = FrameLayout(this).apply {
-            clipChildren = true
-            clipToPadding = true
-            layoutParams = fullLp()
+        val createdAt = prefs.getLong("local_profile_created_at", 0L).let { saved ->
+            if (saved > 0L) saved else System.currentTimeMillis().also { prefs.edit().putLong("local_profile_created_at", it).apply() }
         }
-
-        val stage = FrameLayout(this).apply {
-            clipChildren = true
-            clipToPadding = true
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(24, Color.red(glassTop), Color.green(glassTop), Color.blue(glassTop)),
-                    Color.argb(14, Color.red(glassBottom), Color.green(glassBottom), Color.blue(glassBottom))
-                )
-            ).apply {
-                cornerRadius = dp(26).toFloat()
-                setStroke(dp(1), Color.argb(34, 255, 255, 255))
-            }
-        }
-        holder.addView(stage, FrameLayout.LayoutParams(-1, dp(510), Gravity.TOP))
-
-        // Карта строится в горизонтальном базовом размере и поворачивается на 90°,
-        // поэтому надписи не зеркалятся и становятся горизонтальными на втором клике.
-        val card = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(220, Color.red(cardStart), Color.green(cardStart), Color.blue(cardStart)),
-                    Color.argb(232, Color.red(palette.center), Color.green(palette.center), Color.blue(palette.center)),
-                    Color.argb(228, Color.red(cardEnd), Color.green(cardEnd), Color.blue(cardEnd))
-                )
-            ).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(150, 255, 255, 255))
-            }
-            elevation = dp(16).toFloat()
-            clipChildren = true
-        }
-        val cardWidth = dp(310)
-        val cardHeight = dp(188)
-        val cardLeft = (resources.displayMetrics.widthPixels - cardWidth) / 2
-        val cardTop = dp(255) - cardHeight / 2
-        // Отдельное окно ограничивает видимую часть карты снизу от щели.
-        // Никакой крышки поверх интерфейса нет: карта уходит за границу окна прямо в слот.
-        val cardViewport = FrameLayout(this).apply {
-            clipChildren = true
-            clipToPadding = true
-            setBackgroundColor(Color.TRANSPARENT)
-        }
-        stage.addView(cardViewport, FrameLayout.LayoutParams(-1, dp(390), Gravity.TOP).apply {
-            topMargin = dp(120)
-        })
-        cardViewport.addView(card, FrameLayout.LayoutParams(cardWidth, cardHeight).apply {
-            leftMargin = cardLeft.coerceAtLeast(dp(8))
-            topMargin = cardTop - dp(120)
-        })
-
-        // Мягкие цветовые сферы и блики вместо плоской заливки.
-        val glow = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(145, 192, 132, 252), Color.argb(0, 192, 132, 252))
-            ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
-            alpha = 0.78f
-        }
-        card.addView(glow, FrameLayout.LayoutParams(dp(170), dp(170)).apply {
-            leftMargin = dp(-36); topMargin = dp(-48)
-        })
-        val sphere = object : View(this) {
-            private val paint = android.graphics.Paint(3).apply {
-                style = android.graphics.Paint.Style.STROKE
-                strokeWidth = dp(2).toFloat()
-                color = Color.argb(210, 216, 180, 255)
-            }
-            override fun onDraw(canvas: android.graphics.Canvas) {
-                super.onDraw(canvas)
-                val s = width / 120f
-                canvas.save()
-                canvas.scale(s, height / 120f)
-                canvas.drawCircle(40f, 40f, 42f, paint)
-                val path = android.graphics.Path().apply {
-                    moveTo(8f,24f); cubicTo(34f,36f,52f,60f,62f,88f)
-                    moveTo(16f,6f); cubicTo(42f,22f,66f,48f,76f,78f)
-                    moveTo(28f,78f); cubicTo(20f,54f,26f,28f,44f,10f)
-                    moveTo(54f,84f); cubicTo(48f,58f,52f,30f,68f,14f)
-                }
-                canvas.drawPath(path, paint)
-                canvas.restore()
-            }
-        }
-        card.addView(sphere, FrameLayout.LayoutParams(dp(124), dp(124)).apply {
-            leftMargin = dp(-12); topMargin = dp(-10)
-        })
-
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(15), dp(18), dp(14))
-        }
-        val nameColumn = LinearLayout(this).apply {
+        val days = ((System.currentTimeMillis() - createdAt).coerceAtLeast(0L) / 86_400_000L)
+        val years = days / 365L
+        val remainingDays = days % 365L
+        body.addView(label("ЛОКАЛЬНЫЙ ПРОФИЛЬ", 10f, accent, true).apply { setPadding(0, dp(10), 0, dp(8)) })
+        body.addView(label("Твой VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(6)) })
+        body.addView(label("Профиль существует только на этом устройстве. Регистрация и серверная учётная запись не требуются.", 12f, muted).apply { setPadding(0, 0, 0, dp(18)) })
+        val identity = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.BOTTOM
-            setPadding(dp(70), 0, 0, dp(4))
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(34,37,39), Color.rgb(17,19,20))).apply {
+                cornerRadius = dp(24).toFloat(); setStroke(dp(1), Color.argb(48,255,255,255))
+            }
+            addView(label("VOX / LOCAL ID", 10f, muted, true))
+            addView(label(localId, 20f, white, true).apply { setPadding(0, dp(12), 0, dp(12)) })
+            addView(label("Идентификатор хранится в локальных настройках приложения.", 11f, muted))
         }
-        nameColumn.addView(label(
-            prefs.getString("atm_card_name", "TAYLOR SMITH") ?: "TAYLOR SMITH",
-            9.5f, Color.WHITE, true
-        ).apply {
-            letterSpacing = 0.12f
-            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
-        })
-        nameColumn.addView(label("EXPIRATION 12/28", 6.5f, Color.argb(150,255,255,255)).apply {
-            letterSpacing = 0.08f
-            setPadding(0, dp(5), 0, 0)
-        })
-        content.addView(nameColumn, LinearLayout.LayoutParams(0, -1, 1f))
-
-        val numbers = LinearLayout(this).apply {
+        body.addView(identity, fullLp(bottom = 12))
+        val tenure = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
-        }
-        fun cardData(caption: String, value: String) {
-            numbers.addView(label(caption, 6f, Color.argb(145,255,255,255), true).apply {
-                gravity = Gravity.END
-                letterSpacing = 0.12f
-            })
-            numbers.addView(label(value, 11.5f, Color.WHITE, true).apply {
-                gravity = Gravity.END
-                typeface = Typeface.create("sans-serif", Typeface.BOLD)
-                letterSpacing = 0.08f
-                setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
-                setPadding(0, dp(2), 0, dp(6))
-            })
-        }
-        cardData("CARD", prefs.getString("atm_card_number_1", "4079 7690") ?: "4079 7690")
-        cardData("NUMBER", prefs.getString("atm_card_number_2", "2236 3828") ?: "2236 3828")
-        val cvvLine = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val cvvBlock = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        cvvBlock.addView(label("CVV2", 6f, Color.argb(145,255,255,255), true))
-        cvvBlock.addView(label(prefs.getString("atm_card_cvv", "570") ?: "570", 11.5f, Color.WHITE, true))
-        val dateBlock = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-            setPadding(dp(12), 0, 0, 0)
-        }
-        dateBlock.addView(label("DATE", 6f, Color.argb(145,255,255,255), true).apply { gravity = Gravity.END })
-        dateBlock.addView(label("12/28", 11.5f, Color.WHITE, true).apply { gravity = Gravity.END })
-        cvvLine.addView(cvvBlock)
-        cvvLine.addView(dateBlock)
-        numbers.addView(cvvLine)
-        content.addView(numbers)
-        card.addView(content, FrameLayout.LayoutParams(-1, -1))
-
-        // Стеклянная щель лежит поверх карты: карта физически проходит под её кромкой.
-        val slot = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    Color.argb(92, 255, 255, 255),
-                    Color.argb(48, Color.red(violet), Color.green(violet), Color.blue(violet)),
-                    Color.argb(105, Color.red(glassBottom), Color.green(glassBottom), Color.blue(glassBottom))
-                )
-            ).apply {
-                cornerRadius = dp(22).toFloat()
-                setStroke(dp(1), Color.argb(165, 255, 255, 255))
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.argb(22,255,255,255), Color.argb(5,255,255,255))).apply {
+                cornerRadius = dp(24).toFloat(); setStroke(dp(1), Color.argb(38,255,255,255))
             }
-            elevation = dp(22).toFloat()
-        }
-        val slit = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.BLACK, Color.rgb(7, 0, 18), Color.BLACK)
-            ).apply {
-                cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), Color.argb(100, 192, 132, 252))
+            addView(label("ВОЗРАСТ ПРОФИЛЯ", 10f, muted, true))
+            addView(label(years.toString(), 46f, white, true).apply { setPadding(0, dp(8), 0, 0) })
+            addView(label(if (years > 0) "лет с VOX · ещё $remainingDays дней" else if (days == 1L) "день с VOX" else "$days дней с VOX", 13f, muted)
+                .apply { setPadding(0, dp(2), 0, dp(8)) })
+            val progress = android.widget.ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 365
+                this.progress = (days % 365L).toInt()
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(35,255,255,255))
             }
-            elevation = dp(2).toFloat()
+            addView(progress, LinearLayout.LayoutParams(-1, dp(4)))
+            addView(label("Локальная история профиля не зависит от облачных сервисов.", 11f, muted).apply { setPadding(0, dp(12), 0, 0) })
         }
-        slot.addView(slit, FrameLayout.LayoutParams(dp(286), dp(10), Gravity.CENTER))
-        stage.addView(slot, FrameLayout.LayoutParams(dp(360).coerceAtMost(resources.displayMetrics.widthPixels - dp(28)), dp(44), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            topMargin = dp(76)
-        })
-
-        val portraitRotation = 90f
-        card.rotation = portraitRotation
-        card.translationY = -dp(340).toFloat()
-        var step = 0
-        var autoReturning = false
-        val advanceCard: () -> Unit = {
-            if (!autoReturning) {
-                when (step) {
-                    0 -> {
-                        step = 1
-                        card.animate().cancel()
-                        card.animate().translationY(0f).setDuration(1050L)
-                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
-                    }
-                    1 -> {
-                        step = 2
-                        card.animate().cancel()
-                        card.animate().rotation(0f).scaleX(1.04f).scaleY(1.04f).setDuration(1050L)
-                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)).start()
-                    }
-                    else -> {
-                        step = 0
-                        autoReturning = true
-                        card.animate().cancel()
-                        card.animate().rotation(portraitRotation).scaleX(1f).scaleY(1f).setDuration(1050L)
-                            .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
-                            .withEndAction {
-                                card.animate().translationY(-dp(340).toFloat()).setDuration(1100L)
-                                    .setInterpolator(android.view.animation.PathInterpolator(0.62f, 0f, 0.82f, 0.25f))
-                                    .withEndAction { autoReturning = false }.start()
-                            }.start()
-                    }
-                }
-            }
-        }
-        // Нажатие по свободной области вкладки тоже управляет картой.
-        stage.setOnClickListener { advanceCard() }
-        card.setOnClickListener { advanceCard() }
-
-        // Компактная стеклянная кнопка не участвует в переключении состояний карты.
-        val editButton = TextView(this).apply {
-            text = "✎  Изменить"
-            textSize = 12f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setTextColor(Color.argb(238, 255, 255, 255))
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(76,255,255,255), Color.argb(35,Color.red(glassBottom),Color.green(glassBottom),Color.blue(glassBottom)))
-            ).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(dp(1), Color.argb(105,255,255,255))
-            }
-            elevation = dp(5).toFloat()
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            setOnClickListener {
-                val nameInput = EditText(this@MainActivity).apply {
-                    setSingleLine(true)
-                    setText(prefs.getString("atm_card_name", "TAYLOR SMITH") ?: "TAYLOR SMITH")
-                    hint = "Имя владельца"
-                }
-                val firstInput = EditText(this@MainActivity).apply {
-                    setSingleLine(true); setText(prefs.getString("atm_card_number_1", "4079 7690") ?: "4079 7690")
-                    hint = "Первая строка номера"
-                }
-                val secondInput = EditText(this@MainActivity).apply {
-                    setSingleLine(true); setText(prefs.getString("atm_card_number_2", "2236 3828") ?: "2236 3828")
-                    hint = "Вторая строка номера"
-                }
-                val cvvInput = EditText(this@MainActivity).apply {
-                    setSingleLine(true); setText(prefs.getString("atm_card_cvv", "570") ?: "570")
-                    hint = "CVV2"
-                }
-                val fields = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(dp(20), dp(8), dp(20), 0)
-                    addView(nameInput); addView(firstInput); addView(secondInput); addView(cvvInput)
-                }
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("Изменить карту")
-                    .setView(fields)
-                    .setNegativeButton("Отмена", null)
-                    .setPositiveButton("Сохранить") { _, _ ->
-                        prefs.edit()
-                            .putString("atm_card_name", nameInput.text.toString().ifBlank { "TAYLOR SMITH" })
-                            .putString("atm_card_number_1", firstInput.text.toString().ifBlank { "4079 7690" })
-                            .putString("atm_card_number_2", secondInput.text.toString().ifBlank { "2236 3828" })
-                            .putString("atm_card_cvv", cvvInput.text.toString().ifBlank { "570" })
-                            .apply()
-                        showLocalProfile()
-                    }.show()
-            }
-        }
-        stage.addView(editButton, FrameLayout.LayoutParams(-2, dp(40), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            bottomMargin = dp(20)
-        })
-        body.addView(holder, fullLp())
+        body.addView(tenure, fullLp(bottom = 12))
+        body.addView(actionChip("СКОПИРОВАТЬ LOCAL ID") {
+            try {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("VOX Local ID", localId))
+                setStatus("Local ID скопирован")
+            } catch (_: Exception) { setStatus("Не удалось скопировать Local ID") }
+        }, fullLp(bottom = 8))
+        body.addView(label("VOX не запрашивает банковские данные и не создаёт платёжный профиль.", 11f, muted).apply { setPadding(dp(2), dp(8), dp(2), dp(16)) })
         animateScreen()
     }
-
-    private fun showSettings() {
-        currentTab = "settings"
-        updateSnowControls()
-        showNativeContent()
-        body.removeAllViews()
-        body.addView(label("НАСТРОЙКИ", 10f, accent, true).apply { setPadding(0, dp(8), 0, dp(10)) })
-        body.addView(label("Настройки VOX", 29f, white, true).apply { setPadding(0, 0, 0, dp(16)) })
-        body.addView(card().apply {
-            addView(label("ПЕРСОНАЛИЗАЦИЯ", 9f, muted, true))
-            addView(label("Стили", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Обои из галереи, цвета сообщений, акцент и прозрачность.", 12f, muted))
-            setOnClickListener { nativeBackStack.add("settings"); showStyles() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("КАСТОМИЗАЦИЯ", 9f, muted, true))
-            addView(label("Интерфейс", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            setOnClickListener { nativeBackStack.add("settings"); showInterfaceCustomization() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("ОБЩЕНИЕ С VOX", 9f, muted, true))
-            addView(label("Характер и стиль ответов", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Режим собеседника, тон, мат и длина ответов.", 12f, muted))
-            setOnClickListener { nativeBackStack.add("settings"); showAiPersonalitySettings() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("ЛОКАЛЬНЫЙ ИИ", 9f, muted, true))
-            addView(label("Модели на телефоне", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Выбери модель от компактной до мощной. Скачивание запускается отдельно после выбора.", 12f, muted))
-            setOnClickListener { nativeBackStack.add("settings"); showLocalModels() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("ГОЛОС", 9f, muted, true))
-            addView(label("Голос и озвучка", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Выбор системного голоса и проверка звучания.", 12f, muted))
-            setOnClickListener { nativeBackStack.add("settings"); showVoiceSettings() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("ПОИСК", 9f, muted, true))
-            addView(label("Поиск по всей истории", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Найди сообщения во всех чатах и записи команд на этом телефоне.", 12f, muted))
-            setOnClickListener { nativeBackStack.add("settings"); showHistorySearch() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("ОБНОВЛЕНИЕ", 9f, muted, true))
-            addView(label("Установить обновление из файла", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label("Выбери APK, уже сохранённый на телефоне. Установка проходит через Android, без сервера.", 12f, muted))
-            setOnClickListener { chooseLocalUpdate() }
-            isClickable = true
-            isFocusable = true
-        }, fullLp(bottom = 10))
-        body.addView(card().apply {
-            addView(label("ВОССТАНОВЛЕНИЕ", 9f, muted, true))
-            addView(label("Откатить обновление", 17f, white, true).apply { setPadding(0, dp(6), 0, dp(5)) })
-            addView(label(
-                if (java.io.File(filesDir, "rollback/vox_previous.apk").exists())
-                    "Вернуть предыдущую установленную версию VOX."
-                else "Резервная копия появится после установки следующего обновления через VOX.",
-                12f, muted
-            ))
-            setOnClickListener { rollbackUpdate() }
-            isClickable = true
-        }, fullLp(bottom = 10))
-        animateScreen()
-    }
-
-    private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)
 
     private fun giftPalettes(): List<GiftPalette> = listOf(
         GiftPalette("Onyx Black",0xFF24272B.toInt(),0xFF080A0D.toInt(),0xFF68717C.toInt(),Color.WHITE),
@@ -5562,7 +5297,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         } else {
             try {
-                startService(Intent(this, FloatingService::class.java))
+                val serviceIntent = Intent(this, FloatingService::class.java)
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent) else startService(serviceIntent)
                 setStatus("Плавающий островок включён")
             } catch (_: Exception) {
                 setStatus("Не удалось запустить островок")
@@ -5713,7 +5449,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     session.fsync(output)
                 }
             }
-            val callback = Intent(this, MainActivity::class.java).setAction("com.botcore.vox.ROLLBACK_RESULT")
+            val callback = Intent(this, MainActivity::class.java)
+                .setAction("com.botcore.vox.ROLLBACK_RESULT")
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val pending = android.app.PendingIntent.getActivity(
                 this, 914, callback,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
@@ -5736,17 +5474,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             callback?.onReceiveValue(if (resultCode == RESULT_OK) data?.data?.let { arrayOf(it) } else null)
             return
         }
-        if (requestCode == 914 && resultCode == RESULT_OK) {
+        if (requestCode == 910 && resultCode == RESULT_OK) {
             data?.data?.let { uri ->
                 try {
-                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    val grantFlags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    if (grantFlags == 0) throw SecurityException("Галерея не выдала разрешение на чтение")
+                    contentResolver.takePersistableUriPermission(uri, grantFlags)
                     prefs.edit().putString("style_wallpaper_uri", uri.toString()).apply()
                     applyBackdrop()
                     if (currentTab == "styles") showStyles()
                     setStatus("Обои обновлены")
-                } catch (_: Exception) {
-                    setStatus("Не удалось сохранить доступ к изображению")
-                }
+                } catch (_: Exception) { setStatus("Не удалось сохранить доступ к изображению") }
             }
             return
         }
