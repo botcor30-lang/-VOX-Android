@@ -394,6 +394,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$PROJECT_ROOT"
+          gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process testReleaseUnitTest --stacktrace
           gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
       - name: Collect APK
         shell: bash
@@ -450,3 +451,46 @@ jobs:
           if-no-files-found: error
 
 # Rebuild after moving the local model selector above the chat input.
+
+  emulator-smoke:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VOX-APK
+          path: .
+      - name: Install and cold-start VOX on Android 15 ARM64
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: arm64-v8a
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim
+          script: |
+            set -euo pipefail
+            test -s VOX.apk
+            adb logcat -c
+            adb install -r VOX.apk
+            adb shell am force-stop com.botcore.vox
+            adb shell am start -n com.botcore.vox/.MainActivity
+            sleep 15
+            PID="$(adb shell pidof com.botcore.vox | tr -d '\r')"
+            test -n "$PID"
+            adb logcat -d -s AndroidRuntime:E | tee "$RUNNER_TEMP/vox-first-start.log"
+            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-first-start.log"; then
+              exit 1
+            fi
+            adb shell am force-stop com.botcore.vox
+            adb shell am start -n com.botcore.vox/.MainActivity
+            sleep 10
+            PID="$(adb shell pidof com.botcore.vox | tr -d '\r')"
+            test -n "$PID"
+            adb logcat -d -s AndroidRuntime:E | tee "$RUNNER_TEMP/vox-second-start.log"
+            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-second-start.log"; then
+              exit 1
+            fi
+            echo "VOX cold start and second launch passed on ARM64 API 35."

@@ -39,6 +39,11 @@ import android.animation.AnimatorSet
 import android.animation.ValueAnimator
 import android.net.Uri
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class FloatingService : Service() {
     private var wm: WindowManager? = null
@@ -57,6 +62,36 @@ class FloatingService : Service() {
     private var pulse: AnimatorSet? = null
     private var islandBorder: IslandRainbowBorderDrawable? = null
     private var shuttingDown = false
+    private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val commandRouter by lazy(LazyThreadSafetyMode.NONE) {
+        VoxCommandRouter(applicationContext, object : IslandHost {
+            override fun setThinking(active: Boolean) {
+                setState(if (active) "ДУМАЮ" else "ГОТОВ")
+            }
+
+            override fun showIslandBanner(title: String, subtitle: String?, durationMs: Long) {
+                setState(if (subtitle.isNullOrBlank()) title else "$title · $subtitle")
+            }
+
+            override fun scheduleIslandAlarm(triggerAtMillis: Long, label: String) {
+                val time = Calendar.getInstance().apply { timeInMillis = triggerAtMillis }
+                val alarm = Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, time.get(Calendar.HOUR_OF_DAY))
+                    .putExtra(AlarmClock.EXTRA_MINUTES, time.get(Calendar.MINUTE))
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    if (alarm.resolveActivity(packageManager) != null) startActivity(alarm)
+                    else setState("ПРИЛОЖЕНИЕ ЧАСЫ НЕ НАЙДЕНО")
+                } catch (_: Exception) { setState("НЕ УДАЛОСЬ ОТКРЫТЬ ЧАСЫ") }
+            }
+
+            override fun cancelPendingActions() {
+                val count = VoxScheduleManager.cancelAll(this@FloatingService)
+                setState(if (count == 0) "ЗАПЛАНИРОВАННЫХ КОМАНД НЕТ" else "ОТМЕНЕНО: $count")
+            }
+        })
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun black(radius: Int) = GradientDrawable().apply {
@@ -83,15 +118,15 @@ class FloatingService : Service() {
         if (!scheduled.isNullOrBlank()) {
             val scheduledId = intent?.getIntExtra("vox_scheduled_id", intent?.getIntExtra("id", -1) ?: -1) ?: -1
             if (island != null) {
-                handleCommand(scheduled)
-                VoxScheduleManager.complete(this, scheduledId)
+                handleCommand(scheduled) { VoxScheduleManager.complete(this, scheduledId) }
                 return START_STICKY
             }
             if (!startScheduledForeground()) { stopSelf(startId); return START_NOT_STICKY }
-            handleCommand(scheduled)
-            VoxScheduleManager.complete(this, scheduledId)
-            stopForeground(Service.STOP_FOREGROUND_REMOVE)
-            stopSelf(startId)
+            handleCommand(scheduled) {
+                VoxScheduleManager.complete(this, scheduledId)
+                stopForeground(Service.STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (island != null) return START_STICKY
@@ -663,8 +698,37 @@ class FloatingService : Service() {
         } catch (_: Exception) { setState("НЕ УДАЛОСЬ ЗАПЛАНИРОВАТЬ"); return true }
     }
 
-    private fun handleCommand(raw: String) {
-        if (scheduleIfRequested(raw)) return
+    private fun handleCommand(raw: String, onComplete: (() -> Unit)? = null) {
+        if (scheduleIfRequested(raw)) {
+            onComplete?.invoke()
+            return
+        }
+        commandScope.launch {
+            try {
+                val results = commandRouter.execute(raw)
+                if (results.isEmpty()) {
+                    handleCommandLegacy(raw)
+                } else {
+                    results.forEach { result ->
+                        when (result) {
+                            is CommandResult.Ok -> setState(result.message)
+                            is CommandResult.Cancelled -> setState(result.message)
+                            is CommandResult.NeedsAiOrSearch -> {
+                                if (!scheduleIfRequested(result.rawQuery)) handleCommandLegacy(result.rawQuery)
+                            }
+                        }
+                    }
+                }
+            } catch (error: Exception) {
+                android.util.Log.e("VOX-FloatingService", "Ошибка общего маршрутизатора команд", error)
+                setState("НЕ УДАЛОСЬ ВЫПОЛНИТЬ")
+            } finally {
+                onComplete?.invoke()
+            }
+        }
+    }
+
+    private fun handleCommandLegacy(raw: String) {
         val c = raw.lowercase(Locale("ru")).trim()
         setState("ВЫПОЛНЯЮ")
         try {
@@ -844,6 +908,7 @@ class FloatingService : Service() {
             }.start()
         }
         island = null
+        commandScope.cancel()
         stopForeground(Service.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
