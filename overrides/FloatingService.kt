@@ -81,7 +81,7 @@ class FloatingService : Service() {
         }
         val scheduled = intent?.getStringExtra("vox_scheduled_command")
         if (!scheduled.isNullOrBlank()) {
-            val scheduledId = intent?.getIntExtra("vox_scheduled_id", intent.getIntExtra("id", -1)) ?: -1
+            val scheduledId = intent?.getIntExtra("vox_scheduled_id", intent?.getIntExtra("id", -1) ?: -1) ?: -1
             if (island != null) {
                 handleCommand(scheduled)
                 VoxScheduleManager.complete(this, scheduledId)
