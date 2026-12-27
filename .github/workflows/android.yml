@@ -151,8 +151,8 @@ jobs:
           missing = [marker for marker in required_main_markers if marker not in s]
           if missing:
               raise SystemExit("Required MainActivity integration missing: " + ", ".join(missing))
-          service_source = (root / "overrides" / "FloatingService.kt").read_text(encoding="utf-8")
-          router_source = (root / "overrides" / "VoxCommandRouter.kt").read_text(encoding="utf-8")
+          service_source = Path("overrides/FloatingService.kt").read_text(encoding="utf-8")
+          router_source = Path("overrides/VoxCommandRouter.kt").read_text(encoding="utf-8")
           if "VoxScheduleManager.schedule" not in service_source:
               raise SystemExit("FloatingService scheduler integration is missing")
           if "private fun startIslandForeground(includeMicrophone: Boolean)" not in service_source:
