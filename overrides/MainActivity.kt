@@ -4167,6 +4167,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         animateScreen()
     }
 
+    private data class GiftPalette(val name: String, val center: Int, val edge: Int, val symbol: Int, val text: Int)
+
     private fun giftPalettes(): List<GiftPalette> = listOf(
         GiftPalette("Onyx Black",0xFF24272B.toInt(),0xFF080A0D.toInt(),0xFF68717C.toInt(),Color.WHITE),
         GiftPalette("Midnight Blue",0xFF263B65.toInt(),0xFF09152E.toInt(),0xFF8EA9E8.toInt(),Color.WHITE),
