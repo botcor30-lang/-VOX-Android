@@ -60,7 +60,11 @@ s = once(s,
     "release old native model when switching")
 s = once(s,
     '                if (partial.length() < model.minimumBytes) throw IllegalStateException("Файл модели скачался не полностью: " + partial.length() + " байт")\n' +
-    '                if (target.exists()) target.delete()',
+    '                if (!hasValidGgufHeader(partial)) {\n' +
+    '                    partial.delete()\n' +
+    '                    throw IllegalStateException("Загруженный файл не является моделью GGUF")\n' +
+    '                }\n' +
+    '                if (target.exists() && !target.delete()) throw IllegalStateException("Не удалось заменить повреждённую модель")',
     '                if (partial.length() < model.minimumBytes) throw IllegalStateException("Файл модели скачался не полностью: " + partial.length() + " байт")\n' +
     '                if (model.sha256.isNotBlank()) {\n' +
     '                    val digest = java.security.MessageDigest.getInstance("SHA-256")\n' +
@@ -71,7 +75,11 @@ s = once(s,
     '                    val actual = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }\n' +
     '                    if (!actual.equals(model.sha256, ignoreCase = true)) { partial.delete(); throw IllegalStateException("Контрольная сумма модели не совпала; файл удалён") }\n' +
     '                }\n' +
-    '                if (target.exists()) target.delete()',
+    '                if (!hasValidGgufHeader(partial)) {\n' +
+    '                    partial.delete()\n' +
+    '                    throw IllegalStateException("Загруженный файл не является моделью GGUF")\n' +
+    '                }\n' +
+    '                if (target.exists() && !target.delete()) throw IllegalStateException("Не удалось заменить повреждённую модель")',
     "model sha256 verification")
 local_ai.write_text(s, encoding="utf-8")
 
