@@ -56,6 +56,7 @@ class FloatingService : Service() {
     private var pixelOrbit: RainbowPixelOrbitView? = null
     private var pulse: AnimatorSet? = null
     private var islandBorder: IslandRainbowBorderDrawable? = null
+    private var shuttingDown = false
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun black(radius: Int) = GradientDrawable().apply {
@@ -79,18 +80,23 @@ class FloatingService : Service() {
             return START_NOT_STICKY
         }
         val scheduled = intent?.getStringExtra("vox_scheduled_command")
-        if (!scheduled.isNullOrBlank()) startScheduledForeground()
-        if (island != null) {
-            if (!scheduled.isNullOrBlank()) handleCommand(scheduled)
-            return START_STICKY
-        }
-        if (!scheduled.isNullOrBlank() && !Settings.canDrawOverlays(this)) {
+        if (!scheduled.isNullOrBlank()) {
+            val scheduledId = intent?.getIntExtra("vox_scheduled_id", intent?.getIntExtra("id", -1) ?: -1) ?: -1
+            if (island != null) {
+                handleCommand(scheduled)
+                VoxScheduleManager.complete(this, scheduledId)
+                return START_STICKY
+            }
+            if (!startScheduledForeground()) { stopSelf(startId); return START_NOT_STICKY }
             handleCommand(scheduled)
-            stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            VoxScheduleManager.complete(this, scheduledId)
+            stopForeground(Service.STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (!Settings.canDrawOverlays(this)) { stopSelf(); return START_NOT_STICKY }
+        if (island != null) return START_STICKY
+        if (!Settings.canDrawOverlays(this)) { stopSelf(startId); return START_NOT_STICKY }
+        if (!startIslandForeground(false)) { stopSelf(startId); return START_NOT_STICKY }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         val root = LinearLayout(this).apply {
@@ -279,6 +285,11 @@ class FloatingService : Service() {
             setState("НУЖЕН МИКРОФОН")
             return
         }
+        if (Build.VERSION.SDK_INT >= 34 && !startIslandForeground(true)) {
+            setState("ОТКРОЙ VOX ДЛЯ МИКРОФОНА")
+            launchMainForListening()
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             setState("НЕТ РАСПОЗНАВАНИЯ")
             return
@@ -299,12 +310,14 @@ class FloatingService : Service() {
                     animateMic(false)
                     setState(if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) "НЕТ ДОСТУПА" else "ГОТОВ")
                     releaseSpeech()
+                    if (!shuttingDown) startIslandForeground(false)
                 }
                 override fun onResults(results: Bundle?) {
                     listening = false
                     animateMic(false)
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     releaseSpeech()
+                    if (!shuttingDown) startIslandForeground(false)
                     if (spoken.isNullOrBlank()) setState("НЕ РАССЛЫШАЛ")
                     else handleCommand(spoken)
                 }
@@ -336,6 +349,7 @@ class FloatingService : Service() {
         animateMic(false)
         setState("ГОТОВ")
         releaseSpeech()
+        if (!shuttingDown) startIslandForeground(false)
     }
 
     private fun releaseSpeech() {
@@ -550,26 +564,57 @@ class FloatingService : Service() {
 
 
 
-    private fun startScheduledForeground() {
-        try {
+    private fun startIslandForeground(includeMicrophone: Boolean): Boolean {
+        return try {
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (Build.VERSION.SDK_INT >= 26) {
-                manager.createNotificationChannel(NotificationChannel("vox_scheduled", "Запланированные действия VOX", NotificationManager.IMPORTANCE_LOW))
-            }
-            val launch = packageManager.getLaunchIntentForPackage(packageName)
-            val content = launch?.let {
-                PendingIntent.getActivity(this, 771, it, PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0))
-            }
-            val notification = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "vox_scheduled")
+            manager.createNotificationChannel(NotificationChannel("vox_island", "Плавающий остров VOX", NotificationManager.IMPORTANCE_LOW))
+            val launch = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val content = PendingIntent.getActivity(this, 770, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(this, "vox_island")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("VOX · плавающий остров")
+                .setContentText(if (includeMicrophone) "Голосовой ввод активен" else "Остров готов к командам")
+                .setOngoing(true).setContentIntent(content).build()
+            if (Build.VERSION.SDK_INT >= 34) {
+                var type = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                if (includeMicrophone) type = type or android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                startForeground(770, notification, type)
+            } else startForeground(770, notification)
+            true
+        } catch (error: Exception) {
+            android.util.Log.e("VOX-FloatingService", "Не удалось запустить foreground service", error)
+            false
+        }
+    }
+
+    private fun launchMainForListening() {
+        try {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("vox_listen_now", true))
+        } catch (error: Exception) {
+            android.util.Log.e("VOX-FloatingService", "Не удалось открыть VOX для голосового ввода", error)
+        }
+    }
+
+    private fun startScheduledForeground(): Boolean {
+        return try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(NotificationChannel("vox_scheduled", "Запланированные действия VOX", NotificationManager.IMPORTANCE_LOW))
+            val launch = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val content = PendingIntent.getActivity(this, 771, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = Notification.Builder(this, "vox_scheduled")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("VOX выполняет запланированное действие")
-                .setContentText("Обрабатываю твою команду")
-                .setOngoing(true).setContentIntent(content).build()
-            else Notification.Builder(this).setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("VOX выполняет запланированное действие")
-                .setContentText("Обрабатываю твою команду").setOngoing(true).build()
-            startForeground(771, notification)
-        } catch (_: Exception) {}
+                .setContentText("Обрабатываю твою команду").setOngoing(true).setContentIntent(content).build()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(771, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE)
+            } else startForeground(771, notification)
+            true
+        } catch (error: Exception) {
+            android.util.Log.e("VOX-FloatingService", "Не удалось запустить scheduled foreground service", error)
+            false
+        }
     }
 
     private fun showTextInput() {
@@ -612,12 +657,7 @@ class FloatingService : Service() {
         }
         try {
             val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
-            val alarmIntent = Intent(this, ScheduledActionReceiver::class.java).putExtra("command", command).putExtra("id", id)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
-            val pending = PendingIntent.getBroadcast(this, id, alarmIntent, flags)
-            val alarms = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, calendar.timeInMillis, pending)
-            getSharedPreferences("vox_scheduled", Context.MODE_PRIVATE).edit().putString(id.toString(), "$hour:$minute|$command").apply()
+            VoxScheduleManager.schedule(this, id, calendar.timeInMillis, hour, minute, command)
             setState("ЗАПЛАНИРОВАНО НА %02d:%02d".format(hour, minute))
             return true
         } catch (_: Exception) { setState("НЕ УДАЛОСЬ ЗАПЛАНИРОВАТЬ"); return true }
@@ -794,6 +834,7 @@ class FloatingService : Service() {
     }
 
     override fun onDestroy() {
+        shuttingDown = true
         pixelOrbit?.setActive(false)
         islandBorder?.setActive(false)
         stopListening()
@@ -803,6 +844,7 @@ class FloatingService : Service() {
             }.start()
         }
         island = null
+        stopForeground(Service.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
