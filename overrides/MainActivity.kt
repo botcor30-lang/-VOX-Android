@@ -2868,25 +2868,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun execute(raw: String) {
-        val command = raw.lowercase(Locale("ru")).trim()
         appendChatMessage("user", raw)
         val routed = try { runBlocking { commandRouter.execute(raw) } } catch (_: Exception) { emptyList() }
-        if (routed.isNotEmpty() && routed.none { it is CommandResult.NeedsAiOrSearch }) {
-            val messages = routed.mapNotNull {
-                when (it) {
-                    is CommandResult.Ok -> it.message
-                    is CommandResult.Cancelled -> it.message
-                    is CommandResult.NeedsAiOrSearch -> null
+        var fallbackRaw = raw
+        if (routed.isNotEmpty()) {
+            if (routed.size == 1 && routed[0] is CommandResult.NeedsAiOrSearch) {
+                fallbackRaw = (routed[0] as CommandResult.NeedsAiOrSearch).rawQuery
+            } else {
+                routed.forEach { result ->
+                    when (result) {
+                        is CommandResult.Ok -> {
+                            setStatus(result.message)
+                            speak(result.message)
+                            addHistory(raw, result.message)
+                            appendChatMessage("assistant", result.message)
+                        }
+                        is CommandResult.Cancelled -> {
+                            setStatus(result.message)
+                            speak(result.message)
+                            appendChatMessage("assistant", result.message)
+                        }
+                        is CommandResult.NeedsAiOrSearch -> execute(result.rawQuery)
+                    }
                 }
-            }
-            if (messages.isNotEmpty()) {
-                setStatus(messages.joinToString(". "))
-                speak(messages.joinToString(". "))
-                appendChatMessage("assistant", statusText)
                 if (currentTab == "conversation") showConversation()
+                return
             }
-            return
         }
+        val command = fallbackRaw.lowercase(Locale("ru")).trim()
         when (command) {
             "учёба", "учеба" -> { activateChainProfile("study"); return }
             "игра", "игры" -> { activateChainProfile("games"); return }
@@ -4118,7 +4127,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             created
         }
         val createdAt = prefs.getLong("local_profile_created_at", 0L).let { saved ->
-            if (saved > 0L) saved else System.currentTimeMillis().also { prefs.edit().putLong("local_profile_created_at", it).apply() }
+            if (saved > 0L) saved else {
+                val installedAt = try { packageManager.getPackageInfo(packageName, 0).firstInstallTime } catch (_: Exception) { 0L }
+                (installedAt.takeIf { it > 0L } ?: System.currentTimeMillis()).also {
+                    prefs.edit().putLong("local_profile_created_at", it).apply()
+                }
+            }
         }
         val days = ((System.currentTimeMillis() - createdAt).coerceAtLeast(0L) / 86_400_000L)
         val years = days / 365L

@@ -28,6 +28,11 @@ object VoxScheduleManager {
         prefs.all.toMap().forEach { (key, raw) ->
             val id = key.toIntOrNull() ?: return@forEach
             val entry = parse(raw as? String) ?: run { prefs.edit().remove(key).apply(); return@forEach }
+            cancelLegacyAlarm(safe, id)
+            if (entry.triggerAt > 0L && entry.triggerAt <= now) {
+                prefs.edit().remove(key).apply()
+                return@forEach
+            }
             val trigger = if (entry.triggerAt > now) entry.triggerAt else nextOccurrence(entry.hour, entry.minute, now)
             try { schedule(safe, id, trigger, entry.hour, entry.minute, entry.command) }
             catch (_: Exception) { /* Persisted entry remains for a later retry. */ }
@@ -42,7 +47,10 @@ object VoxScheduleManager {
         val safe = context.applicationContext
         val prefs = safe.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val ids = prefs.all.keys.mapNotNull { it.toIntOrNull() }
-        ids.forEach { id -> try { alarmManager(safe).cancel(pendingIntent(safe, id, null)) } catch (_: Exception) { } }
+        ids.forEach { id ->
+            try { alarmManager(safe).cancel(pendingIntent(safe, id, null)) } catch (_: Exception) { }
+            cancelLegacyAlarm(safe, id)
+        }
         prefs.edit().clear().apply()
         return ids.size
     }
@@ -72,6 +80,17 @@ object VoxScheduleManager {
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= now) add(Calendar.DAY_OF_YEAR, 1)
         }.timeInMillis
+
+    private fun cancelLegacyAlarm(context: Context, id: Int) {
+        val legacyIntent = Intent(context, ScheduledActionReceiver::class.java).putExtra("id", id)
+        val legacy = PendingIntent.getBroadcast(
+            context, id, legacyIntent, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (legacy != null) {
+            try { alarmManager(context).cancel(legacy) } catch (_: Exception) { }
+            legacy.cancel()
+        }
+    }
 
     private fun alarmManager(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     private fun pendingIntent(context: Context, id: Int, command: String?): PendingIntent {
