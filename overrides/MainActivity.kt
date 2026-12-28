@@ -753,6 +753,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+        @JavascriptInterface fun quickReply(value: String): String =
+            VoxQuickReplies.reply(value).orEmpty()
+
+        @JavascriptInterface fun submitQuickReply(value: String, answer: String) {
+            runIfWebUiReady {
+                if (value.isBlank() || answer.isBlank()) return@runIfWebUiReady
+                appendChatMessage("user", value)
+                appendChatMessage("assistant", answer)
+                addHistory(value, answer)
+                setStatus(answer)
+                speak(answer)
+                if (currentTab == "conversation") showConversation()
+            }
+        }
+
         @JavascriptInterface fun submitCommand(value: String) {
             runIfWebUiReady { if (value.isNotBlank()) execute(value) }
         }
