@@ -400,6 +400,10 @@ jobs:
                       storePassword = System.getenv("VOX_KEYSTORE_PASSWORD")
                       keyAlias = System.getenv("VOX_KEY_ALIAS")
                       keyPassword = System.getenv("VOX_KEY_PASSWORD")
+                      // Include legacy JAR signing plus modern APK schemes for OEM installers.
+                      enableV1Signing = true
+                      enableV2Signing = true
+                      enableV3Signing = true
                   }
               }
               buildTypes {
