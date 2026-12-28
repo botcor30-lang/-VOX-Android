@@ -260,46 +260,26 @@ class FloatingService : Service() {
     private fun applyIslandAppearance() {
         val root = island ?: return
         val config = IslandPrefs(this).load()
-        val opacity = config.glassOpacity.coerceIn(45, 230)
-        val bg = when (config.style) {
-            IslandStyle.MATTE_GLASS, IslandStyle.FROSTED_GLASS -> GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb(opacity, 62, 70, 76), Color.argb((opacity - 22).coerceAtLeast(35), 20, 27, 32))
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(54, 220, 232, 238)) }
-            IslandStyle.TRANSPARENT_GLASS -> GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb((opacity * .52f).toInt(), 88, 102, 110), Color.argb((opacity * .35f).toInt(), 22, 30, 36))
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(34, 220, 232, 238)) }
-            IslandStyle.DISTORTED_GLASS -> GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb((opacity * .68f).toInt(), 105, 121, 128), Color.argb((opacity * .42f).toInt(), 28, 38, 45), Color.argb((opacity * .58f).toInt(), 76, 91, 100))
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(62, 225, 239, 244)) }
-            IslandStyle.TINTED_GLASS -> GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb((opacity * .72f).toInt(), 57, 91, 96), Color.argb((opacity * .55f).toInt(), 20, 42, 48))
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(48, 180, 224, 225)) }
-            IslandStyle.CLASSIC_GLASS -> GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.argb((opacity * .72f).toInt(), 46, 53, 58), Color.argb((opacity * .58f).toInt(), 17, 22, 26))
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(34, 208, 220, 226)) }
-            IslandStyle.APPLE_GLASS, IslandStyle.LIQUID_GLASS -> GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(opacity, 84, 99, 106), Color.argb((opacity * .74f).toInt(), 37, 49, 56), Color.argb((opacity * .62f).toInt(), 16, 25, 31))
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(82, 226, 238, 242)) }
-            IslandStyle.GRAPHITE -> GradientDrawable().apply {
-                cornerRadius = dp(30).toFloat(); setColor(Color.rgb(43, 48, 53)); setStroke(dp(1), Color.rgb(91, 101, 109))
-            }
-            IslandStyle.CLASSIC_BLACK -> GradientDrawable().apply {
-                cornerRadius = dp(30).toFloat(); setColor(Color.BLACK); setStroke(dp(1), Color.rgb(37, 39, 41))
-            }
-            IslandStyle.LIGHT_MINIMAL -> GradientDrawable().apply {
-                cornerRadius = dp(30).toFloat(); setColor(Color.argb(238, 225, 232, 236)); setStroke(dp(1), Color.rgb(190, 202, 209))
-            }
-            IslandStyle.NEON -> GradientDrawable().apply {
-                cornerRadius = dp(30).toFloat(); setColor(Color.rgb(12, 17, 22)); setStroke(dp(1), Color.rgb(119, 178, 190))
-            }
+
+        // The island uses the same clear-glass material in every style mode.
+        // Keep its dimensions, controls, animations and configurable edge effects.
+        root.background = GradientDrawable().apply {
+            cornerRadius = dp(30).toFloat()
+            setColor(Color.argb(9, 220, 232, 238))
+            setStroke(dp(1), Color.argb(18, 232, 244, 248))
         }
-        root.background = bg
+        (root.getChildAt(0) as? FrameLayout)?.getChildAt(0)?.background =
+            GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(7, 220, 232, 238))
+                setStroke(dp(1), Color.argb(16, 232, 244, 248))
+            }
+        mic?.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.argb(7, 220, 232, 238))
+            setStroke(dp(1), Color.argb(16, 232, 244, 248))
+        }
+
         islandBorder?.setOptions(config.thinkingBorderEnabled, config.rainbowEdgeEnabled,
             config.conversationColorEnabled, config.glowIntensity, config.animationSpeed)
         islandBorder?.setEnabled(config.thinkingBorderEnabled)
@@ -318,9 +298,8 @@ class FloatingService : Service() {
         )
         islandBorder?.setActive(listening || stateLabel?.text?.toString() == "ДУМАЮ")
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
-        // Never request FLAG_BLUR_BEHIND: it blurs the entire app window behind
-        // the overlay, including the WebView. Island glass is rendered locally
-        // by its own drawable; the host Activity must remain perfectly sharp.
+
+        // Do not blur the entire host window: that would also blur the WebView.
         val p = params
         if (p != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
