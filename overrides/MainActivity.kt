@@ -70,6 +70,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var isListening = false
     private var mainOrb: TextView? = null
     private var chatDrawer: PopupWindow? = null
+    private var chatDrawerClosing = false
     private var showingChatId: String? = null
     private val promptHandler = Handler(Looper.getMainLooper())
     private var promptRunnable: Runnable? = null
@@ -4155,7 +4156,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("chats", all.toString()).putString("current_chat_id", id).apply()
         showingChatId = id
         showConversation()
-        chatDrawer?.dismiss()
+        dismissChatDrawerAnimated()
     }
 
     private fun deleteChat(id: String) {
@@ -4223,7 +4224,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(label("Чаты", 21f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(label("×", 25f, muted).apply { setOnClickListener { chatDrawer?.dismiss() } })
+        header.addView(label("×", 25f, muted).apply { setOnClickListener { dismissChatDrawerAnimated() } })
         panel.addView(header)
         panel.addView(actionChip("+ Новый чат") { createNewChat() }, fullLp(top = 12, bottom = 10))
         val all = loadChats()
@@ -4239,7 +4240,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             item.addView(quickCard(chat.optString("title", "Новый чат"), chatPreview(chat)) {
                 openChat(id)
-                chatDrawer?.dismiss()
+                dismissChatDrawerAnimated()
             }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
             item.addView(label("×", 22f, muted).apply {
                 gravity = Gravity.CENTER
@@ -4265,10 +4266,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isOutsideTouchable = true
             elevation = dp(18).toFloat()
             setBackgroundDrawable(GradientDrawable().apply { setColor(Color.rgb(18,20,21)); cornerRadius = dp(18).toFloat() })
-            setOnDismissListener { chatDrawer = null }
+            setOnDismissListener { chatDrawer = null; chatDrawerClosing = false }
+            setTouchInterceptor { _, event ->
+                if (event.action == android.view.MotionEvent.ACTION_OUTSIDE) {
+                    dismissChatDrawerAnimated()
+                    true
+                } else false
+            }
             showAtLocation(window.decorView, Gravity.START or Gravity.TOP, dp(8), dp(30))
         }
-        scroll.animate().alpha(1f).translationX(0f).setDuration(280)
+        chatDrawerClosing = false
+        scroll.animate().alpha(1f).translationX(0f).setDuration(320)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         for (i in 0 until panel.childCount) {
             val child = panel.getChildAt(i)
@@ -4278,6 +4286,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
             }
         }
+    }
+
+    private fun dismissChatDrawerAnimated() {
+        val drawer = chatDrawer ?: return
+        if (!drawer.isShowing || chatDrawerClosing) return
+        chatDrawerClosing = true
+        val content = drawer.contentView
+        content.animate().cancel()
+        content.animate()
+            .alpha(0f)
+            .translationX(-dp(24).toFloat())
+            .setDuration(240)
+            .setInterpolator(android.view.animation.AccelerateInterpolator())
+            .withEndAction {
+                if (chatDrawer === drawer && drawer.isShowing) drawer.dismiss()
+            }
+            .start()
     }
 
     private fun addHistory(command: String, result: String) {
