@@ -95,6 +95,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var voxWebView: WebView? = null
     private var nativeScroll: ScrollView? = null
     @Volatile private var webUiReady = false
+    private val navigationLock = Any()
+    @Volatile private var pendingNavigationTab: String? = null
+    private var navigationDispatchPosted = false
     private var webFileCallback: ValueCallback<Array<Uri>>? = null
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
@@ -503,6 +506,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun queueNativeNavigation(tab: String) {
+        if (!webUiReady || isFinishing || isDestroyed) return
+        synchronized(navigationLock) {
+            pendingNavigationTab = tab
+            if (navigationDispatchPosted) return
+            navigationDispatchPosted = true
+        }
+        runOnUiThread {
+            val target = synchronized(navigationLock) {
+                val value = pendingNavigationTab
+                pendingNavigationTab = null
+                navigationDispatchPosted = false
+                value
+            }
+            if (target == null || !webUiReady || isFinishing || isDestroyed || currentTab == target) return@runOnUiThread
+            nativeBackStack.clear()
+            when (target) {
+                "conversation" -> showConversation()
+                "commands" -> showCommands()
+                "plans" -> showPlans()
+                "smart_planner" -> showSmartPlanner()
+            }
+        }
+    }
+
     private fun pushCurrentNativeScreen() {
         if (nativeBackStack.lastOrNull() != currentTab) nativeBackStack.add(currentTab)
     }
@@ -733,25 +761,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         @JavascriptInterface fun navigate(key: String) {
-            runIfWebUiReady {
-                val target = when (key) {
-                    "chat" -> "conversation"
-                    "cmd" -> "commands"
-                    "plan" -> "plans"
-                    "smart" -> "smart_planner"
-                    else -> return@runIfWebUiReady
-                }
-                // Repeated taps on the currently selected item must not rebuild
-                // the same screen or restart its entrance animation.
-                if (currentTab == target) return@runIfWebUiReady
-                nativeBackStack.clear()
-                when (target) {
-                    "conversation" -> showConversation()
-                    "commands" -> showCommands()
-                    "plans" -> showPlans()
-                    "smart_planner" -> showSmartPlanner()
-                }
+            val target = when (key) {
+                "chat" -> "conversation"
+                "cmd" -> "commands"
+                "plan" -> "plans"
+                "smart" -> "smart_planner"
+                else -> return
             }
+            // Coalesce rapid taps while the UI thread is busy. The last selected
+            // destination wins instead of queuing dozens of screen rebuilds.
+            queueNativeNavigation(target)
         }
         @JavascriptInterface fun quickReply(value: String): String =
             VoxQuickReplies.reply(value).orEmpty()
