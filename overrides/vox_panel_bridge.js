@@ -212,6 +212,7 @@
 
   window.chatRow = item => {
     const rowNode = row(item.title || 'Новый чат', '<button class="del"><i></i>' + ic + '</button>');
+    rowNode.dataset.chatId = String(item.id || '');
     const button = rowNode.querySelector('.del');
     button.setAttribute('aria-label', 'Зажмите, чтобы удалить: ' + (item.title || 'Новый чат'));
     rowNode.querySelector('span').onclick = () => {
@@ -257,18 +258,43 @@
     $('bin').hidden = !inBin;
     $('empty').hidden = !inBin || !bin.length;
     $('openBin').innerHTML = inBin ? '← К чатам' : ic + 'Корзина · ' + bin.length;
-    $('chats').textContent = chats.length ? '' : 'Чатов нет';
-    $('bin').textContent = bin.length ? '' : 'Корзина пуста';
-    chats.forEach(item => $('chats').append(chatRow(item)));
-    bin.forEach(item => {
-      const node = row(item.title || 'Новый чат', '<button class="back">Восстановить</button>');
-      node.querySelector('button').onclick = () => {
-        node.querySelector('button').disabled = true;
-        if (api()) api().restoreChat(item.id);
-        refreshChats();
-      };
-      $('bin').append(node);
-    });
+    const chatList = $('chats');
+    const binList = $('bin');
+    const previousTops = new Map(Array.from(chatList.children).filter(node => node.dataset.chatId)
+      .map(node => [node.dataset.chatId, node.getBoundingClientRect().top]));
+    chatList.replaceChildren();
+    binList.replaceChildren();
+    if (!chats.length) {
+      chatList.textContent = 'Чатов нет';
+    } else {
+      const fragment = document.createDocumentFragment();
+      chats.forEach(item => fragment.append(chatRow(item)));
+      chatList.append(fragment);
+      Array.from(chatList.children).forEach(node => {
+        const oldTop = previousTops.get(node.dataset.chatId);
+        if (oldTop == null) return;
+        const delta = oldTop - node.getBoundingClientRect().top;
+        if (Math.abs(delta) > 1) node.animate(
+          [{ transform: 'translate3d(0,' + delta + 'px,0)' }, { transform: 'translate3d(0,0,0)' }],
+          { duration: 250, easing: 'cubic-bezier(.2,.7,.2,1)' }
+        );
+      });
+    }
+    if (!bin.length) {
+      binList.textContent = 'Корзина пуста';
+    } else {
+      const fragment = document.createDocumentFragment();
+      bin.forEach(item => {
+        const node = row(item.title || 'Новый чат', '<button class="back">Восстановить</button>');
+        node.querySelector('button').onclick = () => {
+          node.querySelector('button').disabled = true;
+          if (api()) api().restoreChat(item.id);
+          refreshChats();
+        };
+        fragment.append(node);
+      });
+      binList.append(fragment);
+    }
   };
 
   // The navigation uses pointer capture, so the generated click can be retargeted
