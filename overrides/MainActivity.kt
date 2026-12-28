@@ -499,6 +499,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun openNativeScreen(tab: String) {
+        // JS bridge events can arrive more than once during a fast touch sequence.
+        // Once the requested native page is already visible, do not rebuild its
+        // complete view tree or restart its entrance animation on duplicate events.
+        if (tab.isBlank() || isFinishing || isDestroyed) return
+        if (currentTab == tab && nativeScroll?.visibility == View.VISIBLE) return
         if (currentTab != tab) pushCurrentNativeScreen()
         when (tab) {
             "options" -> showOptionsScreen()
