@@ -470,11 +470,24 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          disable-animations: true
-          emulator-boot-timeout: 900
+          disable-animations: false
+          emulator-boot-timeout: 1200
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
           script: |
+            set -eu
             test -s VOX.apk
+            adb start-server
+            adb wait-for-device
+            BOOT_TRIES=0
+            while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; do
+              BOOT_TRIES=$((BOOT_TRIES + 1))
+              if [ "$BOOT_TRIES" -ge 120 ]; then
+                echo "Android emulator did not finish booting"
+                adb devices -l || true
+                exit 1
+              fi
+              sleep 2
+            done
             adb logcat -c
             adb install -r VOX.apk
             adb shell am force-stop com.botcore.vox
