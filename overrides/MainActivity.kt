@@ -4718,6 +4718,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         islandSlider("Прозрачность", 45, 230, islandConfig.glassOpacity) { islandConfig.copy(glassOpacity = it) }
         islandSlider("Интенсивность свечения", 0, 100, islandConfig.glowIntensity) { islandConfig.copy(glowIntensity = it) }
         islandSlider("Скорость анимации", 30, 250, islandConfig.animationSpeed) { islandConfig.copy(animationSpeed = it) }
+        islandSlider("Интенсивность снега", 5, 100, islandConfig.holidaySnowIntensity) { islandConfig.copy(holidaySnowIntensity = it) }
+        islandSlider("Скорость падения снега", 30, 250, islandConfig.holidaySnowSpeed) { islandConfig.copy(holidaySnowSpeed = it) }
         body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
         body.addView(label("СНЕГОПАД", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
         val snowSwitch = Switch(this).apply {
