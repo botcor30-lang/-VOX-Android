@@ -6136,41 +6136,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
         object : android.graphics.drawable.Drawable() {
-            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                // Dark smoke tint: translucent and softly frosted, never milky white.
-                color = Color.argb(68, 34, 42, 43)
-            }
-            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = dp(1).toFloat()
-                color = Color.argb(18, 238, 242, 232)
-            }
-            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = dp(1).toFloat()
-                color = Color.argb(22, 245, 247, 239)
-            }
-            private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = dp(1).toFloat()
-                color = Color.argb(42, 0, 0, 0)
-            }
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
+            private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(0.7f).toFloat(); color = Color.argb(24, 244, 250, 255) }
+            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(58, 255, 255, 255) }
+            private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(30, 0, 0, 0) }
+            private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             override fun draw(canvas: Canvas) {
                 val rect = android.graphics.RectF(bounds).apply { inset(0.5f, 0.5f) }
-                val r = dp(radius).toFloat()
+                if (rect.width() <= 0f || rect.height() <= 0f) return
+                val r = dp(radius).toFloat().coerceAtMost(rect.height() / 2f)
+                fillPaint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(Color.argb(31, 246, 252, 255), Color.argb(12, 176, 205, 218), Color.argb(20, 232, 244, 250), Color.argb(9, 135, 174, 190)), floatArrayOf(0f, .38f, .72f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                borderPaint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(Color.argb(76, 110, 211, 255), Color.argb(54, 248, 252, 255), Color.argb(42, 255, 184, 137), Color.argb(58, 135, 203, 242)), floatArrayOf(0f, .34f, .68f, 1f), android.graphics.Shader.TileMode.CLAMP)
+                sheenPaint.shader = android.graphics.RadialGradient(rect.left + rect.width() * .24f, rect.top + rect.height() * .04f, rect.width() * .92f, intArrayOf(Color.argb(34, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, android.graphics.Shader.TileMode.CLAMP)
                 canvas.drawRoundRect(rect, r, r, fillPaint)
-                canvas.drawRoundRect(rect, r, r, borderPaint)
                 val save = canvas.save()
                 val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
                 canvas.clipPath(clip)
-                canvas.drawLine(rect.left + r * 0.45f, rect.top + dp(1), rect.right - r * 0.45f, rect.top + dp(1), highlightPaint)
-                canvas.drawLine(rect.left + r * 0.45f, rect.bottom - dp(1), rect.right - r * 0.45f, rect.bottom - dp(1), shadePaint)
+                canvas.drawRoundRect(rect, r, r, sheenPaint)
+                canvas.drawLine(rect.left + r * .42f, rect.top + dp(1), rect.right - r * .42f, rect.top + dp(1), highlightPaint)
+                canvas.drawLine(rect.left + r * .42f, rect.bottom - dp(1), rect.right - r * .42f, rect.bottom - dp(1), shadePaint)
                 canvas.restoreToCount(save)
+                canvas.drawRoundRect(rect, r, r, borderPaint)
+                val inner = android.graphics.RectF(rect).apply { inset(dp(1).toFloat(), dp(1).toFloat()) }
+                if (inner.width() > 0f && inner.height() > 0f) canvas.drawRoundRect(inner, (r - dp(1)).coerceAtLeast(0f), (r - dp(1)).coerceAtLeast(0f), innerRimPaint)
+                fillPaint.shader = null; borderPaint.shader = null; sheenPaint.shader = null
             }
-            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; borderPaint.alpha = alpha; invalidateSelf() }
-            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
-                fillPaint.colorFilter = colorFilter; borderPaint.colorFilter = colorFilter; invalidateSelf()
-            }
+            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; borderPaint.alpha = alpha; innerRimPaint.alpha = alpha; highlightPaint.alpha = alpha; shadePaint.alpha = alpha; sheenPaint.alpha = alpha; invalidateSelf() }
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { fillPaint.colorFilter = colorFilter; borderPaint.colorFilter = colorFilter; innerRimPaint.colorFilter = colorFilter; highlightPaint.colorFilter = colorFilter; shadePaint.colorFilter = colorFilter; sheenPaint.colorFilter = colorFilter; invalidateSelf() }
             override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
 
