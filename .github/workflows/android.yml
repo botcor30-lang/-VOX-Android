@@ -522,13 +522,7 @@ jobs:
             sleep 8
             adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-bottom-taps.pid"
             # Exercise all five dock positions repeatedly after readiness as well.
-            for round in 1 2 3 4 5 6; do
-              adb shell input tap 160 1700
-              adb shell input tap 360 1700
-              adb shell input tap 540 1700
-              adb shell input tap 720 1700
-              adb shell input tap 920 1700
-            done
+            for round in 1 2 3 4 5 6; do adb shell input tap 160 1700; adb shell input tap 360 1700; adb shell input tap 540 1700; adb shell input tap 720 1700; adb shell input tap 920 1700; done
             sleep 3
             adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-navigation-stress.pid"
             adb logcat -d -v time -t 6000 > "$RUNNER_TEMP/vox-first-start-logcat.txt"
