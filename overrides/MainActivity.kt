@@ -442,7 +442,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showNativeContent() {
         // Keep the WebView alive as the wallpaper/navigation layer. Only the
         // conversation feed and composer are hidden while the native page is open.
-        if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true)", null)
+        if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(true);voxSetChatButtonVisible(false)", null)
         (nativeScroll?.parent as? FrameLayout)?.background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
         voxWebView?.visibility = View.VISIBLE
         nativeScroll?.let { scroll ->
@@ -754,7 +754,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 webUiReady = true
                 voxWebView?.evaluateJavascript(
-                    "voxSetNativeScreen(" + (currentTab != "conversation" && currentTab != "home") + ")", null
+                    "voxSetNativeScreen(" + (currentTab != "conversation" && currentTab != "home") +
+                        ");voxSetChatButtonVisible(" + (currentTab == "conversation") + ")", null
                 )
                 syncCurrentChatToWeb()
                 voxWebView?.evaluateJavascript("refreshChats()", null)
@@ -912,7 +913,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             voxWebView?.visibility = View.VISIBLE
             val lp = nativeScroll?.layoutParams as? FrameLayout.LayoutParams
             if (lp != null) { lp.topMargin = dp(64); lp.bottomMargin = dp(158); nativeScroll?.layoutParams = lp }
-            if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(false)", null)
+            if (webUiReady) voxWebView?.evaluateJavascript("voxSetNativeScreen(false);voxSetChatButtonVisible(true)", null)
             syncCurrentChatToWeb()
             return
         }
