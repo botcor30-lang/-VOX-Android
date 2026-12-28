@@ -69,7 +69,7 @@ jobs:
           from pathlib import Path
           import re
           source = Path("overrides/VoxQuickReplies.kt").read_text(encoding="utf-8")
-          groups = re.findall(r'"([a-z]+)" to setOf\(([^)]*)\)', source)
+          groups = re.findall(r'"([a-z]+)" to setOf[(]([^)]*)[)]', source)
           phrases = [p for _, body in groups for p in re.findall(r'"([^"]*)"', body)]
           if len(groups) != 20:
               raise SystemExit(f"Expected 20 quick-reply categories, found {len(groups)}")
