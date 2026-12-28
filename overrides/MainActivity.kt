@@ -94,7 +94,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var chainEditorReturnTab = "action_chains"
     private var voxWebView: WebView? = null
     private var nativeScroll: ScrollView? = null
-    private var webUiReady = false
+    @Volatile private var webUiReady = false
     private var webFileCallback: ValueCallback<Array<Uri>>? = null
     private var statusView: TextView? = null
     private var transcriptView: TextView? = null
@@ -332,6 +332,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         web.addJavascriptInterface(VoxJsBridge(), "VOX")
         web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                // A reload starts a fresh initialization cycle. Do not let stale
+                // touch/bridge events reach the previous page state.
+                webUiReady = false
+            }
             override fun onPageCommitVisible(view: WebView?, url: String?) {
                 super.onPageCommitVisible(view, url)
                 // Keep the chats hamburger on the conversation screen only.
@@ -345,10 +351,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                webUiReady = true
-                web.evaluateJavascript("voxSetNativeScreen(" + (currentTab != "conversation" && currentTab != "home") + ")", null)
-                syncCurrentChatToWeb()
-                web.evaluateJavascript("refreshChats()", null)
+                // onPageFinished only means navigation completed. The page's
+                // integration script must explicitly confirm readiness via ready().
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -375,6 +379,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+        // A WebView can receive touches while its HTML is still being parsed.
+        // Consume them until vox_panel_bridge.js calls VOX.ready().
+        web.setOnTouchListener { _, _ -> !webUiReady }
         frame.addView(web, FrameLayout.LayoutParams(-1, -1))
 
         val pageScroll = ScrollView(this).apply {
@@ -487,6 +494,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         else -> "VOX"
     }
 
+    private fun runIfWebUiReady(action: () -> Unit) {
+        // Check before posting as well as on the UI thread: events queued while
+        // the page is loading must not become valid merely because ready() ran.
+        if (!webUiReady || isFinishing || isDestroyed) return
+        runOnUiThread {
+            if (webUiReady && !isFinishing && !isDestroyed) action()
+        }
+    }
+
     private fun pushCurrentNativeScreen() {
         if (nativeBackStack.lastOrNull() != currentTab) nativeBackStack.add(currentTab)
     }
@@ -499,6 +515,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun openNativeScreen(tab: String) {
+        // Ignore navigation events until the WebView bridge confirms that the
+        // complete page and its native integration layer are initialized.
+        if (!webUiReady || isFinishing || isDestroyed) return
         // JS bridge events can arrive more than once during a fast touch sequence.
         // Once the requested native page is already visible, do not rebuild its
         // complete view tree or restart its entrance animation on duplicate events.
@@ -704,31 +723,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private inner class VoxJsBridge {
         @JavascriptInterface fun ready() {
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 webUiReady = true
+                voxWebView?.evaluateJavascript(
+                    "voxSetNativeScreen(" + (currentTab != "conversation" && currentTab != "home") + ")", null
+                )
                 syncCurrentChatToWeb()
                 voxWebView?.evaluateJavascript("refreshChats()", null)
             }
         }
         @JavascriptInterface fun navigate(key: String) {
-            runOnUiThread {
-                when (key) {
-                    "chat" -> { nativeBackStack.clear(); showConversation() }
-                    "cmd" -> { nativeBackStack.clear(); showCommands() }
-                    "plan" -> { nativeBackStack.clear(); showPlans() }
-                    "smart" -> { nativeBackStack.clear(); showSmartPlanner() }
+            runIfWebUiReady {
+                val target = when (key) {
+                    "chat" -> "conversation"
+                    "cmd" -> "commands"
+                    "plan" -> "plans"
+                    "smart" -> "smart_planner"
+                    else -> return@runIfWebUiReady
+                }
+                // Repeated taps on the currently selected item must not rebuild
+                // the same screen or restart its entrance animation.
+                if (currentTab == target) return@runIfWebUiReady
+                nativeBackStack.clear()
+                when (target) {
+                    "conversation" -> showConversation()
+                    "commands" -> showCommands()
+                    "plans" -> showPlans()
+                    "smart_planner" -> showSmartPlanner()
                 }
             }
         }
         @JavascriptInterface fun submitCommand(value: String) {
-            runOnUiThread { if (value.isNotBlank()) execute(value) }
+            runIfWebUiReady { if (value.isNotBlank()) execute(value) }
         }
-        @JavascriptInterface fun startVoice() { runOnUiThread { if (isListening) stopListening() else startListening() } }
-        @JavascriptInterface fun showModels() { runOnUiThread { openNativeScreen("local_models") } }
-        @JavascriptInterface fun showChains() { runOnUiThread { openNativeScreen("action_chains") } }
-        @JavascriptInterface fun createCommand() { runOnUiThread { openNativeScreen("create_workspace") } }
-        @JavascriptInterface fun showOptions() { runOnUiThread { openNativeScreen("options") } }
+        @JavascriptInterface fun startVoice() {
+            runIfWebUiReady { if (isListening) stopListening() else startListening() }
+        }
+        @JavascriptInterface fun showModels() { runIfWebUiReady { openNativeScreen("local_models") } }
+        @JavascriptInterface fun showChains() { runIfWebUiReady { openNativeScreen("action_chains") } }
+        @JavascriptInterface fun createCommand() { runIfWebUiReady { openNativeScreen("create_workspace") } }
+        @JavascriptInterface fun showOptions() { runIfWebUiReady { openNativeScreen("options") } }
         @JavascriptInterface fun openChats() {
-            runOnUiThread {
+            runIfWebUiReady {
                 voxWebView?.evaluateJavascript("refreshChats()", null)
                 showChatDrawer()
             }
@@ -737,7 +773,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         @JavascriptInterface fun getTrash(): String = chatListJson(true)
         @JavascriptInterface fun getMessages(): String = currentChat().optJSONArray("messages")?.toString() ?: "[]"
         @JavascriptInterface fun openChat(id: String) {
-            runOnUiThread {
+            runIfWebUiReady {
                 val all = loadChats()
                 val exists = (0 until all.length()).any { all.optJSONObject(it)?.optString("id") == id }
                 if (exists) {
@@ -750,17 +786,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         @JavascriptInterface fun newChat() {
-            runOnUiThread {
+            runIfWebUiReady {
                 createNewChat()
                 nativeScroll?.visibility = View.GONE
                 voxWebView?.evaluateJavascript("refreshChats()", null)
             }
         }
-        @JavascriptInterface fun trashChat(id: String) { runOnUiThread { softDeleteChat(id); voxWebView?.evaluateJavascript("refreshChats()", null) } }
-        @JavascriptInterface fun restoreChat(id: String) { runOnUiThread { restoreChatFromTrash(id); voxWebView?.evaluateJavascript("refreshChats()", null) } }
-        @JavascriptInterface fun emptyTrash() { runOnUiThread { prefs.edit().putString("chat_trash", "[]").apply(); voxWebView?.evaluateJavascript("refreshChats()", null) } }
+        @JavascriptInterface fun trashChat(id: String) { runIfWebUiReady { softDeleteChat(id); voxWebView?.evaluateJavascript("refreshChats()", null) } }
+        @JavascriptInterface fun restoreChat(id: String) { runIfWebUiReady { restoreChatFromTrash(id); voxWebView?.evaluateJavascript("refreshChats()", null) } }
+        @JavascriptInterface fun emptyTrash() { runIfWebUiReady { prefs.edit().putString("chat_trash", "[]").apply(); voxWebView?.evaluateJavascript("refreshChats()", null) } }
         @JavascriptInterface fun attachFile(name: String, type: String, size: Double, content: String) {
-            runOnUiThread {
+            runIfWebUiReady {
                 val safeName = name.take(160)
                 if (content.isNotBlank()) {
                     execute("Проанализируй прикреплённый файл $safeName:\\n${content.take(20000)}")
