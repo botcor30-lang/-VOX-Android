@@ -260,14 +260,28 @@ class FloatingService : Service() {
     private fun applyIslandAppearance() {
         val root = island ?: return
         val config = IslandPrefs(this).load()
+        val opacity = config.glassOpacity.coerceIn(45, 230)
         val bg = when (config.style) {
-            IslandStyle.FROSTED_GLASS -> GradientDrawable(
+            IslandStyle.MATTE_GLASS, IslandStyle.FROSTED_GLASS -> GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(
-                    Color.argb(config.glassOpacity.coerceIn(90, 230), 55, 65, 72),
-                    Color.argb((config.glassOpacity - 18).coerceAtLeast(70), 18, 24, 30)
-                )
-            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(150, 218, 231, 238)) }
+                intArrayOf(Color.argb(opacity, 62, 70, 76), Color.argb((opacity - 22).coerceAtLeast(35), 20, 27, 32))
+            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(54, 220, 232, 238)) }
+            IslandStyle.TRANSPARENT_GLASS -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb((opacity * .52f).toInt(), 88, 102, 110), Color.argb((opacity * .35f).toInt(), 22, 30, 36))
+            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(34, 220, 232, 238)) }
+            IslandStyle.DISTORTED_GLASS -> GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb((opacity * .68f).toInt(), 105, 121, 128), Color.argb((opacity * .42f).toInt(), 28, 38, 45), Color.argb((opacity * .58f).toInt(), 76, 91, 100))
+            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(62, 225, 239, 244)) }
+            IslandStyle.TINTED_GLASS -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb((opacity * .72f).toInt(), 57, 91, 96), Color.argb((opacity * .55f).toInt(), 20, 42, 48))
+            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(48, 180, 224, 225)) }
+            IslandStyle.CLASSIC_GLASS, IslandStyle.APPLE_GLASS, IslandStyle.LIQUID_GLASS -> GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(opacity, 55, 65, 72), Color.argb((opacity - 18).coerceAtLeast(35), 18, 24, 30))
+            ).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(72, 218, 231, 238)) }
             IslandStyle.GRAPHITE -> GradientDrawable().apply {
                 cornerRadius = dp(30).toFloat(); setColor(Color.rgb(43, 48, 53)); setStroke(dp(1), Color.rgb(91, 101, 109))
             }
@@ -280,13 +294,11 @@ class FloatingService : Service() {
             IslandStyle.NEON -> GradientDrawable().apply {
                 cornerRadius = dp(30).toFloat(); setColor(Color.rgb(12, 17, 22)); setStroke(dp(1), Color.rgb(119, 178, 190))
             }
-            else -> GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-                Color.argb(config.glassOpacity.coerceIn(90, 230), 55, 65, 72),
-                Color.argb((config.glassOpacity - 18).coerceIn(70, 212), 18, 24, 30)
-            )).apply { cornerRadius = dp(30).toFloat(); setStroke(dp(1), Color.argb(150, 218, 231, 238)) }
         }
         root.background = bg
-        islandBorder?.setEnabled(config.pixelOrbitEnabled)
+        islandBorder?.setOptions(config.thinkingBorderEnabled, config.rainbowEdgeEnabled,
+            config.conversationColorEnabled, config.glowIntensity, config.animationSpeed)
+        islandBorder?.setEnabled(config.thinkingBorderEnabled)
         islandBorder?.setHoliday(
             config.holidaySnowEnabled,
             config.holidayGarlandEnabled,
@@ -304,9 +316,11 @@ class FloatingService : Service() {
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
         val p = params
         if (p != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (config.style == IslandStyle.FROSTED_GLASS) {
+            if (config.style == IslandStyle.FROSTED_GLASS || config.style == IslandStyle.MATTE_GLASS ||
+                config.style == IslandStyle.DISTORTED_GLASS || config.style == IslandStyle.LIQUID_GLASS ||
+                config.style == IslandStyle.APPLE_GLASS) {
                 p.flags = p.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                p.blurBehindRadius = dp(20)
+                p.blurBehindRadius = dp(if (config.style == IslandStyle.DISTORTED_GLASS) 28 else if (config.style == IslandStyle.LIQUID_GLASS) 24 else 18)
             } else {
                 p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
                 p.blurBehindRadius = 0
@@ -416,6 +430,10 @@ class FloatingService : Service() {
         private var angle=0f
         private var active=false
         private var enabled=true
+        private var rainbowEnabled=true
+        private var conversationColorEnabled=true
+        private var glowIntensity=38
+        private var animationSpeed=100
         private var snow=false
         private var garland=false
         private var sparkles=false
@@ -434,6 +452,17 @@ class FloatingService : Service() {
             addUpdateListener { angle=it.animatedValue as Float; invalidateSelf() }
         }
         fun setEnabled(v:Boolean) { enabled=v; if(!v)setActive(false) }
+        fun setOptions(edge:Boolean, rainbow:Boolean, colorDuring:Boolean, glowValue:Int, speedValue:Int) {
+            enabled=edge
+            rainbowEnabled=rainbow
+            conversationColorEnabled=colorDuring
+            glowIntensity=glowValue.coerceIn(0,100)
+            animationSpeed=speedValue.coerceIn(30,250)
+            animator.duration=(2600L*100L/animationSpeed).coerceIn(900L,8000L)
+            if (!enabled) setActive(false)
+            else if (active || holidayAnimating) { if (!animator.isStarted) animator.start() }
+            invalidateSelf()
+        }
         fun setHoliday(snowEnabled:Boolean, garlandEnabled:Boolean, sparkleEnabled:Boolean, colorPalette:Int,
                        intensity:Int, speed:Int, accumulation:Int, blink:Int, size:Int, blinkInterval:Int, resetToken:Int) {
             snow=snowEnabled; garland=garlandEnabled; sparkles=sparkleEnabled; palette=colorPalette.coerceIn(0,8)
@@ -567,11 +596,21 @@ class FloatingService : Service() {
             }
             canvas.restoreToCount(save)
             if(garland) drawGarland(canvas,now)
-            if(active) {
-                matrix.setRotate(angle,rect.centerX(),rect.centerY())
-                gradient.setLocalMatrix(matrix)
-                paint.shader=gradient; glow.shader=gradient
-                canvas.drawPath(path,glow); canvas.drawPath(path,paint)
+            if(active && enabled) {
+                if (rainbowEnabled) {
+                    matrix.setRotate(angle,rect.centerX(),rect.centerY())
+                    gradient.setLocalMatrix(matrix)
+                    paint.shader=gradient; glow.shader=gradient
+                } else {
+                    paint.shader=null; glow.shader=null
+                    val edgeColor=if (conversationColorEnabled) Color.rgb(157,205,207) else Color.rgb(135,151,157)
+                    paint.color=edgeColor
+                    glow.color=edgeColor
+                }
+                paint.alpha=if (rainbowEnabled) 245 else 150
+                glow.alpha=(glowIntensity*1.35f).toInt().coerceIn(0,135)
+                if (glowIntensity>0) canvas.drawPath(path,glow)
+                canvas.drawPath(path,paint)
             }
             lastFrame=now
         }
