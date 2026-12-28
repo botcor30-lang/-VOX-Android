@@ -52,6 +52,24 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 
+private class VOXToggle(context: Context) : Switch(context) {
+    init {
+        val track = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(Color.argb(190, 151, 190, 184), Color.argb(72, 220, 228, 230))
+        )
+        val thumb = android.content.res.ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(Color.rgb(239, 245, 243), Color.rgb(174, 183, 185))
+        )
+        trackTintList = track
+        thumbTintList = thumb
+        showText = false
+        minHeight = (34 * resources.displayMetrics.density).toInt()
+        setPadding(0, 0, 0, 0)
+    }
+}
+
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speech: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -4720,7 +4738,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         body.addView(islandStylePicker, fullLp(bottom = 8))
         fun islandToggle(title: String, checked: Boolean, change: (Boolean) -> IslandConfig) {
-            body.addView(Switch(this).apply {
+            body.addView(VOXToggle(this).apply {
                 text = title
                 setTextColor(white)
                 isChecked = checked
@@ -4760,7 +4778,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         islandSlider("Скорость падения снега", 30, 250, islandConfig.holidaySnowSpeed) { islandConfig.copy(holidaySnowSpeed = it) }
         body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
         body.addView(label("СНЕГОПАД", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
-        val snowSwitch = Switch(this).apply {
+        val snowSwitch = VOXToggle(this).apply {
             text = "Включить снегопад"
             setTextColor(white)
             isChecked = prefs.getBoolean("snow_enabled", false)
