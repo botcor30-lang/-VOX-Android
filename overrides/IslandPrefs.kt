@@ -6,6 +6,12 @@ import android.content.SharedPreferences
 enum class IslandStyle(val id: String) {
     APPLE_GLASS("glass"),
     FROSTED_GLASS("frosted"),
+    MATTE_GLASS("matte"),
+    TRANSPARENT_GLASS("transparent"),
+    DISTORTED_GLASS("distorted"),
+    LIQUID_GLASS("liquid"),
+    TINTED_GLASS("tinted"),
+    CLASSIC_GLASS("classic"),
     CLASSIC_BLACK("black"),
     NEON("neon"),
     GRAPHITE("graphite"),
@@ -43,6 +49,10 @@ data class IslandConfig(
     val idleAnim: IdleAnim = IdleAnim.BREATHING,
     val pressAnim: PressAnim = PressAnim.SPRING,
     val thinkingBorderEnabled: Boolean = true,
+    val rainbowEdgeEnabled: Boolean = true,
+    val conversationColorEnabled: Boolean = true,
+    val glowIntensity: Int = 38,
+    val animationSpeed: Int = 100,
     val glassOpacity: Int = 170,
     val pixelOrbitEnabled: Boolean = true,
     val holidaySnowEnabled: Boolean = false,
@@ -67,7 +77,11 @@ class IslandPrefs(context: Context) {
         idleAnim = IdleAnim.fromId(prefs.getString(KEY_IDLE_ANIM, IdleAnim.BREATHING.id)),
         pressAnim = PressAnim.fromId(prefs.getString(KEY_PRESS_ANIM, PressAnim.SPRING.id)),
         thinkingBorderEnabled = prefs.getBoolean(KEY_THINKING_BORDER, true),
-        glassOpacity = prefs.getInt(KEY_GLASS_OPACITY, 170).coerceIn(90, 230),
+        rainbowEdgeEnabled = prefs.getBoolean(KEY_RAINBOW_EDGE, true),
+        conversationColorEnabled = prefs.getBoolean(KEY_CONVERSATION_COLOR, true),
+        glowIntensity = prefs.getInt(KEY_GLOW_INTENSITY, 38).coerceIn(0, 100),
+        animationSpeed = prefs.getInt(KEY_ANIMATION_SPEED, 100).coerceIn(30, 250),
+        glassOpacity = prefs.getInt(KEY_GLASS_OPACITY, 170).coerceIn(45, 230),
         pixelOrbitEnabled = prefs.getBoolean(KEY_PIXEL_ORBIT, true),
         holidaySnowEnabled = prefs.getBoolean(KEY_HOLIDAY_SNOW, false),
         holidayGarlandEnabled = prefs.getBoolean(KEY_HOLIDAY_GARLAND, false),
@@ -88,7 +102,11 @@ class IslandPrefs(context: Context) {
             .putString(KEY_IDLE_ANIM, config.idleAnim.id)
             .putString(KEY_PRESS_ANIM, config.pressAnim.id)
             .putBoolean(KEY_THINKING_BORDER, config.thinkingBorderEnabled)
-            .putInt(KEY_GLASS_OPACITY, config.glassOpacity.coerceIn(90, 230))
+            .putBoolean(KEY_RAINBOW_EDGE, config.rainbowEdgeEnabled)
+            .putBoolean(KEY_CONVERSATION_COLOR, config.conversationColorEnabled)
+            .putInt(KEY_GLOW_INTENSITY, config.glowIntensity.coerceIn(0, 100))
+            .putInt(KEY_ANIMATION_SPEED, config.animationSpeed.coerceIn(30, 250))
+            .putInt(KEY_GLASS_OPACITY, config.glassOpacity.coerceIn(45, 230))
             .putBoolean(KEY_PIXEL_ORBIT, config.pixelOrbitEnabled)
             .putBoolean(KEY_HOLIDAY_SNOW, config.holidaySnowEnabled)
             .putBoolean(KEY_HOLIDAY_GARLAND, config.holidayGarlandEnabled)
@@ -110,6 +128,10 @@ class IslandPrefs(context: Context) {
         private const val KEY_IDLE_ANIM = "island_idle_anim"
         private const val KEY_PRESS_ANIM = "island_press_anim"
         private const val KEY_THINKING_BORDER = "island_thinking_border"
+        private const val KEY_RAINBOW_EDGE = "island_rainbow_edge"
+        private const val KEY_CONVERSATION_COLOR = "island_conversation_color"
+        private const val KEY_GLOW_INTENSITY = "island_glow_intensity"
+        private const val KEY_ANIMATION_SPEED = "island_animation_speed"
         private const val KEY_GLASS_OPACITY = "island_glass_opacity"
         private const val KEY_PIXEL_ORBIT = "island_pixel_orbit"
         private const val KEY_HOLIDAY_SNOW = "island_holiday_snow"
