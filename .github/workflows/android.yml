@@ -475,25 +475,32 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
           script: |
             set -eu
+            set -eu
             test -s VOX.apk
             adb logcat -c
             adb install -r VOX.apk
+            diagnose_start() {
+              LABEL="$1"
+              sleep 15
+              PID="$(adb shell pidof com.botcore.vox | tr -d '\r' || true)"
+              adb logcat -d -v time -t 2500 > "$RUNNER_TEMP/vox-${LABEL}-logcat.txt"
+              echo "===== VOX ${LABEL}: PROCESS ====="
+              echo "PID=${PID:-<missing>}"
+              adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|com.botcore.vox" | tail -n 30 || true
+              echo "===== VOX ${LABEL}: CRASH / RUNTIME LOG ====="
+              grep -Ei -C 4 "FATAL EXCEPTION|Fatal signal|AndroidRuntime|am_crash|am_anr|Process: com.botcore.vox|UnsatisfiedLinkError|E chromium|E WebView|com.botcore.vox" "$RUNNER_TEMP/vox-${LABEL}-logcat.txt" | tail -n 240 || true
+              if [ -z "$PID" ]; then
+                echo "VOX process is not alive after launch."
+                exit 1
+              fi
+              if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-${LABEL}-logcat.txt"; then
+                exit 1
+              fi
+            }
             adb shell am force-stop com.botcore.vox
-            adb shell am start -n com.botcore.vox/.MainActivity
-            sleep 15
-            PID="$(adb shell pidof com.botcore.vox | tr -d '\r')"
-            test -n "$PID"
-            adb logcat -d -s AndroidRuntime:E | tee "$RUNNER_TEMP/vox-first-start.log"
-            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-first-start.log"; then
-              exit 1
-            fi
+            adb shell am start -W -n com.botcore.vox/.MainActivity
+            diagnose_start first-start
             adb shell am force-stop com.botcore.vox
-            adb shell am start -n com.botcore.vox/.MainActivity
-            sleep 10
-            PID="$(adb shell pidof com.botcore.vox | tr -d '\r')"
-            test -n "$PID"
-            adb logcat -d -s AndroidRuntime:E | tee "$RUNNER_TEMP/vox-second-start.log"
-            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-second-start.log"; then
-              exit 1
-            fi
-            echo "VOX cold start and second launch passed on ARM64 API 35."
+            adb shell am start -W -n com.botcore.vox/.MainActivity
+            diagnose_start second-start
+            echo "VOX cold start and second launch passed on Android API 35 emulator."
