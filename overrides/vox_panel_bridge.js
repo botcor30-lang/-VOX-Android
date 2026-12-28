@@ -25,7 +25,7 @@
   // leaving the approved navigation dock visible and interactive.
   const backdropStyle = document.createElement('style');
   backdropStyle.id = 'vox-native-backdrop';
-  backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}#burger{display:flex!important;visibility:visible!important;pointer-events:auto!important;position:absolute!important;top:10px!important;left:12px!important;z-index:10001!important;width:42px!important;height:42px!important;border-radius:50%!important;align-items:center!important;justify-content:center!important;background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;box-shadow:0 6px 20px rgba(0,0,0,.24)!important}#burger b{left:12px!important}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#c9cdd2;animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){animation-delay:.15s}.vox-thinking .spin i:nth-child(3){animation-delay:.3s}';
+  backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}#burger{display:flex!important;visibility:visible!important;pointer-events:auto!important;position:absolute!important;top:10px!important;left:12px!important;z-index:10001!important;width:42px!important;height:42px!important;border-radius:50%!important;align-items:center!important;justify-content:center!important;background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;box-shadow:0 6px 20px rgba(0,0,0,.24)!important}#burger b{left:12px!important}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#a9c6cc;box-shadow:0 0 7px rgba(169,198,204,.24);animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){background:#c5b7a5;box-shadow:0 0 7px rgba(197,183,165,.22);animation-delay:.15s}.vox-thinking .spin i:nth-child(3){background:#9fbca9;box-shadow:0 0 7px rgba(159,188,169,.22);animation-delay:.3s}';
   document.head.append(backdropStyle);
   // Keep the shipped WebView's original hamburger click handler.
   // Adding a second toggle listener here caused the drawer to open and close
@@ -53,6 +53,16 @@
       if (opened && typeof window.refreshChats === 'function') window.refreshChats();
     };
   }
+  // Close the chat drawer when the user taps outside its actual bounds.
+  // Capture phase prevents the outside tap from being retargeted into the drawer.
+  document.addEventListener('pointerdown', event => {
+    const drawer = $('side');
+    if (!drawer || !drawer.classList.contains('open')) return;
+    const target = event.target;
+    if (drawer.contains(target) || homeMenu?.contains(target)) return;
+    drawer.classList.remove('open');
+    if (homeMenu) homeMenu.setAttribute('aria-expanded', 'false');
+  }, true);
 
   const composerField = $('text');
   const composer = composerField
@@ -126,7 +136,9 @@
     spinner.className = 'spin';
     for (let i = 0; i < 3; i++) spinner.append(document.createElement('i'));
     item.append(spinner, document.createTextNode('Думаю…'));
-    feed.append(item);
+    const lastUser = Array.from(feed.querySelectorAll('.me')).pop();
+    if (lastUser) feed.insertBefore(item, lastUser.nextSibling);
+    else feed.append(item);
     const scroller = document.querySelector('.feed');
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
     clearTimeout(window.__voxThinkingTimer);
@@ -183,6 +195,10 @@
     item.className = role === 'user' ? 'me' : 'answer';
     item.textContent = String(text || '');
     feed.append(item);
+    if (role === 'user') {
+      const thinking = feed.querySelector('.vox-thinking');
+      if (thinking) feed.insertBefore(thinking, item.nextSibling);
+    }
     const scroller = document.querySelector('.feed');
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   };
@@ -211,8 +227,12 @@
         removed = true;
         const bounds = rowNode.getBoundingClientRect();
         rowNode.animate(
-          [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(80px) scale(.8)' }],
-          { duration: 260, easing: 'ease-in', fill: 'forwards' }
+          [
+            { opacity: 1, transform: 'translate3d(0,0,0) scale(1)', filter: 'blur(0px)' },
+            { opacity: .92, transform: 'translate3d(0,8px,0) scale(.98)', filter: 'blur(.2px)', offset: .18 },
+            { opacity: 0, transform: 'translate3d(0,46px,0) scale(.82)', filter: 'blur(2px)' }
+          ],
+          { duration: 420, easing: 'cubic-bezier(.22,.72,.24,1)', fill: 'forwards' }
         ).onfinish = () => {
           if (api()) api().trashChat(item.id);
           refreshChats();
