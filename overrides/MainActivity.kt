@@ -2936,6 +2936,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 return
             }
         }
+        // Local small-talk is evaluated only after the native command router.
+        // Exact phrase matching prevents greetings from swallowing real phone commands.
+        VoxQuickReplies.reply(fallbackRaw)?.let { quickAnswer ->
+            setStatus(quickAnswer)
+            speak(quickAnswer)
+            addHistory(raw, quickAnswer)
+            appendChatMessage("assistant", quickAnswer)
+            if (currentTab == "conversation") showConversation()
+            return
+        }
         val command = fallbackRaw.lowercase(Locale("ru")).trim()
         when (command) {
             "учёба", "учеба" -> { activateChainProfile("study"); return }
