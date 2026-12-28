@@ -63,6 +63,26 @@ jobs:
           PY
           ROOT=$(dirname "$(find /tmp/vox -name settings.gradle.kts -o -name settings.gradle | head -n 1)")
           echo "PROJECT_ROOT=$ROOT" >> "$GITHUB_ENV"
+      - name: Validate offline quick reply catalog
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("overrides/VoxQuickReplies.kt").read_text(encoding="utf-8")
+          groups = re.findall(r'"([a-z]+)" to setOf\\(([^)]*)\\)', source)
+          phrases = [p for _, body in groups for p in re.findall(r'"([^"]*)"', body)]
+          if len(groups) != 20:
+              raise SystemExit(f"Expected 20 quick-reply categories, found {len(groups)}")
+          counts = {name: len(re.findall(r'"([^"]*)"', body)) for name, body in groups}
+          if any(count != 20 for count in counts.values()):
+              raise SystemExit("Every quick-reply category must contain exactly 20 phrase variants: " + repr(counts))
+          if len(set(phrases)) != 400:
+              raise SystemExit(f"Expected 400 unique phrase variants, found {len(set(phrases))}")
+          main = Path("overrides/MainActivity.kt").read_text(encoding="utf-8")
+          if main.find("commandRouter.execute(raw)") > main.find("VoxQuickReplies.reply(fallbackRaw)"):
+              raise SystemExit("Quick replies must run after the native command router")
+          print("Validated 20 categories and 400 unique offline phrase variants.")
+          PY
       - name: Bundle previous signed APK for first-run rollback
         env:
           GH_TOKEN: ${{ github.token }}
