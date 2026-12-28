@@ -474,7 +474,7 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
           script: |
-            set -euo pipefail
+            set -eu
             test -s VOX.apk
             adb logcat -c
             adb install -r VOX.apk
