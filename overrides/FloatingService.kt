@@ -318,17 +318,13 @@ class FloatingService : Service() {
         )
         islandBorder?.setActive(listening || stateLabel?.text?.toString() == "ДУМАЮ")
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
+        // Never request FLAG_BLUR_BEHIND: it blurs the entire app window behind
+        // the overlay, including the WebView. Island glass is rendered locally
+        // by its own drawable; the host Activity must remain perfectly sharp.
         val p = params
         if (p != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (config.style == IslandStyle.FROSTED_GLASS || config.style == IslandStyle.MATTE_GLASS ||
-                config.style == IslandStyle.DISTORTED_GLASS || config.style == IslandStyle.LIQUID_GLASS ||
-                config.style == IslandStyle.APPLE_GLASS) {
-                p.flags = p.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                p.blurBehindRadius = dp(if (config.style == IslandStyle.DISTORTED_GLASS) 28 else if (config.style == IslandStyle.LIQUID_GLASS) 24 else 18)
-            } else {
-                p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                p.blurBehindRadius = 0
-            }
+            p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            p.blurBehindRadius = 0
             try { wm?.updateViewLayout(root, p) } catch (_: Exception) { }
         }
     }
