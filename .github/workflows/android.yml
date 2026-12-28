@@ -480,26 +480,35 @@ jobs:
             adb wait-for-device
             adb logcat -c
             adb install -r VOX.apk
+            # Grant the optional Android 13+ notification permission in CI so the
+            # system permission sheet cannot cover the app during automated checks.
+            adb shell pm grant com.botcore.vox android.permission.POST_NOTIFICATIONS || true
             adb shell am force-stop com.botcore.vox
-            adb shell am start -W -n com.botcore.vox/.MainActivity
-            sleep 15
-            adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-first-start.pid" || true
-            adb logcat -d -v time -t 2500 > "$RUNNER_TEMP/vox-first-start-logcat.txt"
+            adb shell am start -n com.botcore.vox/.MainActivity
+            for i in $(seq 1 45); do pid="$(adb shell pidof com.botcore.vox | tr -d '\r')"; if [ -n "$pid" ]; then echo "$pid" > "$RUNNER_TEMP/vox-first-start.pid"; break; fi; sleep 2; done
+            adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-first-start.pid"
+            # Exercise the lower home-screen area and rapid repeated touches.
+            adb shell input tap 540 1700
+            adb shell input tap 540 1700
+            adb shell input tap 540 1700
+            sleep 8
+            adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-bottom-taps.pid"
+            adb logcat -d -v time -t 4000 > "$RUNNER_TEMP/vox-first-start-logcat.txt"
             echo "===== FIRST START PROCESS ====="
-            cat "$RUNNER_TEMP/vox-first-start.pid" || true
-            echo "===== FIRST START CRASH LOG ====="
-            grep -Ei -C 4 "FATAL EXCEPTION|Fatal signal|AndroidRuntime|am_crash|am_anr|Process: com.botcore.vox|UnsatisfiedLinkError|E chromium|E WebView|com.botcore.vox" "$RUNNER_TEMP/vox-first-start-logcat.txt" | tail -n 240 || true
-            test -s "$RUNNER_TEMP/vox-first-start.pid"
-            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-first-start-logcat.txt"; then exit 1; fi
+            cat "$RUNNER_TEMP/vox-first-start.pid"
+            echo "===== AFTER BOTTOM TAPS PROCESS ====="
+            cat "$RUNNER_TEMP/vox-after-bottom-taps.pid"
+            echo "===== FIRST START AND BOTTOM TAP DIAGNOSTICS ====="
+            grep -Ei -C 4 "FATAL EXCEPTION|Fatal signal|AndroidRuntime|am_crash|am_anr|ANR in com.botcore.vox|Input dispatching timed out|Process: com.botcore.vox|UnsatisfiedLinkError|E chromium|E WebView|com.botcore.vox" "$RUNNER_TEMP/vox-first-start-logcat.txt" | tail -n 300 || true
+            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|ANR in com.botcore.vox|Input dispatching timed out.*com.botcore.vox" "$RUNNER_TEMP/vox-first-start-logcat.txt"; then exit 1; fi
             adb shell am force-stop com.botcore.vox
-            adb shell am start -W -n com.botcore.vox/.MainActivity
-            sleep 15
-            adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-second-start.pid" || true
-            adb logcat -d -v time -t 2500 > "$RUNNER_TEMP/vox-second-start-logcat.txt"
+            adb shell am start -n com.botcore.vox/.MainActivity
+            for i in $(seq 1 45); do pid="$(adb shell pidof com.botcore.vox | tr -d '\r')"; if [ -n "$pid" ]; then echo "$pid" > "$RUNNER_TEMP/vox-second-start.pid"; break; fi; sleep 2; done
+            adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-second-start.pid"
+            adb logcat -d -v time -t 4000 > "$RUNNER_TEMP/vox-second-start-logcat.txt"
             echo "===== SECOND START PROCESS ====="
-            cat "$RUNNER_TEMP/vox-second-start.pid" || true
-            echo "===== SECOND START CRASH LOG ====="
-            grep -Ei -C 4 "FATAL EXCEPTION|Fatal signal|AndroidRuntime|am_crash|am_anr|Process: com.botcore.vox|UnsatisfiedLinkError|E chromium|E WebView|com.botcore.vox" "$RUNNER_TEMP/vox-second-start-logcat.txt" | tail -n 240 || true
-            test -s "$RUNNER_TEMP/vox-second-start.pid"
-            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError" "$RUNNER_TEMP/vox-second-start-logcat.txt"; then exit 1; fi
-            echo "VOX cold start and second launch passed on Android API 35 emulator."
+            cat "$RUNNER_TEMP/vox-second-start.pid"
+            echo "===== SECOND START DIAGNOSTICS ====="
+            grep -Ei -C 4 "FATAL EXCEPTION|Fatal signal|AndroidRuntime|am_crash|am_anr|ANR in com.botcore.vox|Input dispatching timed out|Process: com.botcore.vox|UnsatisfiedLinkError|E chromium|E WebView|com.botcore.vox" "$RUNNER_TEMP/vox-second-start-logcat.txt" | tail -n 300 || true
+            if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|ANR in com.botcore.vox|Input dispatching timed out.*com.botcore.vox" "$RUNNER_TEMP/vox-second-start-logcat.txt"; then exit 1; fi
+            echo "VOX cold start, bottom-panel taps and second launch passed on Android API 35 emulator."
