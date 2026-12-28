@@ -89,9 +89,9 @@ s = once(s, '        "local_models" -> "Локальные модели"\n',
           '        "local_models" -> "Библиотека ИИ"\n        "model_picker" -> "Выбор модели"\n',
           "native screen title")
 s = once(s,
-    '@JavascriptInterface fun showModels() { runOnUiThread { openNativeScreen("local_models") } }',
-    '@JavascriptInterface fun showModels() { runOnUiThread { openNativeScreen("model_picker") } }\n' +
-    '        @JavascriptInterface fun showModelLibrary() { runOnUiThread { openNativeScreen("local_models") } }',
+    '@JavascriptInterface fun showModels() { runIfWebUiReady { openNativeScreen("local_models") } }',
+    '@JavascriptInterface fun showModels() { runIfWebUiReady { openNativeScreen("model_picker") } }\n' +
+    '        @JavascriptInterface fun showModelLibrary() { runIfWebUiReady { openNativeScreen("local_models") } }',
     "separate picker bridge")
 
 start = s.find('    private fun showLocalModels() {')
