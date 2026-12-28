@@ -38,6 +38,7 @@ jobs:
           cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
           cp overrides/VoxNotificationListener.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxNotificationListener.kt
           cp overrides/VoxCommandRouter.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxCommandRouter.kt
+          cp overrides/VoxQuickReplies.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxQuickReplies.kt
           cp overrides/IslandPrefs.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/IslandPrefs.kt
           cp overrides/GoogleAiBorderView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/GoogleAiBorderView.kt
           cp overrides/RainbowPixelOrbitView.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/RainbowPixelOrbitView.kt
