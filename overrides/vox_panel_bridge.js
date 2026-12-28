@@ -40,7 +40,7 @@
     homeMenu.style.setProperty('visibility', 'visible', 'important');
     homeMenu.style.setProperty('pointer-events', 'auto', 'important');
   }
-  backdropStyle.textContent += '#side.open{transform:translateX(0)!important;visibility:visible!important;pointer-events:auto!important}#bgBtn,#bgPop{display:none!important;visibility:hidden!important;pointer-events:none!important}';
+  backdropStyle.textContent += '#side{transition:transform .28s cubic-bezier(.2,.7,.2,1);will-change:transform}#side:not(.open){pointer-events:none!important}#side.open{transform:translateX(0)!important;visibility:visible!important;pointer-events:auto!important}#bgBtn,#bgPop{display:none!important;visibility:hidden!important;pointer-events:none!important}';
   // Own the hamburger's single click handler explicitly. This replaces the
   // page handler rather than stacking a second toggle that can cancel it.
   if (homeMenu) {
