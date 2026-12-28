@@ -6134,36 +6134,45 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (view is ViewGroup) for (i in 0 until view.childCount) applyTypography(view.getChildAt(i))
     }
 
+    // Clear optical glass for internal native controls. The low-alpha surface
+    // preserves the content beneath it instead of painting a grey/white plate.
     private fun solidGlass(radius: Int): android.graphics.drawable.Drawable =
         object : android.graphics.drawable.Drawable() {
-            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
-            private val innerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(24, 244, 250, 255) }
-            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(58, 255, 255, 255) }
-            private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat(); color = Color.argb(30, 0, 0, 0) }
-            private val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(7, 220, 232, 238) }
+            private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(1).toFloat()
+                color = Color.argb(18, 220, 238, 244)
+            }
+            private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(1).toFloat()
+                color = Color.argb(22, 245, 251, 255)
+            }
             override fun draw(canvas: Canvas) {
                 val rect = android.graphics.RectF(bounds).apply { inset(0.5f, 0.5f) }
                 if (rect.width() <= 0f || rect.height() <= 0f) return
                 val r = dp(radius).toFloat().coerceAtMost(rect.height() / 2f)
-                fillPaint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(Color.argb(31, 246, 252, 255), Color.argb(12, 176, 205, 218), Color.argb(20, 232, 244, 250), Color.argb(9, 135, 174, 190)), floatArrayOf(0f, .38f, .72f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                borderPaint.shader = android.graphics.LinearGradient(rect.left, rect.top, rect.right, rect.bottom, intArrayOf(Color.argb(76, 110, 211, 255), Color.argb(54, 248, 252, 255), Color.argb(42, 255, 184, 137), Color.argb(58, 135, 203, 242)), floatArrayOf(0f, .34f, .68f, 1f), android.graphics.Shader.TileMode.CLAMP)
-                sheenPaint.shader = android.graphics.RadialGradient(rect.left + rect.width() * .24f, rect.top + rect.height() * .04f, rect.width() * .92f, intArrayOf(Color.argb(34, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, android.graphics.Shader.TileMode.CLAMP)
                 canvas.drawRoundRect(rect, r, r, fillPaint)
-                val save = canvas.save()
-                val clip = Path().apply { addRoundRect(rect, r, r, Path.Direction.CW) }
-                canvas.clipPath(clip)
-                canvas.drawRoundRect(rect, r, r, sheenPaint)
-                canvas.drawLine(rect.left + r * .42f, rect.top + dp(1), rect.right - r * .42f, rect.top + dp(1), highlightPaint)
-                canvas.drawLine(rect.left + r * .42f, rect.bottom - dp(1), rect.right - r * .42f, rect.bottom - dp(1), shadePaint)
-                canvas.restoreToCount(save)
                 canvas.drawRoundRect(rect, r, r, borderPaint)
-                val inner = android.graphics.RectF(rect).apply { inset(dp(1).toFloat(), dp(1).toFloat()) }
-                if (inner.width() > 0f && inner.height() > 0f) canvas.drawRoundRect(inner, (r - dp(1)).coerceAtLeast(0f), (r - dp(1)).coerceAtLeast(0f), innerRimPaint)
-                fillPaint.shader = null; borderPaint.shader = null; sheenPaint.shader = null
+                val inset = dp(1).toFloat()
+                if (rect.width() > inset * 2 && rect.height() > inset * 2) {
+                    val top = rect.top + inset
+                    canvas.drawLine(rect.left + r * .42f, top, rect.right - r * .42f, top, highlightPaint)
+                }
             }
-            override fun setAlpha(alpha: Int) { fillPaint.alpha = alpha; borderPaint.alpha = alpha; innerRimPaint.alpha = alpha; highlightPaint.alpha = alpha; shadePaint.alpha = alpha; sheenPaint.alpha = alpha; invalidateSelf() }
-            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { fillPaint.colorFilter = colorFilter; borderPaint.colorFilter = colorFilter; innerRimPaint.colorFilter = colorFilter; highlightPaint.colorFilter = colorFilter; shadePaint.colorFilter = colorFilter; sheenPaint.colorFilter = colorFilter; invalidateSelf() }
+            override fun setAlpha(alpha: Int) {
+                fillPaint.alpha = alpha
+                borderPaint.alpha = alpha
+                highlightPaint.alpha = alpha
+                invalidateSelf()
+            }
+            override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+                fillPaint.colorFilter = colorFilter
+                borderPaint.colorFilter = colorFilter
+                highlightPaint.colorFilter = colorFilter
+                invalidateSelf()
+            }
             override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
         }
 
@@ -6174,14 +6183,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun chatDrawerGlass(radius: Int): GradientDrawable = GradientDrawable().apply {
-        orientation = GradientDrawable.Orientation.TL_BR
-        colors = intArrayOf(
-            Color.argb(226, 20, 22, 29),
-            Color.argb(218, 25, 28, 36),
-            Color.argb(232, 13, 15, 22)
-        )
+        // Keep the existing drawer geometry and content, but remove its opaque
+        // graphite plate. A small neutral alpha leaves the backdrop visible.
+        setColor(Color.argb(16, 18, 24, 28))
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), Color.argb(48, 235, 242, 247))
+        setStroke(dp(1), Color.argb(18, 220, 238, 244))
     }
 
     private fun chatCardOutline(radius: Int): GradientDrawable = GradientDrawable().apply {
