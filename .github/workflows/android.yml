@@ -334,6 +334,9 @@ jobs:
           : "${STORE_PASSWORD:?Missing store password in signing bundle}"
           : "${KEY_PASSWORD:?Missing key password in signing bundle}"
           : "${KEY_ALIAS:?Missing key alias in signing bundle}"
+          echo "::add-mask::$STORE_PASSWORD"
+          echo "::add-mask::$KEY_PASSWORD"
+          echo "::add-mask::$KEY_ALIAS"
           keytool -list -keystore "$KEYSTORE" -storetype JKS -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           {
             echo "VOX_KEYSTORE_PATH=$KEYSTORE"
@@ -381,6 +384,23 @@ jobs:
           set -euo pipefail
           cd "$PROJECT_ROOT"
           gradle --no-daemon --console=plain -Pkotlin.compiler.execution.strategy=in-process assembleRelease --stacktrace
+      - name: Verify release APK signature and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find /tmp/vox -type f -path '*/outputs/apk/release/*.apk' -print -quit)"
+          if [[ -z "$APK" ]]; then
+            echo "Release APK was not produced"
+            exit 1
+          fi
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
+          if [[ -z "$APKSIGNER" ]]; then
+            echo "Android apksigner was not found"
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          echo "APK signature verification passed."
       - name: Collect APK
         shell: bash
         run: |
