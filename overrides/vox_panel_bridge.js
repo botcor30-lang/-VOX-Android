@@ -354,9 +354,18 @@
   $('send').onclick = () => {
     const text = $('text').value.trim();
     if (!text) return;
-    window.voxBeginThinking();
-    if (api()) api().submitCommand(text);
-    else { window.voxEndThinking(); toast('VOX недоступен'); }
+    if (api()) {
+      // Exact local small-talk matches bypass the thinking indicator and the AI model.
+      const quickAnswer = typeof api().quickReply === 'function' ? api().quickReply(text) : '';
+      if (quickAnswer) api().submitQuickReply(text, quickAnswer);
+      else {
+        window.voxBeginThinking();
+        api().submitCommand(text);
+      }
+    } else {
+      window.voxEndThinking();
+      toast('VOX недоступен');
+    }
     $('text').value = '';
     $('send').hidden = true;
     $('clear').hidden = true;
