@@ -4653,7 +4653,72 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.edit().remove("backdrop_brightness").remove("backdrop_saturation").remove("backdrop_glow").remove("backdrop_pattern_opacity").remove("backdrop_pattern").remove("backdrop_gradient").apply()
             applyBackdrop(); showInterfaceCustomization()
         }, fullLp(top = 8))
-        body.addView(dividerLine(), fullLp(top = 14, bottom = 12))
+        body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
+        body.addView(label("КАСТОМИЗАЦИЯ ОСТРОВКА", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
+        val islandPrefs = IslandPrefs(this)
+        var islandConfig = islandPrefs.load()
+        fun saveIslandConfig(next: IslandConfig) {
+            islandConfig = next
+            islandPrefs.save(next)
+            try { startService(Intent(this@MainActivity, FloatingService::class.java).setAction(FloatingService.ACTION_APPEARANCE_CHANGED)) } catch (_: Exception) { }
+        }
+        val islandStyles = listOf(
+            "Матовое стекло" to IslandStyle.MATTE_GLASS,
+            "Прозрачное стекло" to IslandStyle.TRANSPARENT_GLASS,
+            "Искажённое стекло" to IslandStyle.DISTORTED_GLASS,
+            "Liquid Glass" to IslandStyle.LIQUID_GLASS,
+            "Тонированное стекло" to IslandStyle.TINTED_GLASS,
+            "Классическое стекло" to IslandStyle.CLASSIC_GLASS
+        )
+        body.addView(label("Тип стекла", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
+        val islandStylePicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, islandStyles.map { it.first })
+            setSelection(islandStyles.indexOfFirst { it.second == islandConfig.style }.coerceAtLeast(0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (islandConfig.style != islandStyles[position].second) saveIslandConfig(islandConfig.copy(style = islandStyles[position].second))
+                }
+            }
+        }
+        body.addView(islandStylePicker, fullLp(bottom = 8))
+        fun islandToggle(title: String, checked: Boolean, change: (Boolean) -> IslandConfig) {
+            body.addView(Switch(this).apply {
+                text = title
+                setTextColor(white)
+                isChecked = checked
+                setOnCheckedChangeListener { _, value -> saveIslandConfig(change(value)) }
+            }, fullLp(bottom = 5))
+        }
+        islandToggle("Световая окантовка", islandConfig.thinkingBorderEnabled) { islandConfig.copy(thinkingBorderEnabled = it) }
+        islandToggle("Радужная окантовка", islandConfig.rainbowEdgeEnabled) { islandConfig.copy(rainbowEdgeEnabled = it) }
+        islandToggle("Цветная окантовка во время разговора", islandConfig.conversationColorEnabled) { islandConfig.copy(conversationColorEnabled = it) }
+        islandToggle("Падающий снег на островке", islandConfig.holidaySnowEnabled) { islandConfig.copy(holidaySnowEnabled = it) }
+        islandToggle("Праздничные огни", islandConfig.holidayGarlandEnabled) { islandConfig.copy(holidayGarlandEnabled = it) }
+        islandToggle("Праздничные искры", islandConfig.holidaySparklesEnabled) { islandConfig.copy(holidaySparklesEnabled = it) }
+        fun islandSlider(title: String, min: Int, max: Int, current: Int, update: (Int) -> IslandConfig) {
+            val valueLabel = label(title + ": " + current, 12f, muted)
+            body.addView(valueLabel, fullLp(top = 5, bottom = 2))
+            body.addView(SeekBar(this).apply {
+                this.max = max - min
+                progress = current.coerceIn(min, max) - min
+                progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                        val actual = value + min
+                        valueLabel.text = title + ": " + actual
+                        if (fromUser) saveIslandConfig(update(actual))
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }, fullLp(bottom = 5))
+        }
+        islandSlider("Прозрачность", 45, 230, islandConfig.glassOpacity) { islandConfig.copy(glassOpacity = it) }
+        islandSlider("Интенсивность свечения", 0, 100, islandConfig.glowIntensity) { islandConfig.copy(glowIntensity = it) }
+        islandSlider("Скорость анимации", 30, 250, islandConfig.animationSpeed) { islandConfig.copy(animationSpeed = it) }
+        body.addView(dividerLine(), fullLp(top = 12, bottom = 12))
         body.addView(label("СНЕГОПАД", 10f, accent, true).apply { setPadding(0, dp(6), 0, dp(8)) })
         val snowSwitch = Switch(this).apply {
             text = "Включить снегопад"
@@ -6015,17 +6080,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         object : android.graphics.drawable.Drawable() {
             private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 // Dark smoke tint: translucent and softly frosted, never milky white.
-                color = Color.argb(112, 28, 32, 29)
+                color = Color.argb(68, 34, 42, 43)
             }
             private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = dp(1).toFloat()
-                color = Color.argb(27, 238, 242, 232)
+                color = Color.argb(18, 238, 242, 232)
             }
             private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
                 strokeWidth = dp(1).toFloat()
-                color = Color.argb(30, 245, 247, 239)
+                color = Color.argb(22, 245, 247, 239)
             }
             private val shadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
