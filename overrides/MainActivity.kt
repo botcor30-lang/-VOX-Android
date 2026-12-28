@@ -4688,7 +4688,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(label("Тип стекла", 12f, muted).apply { setPadding(0, dp(4), 0, dp(4)) })
         val islandStylePicker = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, islandStyles.map { it.first })
-            setSelection(islandStyles.indexOfFirst { it.second == islandConfig.style }.coerceAtLeast(0))
+            val selectedIndex = islandStyles.indexOfFirst { it.second == islandConfig.style }
+                .let { if (it >= 0) it else if (islandConfig.style == IslandStyle.APPLE_GLASS) 3 else 5 }
+            setSelection(selectedIndex)
             onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
                 override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
