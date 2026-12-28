@@ -53,6 +53,16 @@
       if (opened && typeof window.refreshChats === 'function') window.refreshChats();
     };
   }
+  window.voxSetChatButtonVisible = visible => {
+    if (!homeMenu) return;
+    const show = !!visible;
+    homeMenu.hidden = !show;
+    homeMenu.style.setProperty('display', show ? 'flex' : 'none', 'important');
+    homeMenu.style.setProperty('visibility', show ? 'visible' : 'hidden', 'important');
+    homeMenu.style.setProperty('pointer-events', show ? 'auto' : 'none', 'important');
+    if (!show) homeMenu.setAttribute('aria-expanded', 'false');
+  };
+  window.voxSetChatButtonVisible(true);
   // Close the chat drawer when the user taps outside its actual bounds.
   // Capture phase prevents the outside tap from being retargeted into the drawer.
   document.addEventListener('pointerdown', event => {
