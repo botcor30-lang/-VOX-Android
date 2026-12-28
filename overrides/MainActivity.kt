@@ -4710,6 +4710,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         islandToggle("Световая окантовка", islandConfig.thinkingBorderEnabled) { islandConfig.copy(thinkingBorderEnabled = it) }
         islandToggle("Радужная окантовка", islandConfig.rainbowEdgeEnabled) { islandConfig.copy(rainbowEdgeEnabled = it) }
         islandToggle("Цветная окантовка во время разговора", islandConfig.conversationColorEnabled) { islandConfig.copy(conversationColorEnabled = it) }
+        islandToggle("Радужное кольцо вокруг логотипа", islandConfig.pixelOrbitEnabled) { islandConfig.copy(pixelOrbitEnabled = it) }
         islandToggle("Падающий снег на островке", islandConfig.holidaySnowEnabled) { islandConfig.copy(holidaySnowEnabled = it) }
         islandToggle("Праздничные огни", islandConfig.holidayGarlandEnabled) { islandConfig.copy(holidayGarlandEnabled = it) }
         islandToggle("Праздничные искры", islandConfig.holidaySparklesEnabled) { islandConfig.copy(holidaySparklesEnabled = it) }
