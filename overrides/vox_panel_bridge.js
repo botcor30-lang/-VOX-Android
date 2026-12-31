@@ -1,4 +1,4 @@
-/* VOX native integration layer. Keeps the approved HTML/CSS untouched. */
+/* VOX Android integration for vox_panel.html. */
 (() => {
   const $ = id => document.getElementById(id);
   const api = () => window.VOX;
@@ -25,34 +25,24 @@
   // leaving the approved navigation dock visible and interactive.
   const backdropStyle = document.createElement('style');
   backdropStyle.id = 'vox-native-backdrop';
-  backdropStyle.textContent = 'html,body{background:transparent!important;min-height:100%;height:100%}#app,.app{background-color:transparent!important;background-size:cover!important;background-position:center center!important;background-repeat:no-repeat!important;background-attachment:fixed!important;min-height:100%;}#burger{display:flex!important;visibility:visible!important;pointer-events:auto!important;position:absolute!important;top:10px!important;left:12px!important;z-index:10001!important;width:42px!important;height:42px!important;border-radius:50%!important;align-items:center!important;justify-content:center!important;background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.16)!important;backdrop-filter:blur(16px)!important;-webkit-backdrop-filter:blur(16px)!important;box-shadow:0 6px 20px rgba(0,0,0,.24)!important}#burger b{left:12px!important}body.vox-native-screen #text,body.vox-native-screen #send,body.vox-native-screen #clear,body.vox-native-screen #menu{visibility:hidden!important;pointer-events:none!important}body.vox-composer-open .feed{transform:translate3d(0,-7vh,0)}.feed{transition:transform .22s cubic-bezier(.2,.7,.2,1);will-change:transform}#menu [data-k="mic"].vox-recording{background:rgba(255,255,255,.16);box-shadow:0 0 0 2px rgba(255,255,255,.34);transform:scale(1.04)}@keyframes voxDotPulse{0%,80%,100%{transform:scale(.55);opacity:.45}40%{transform:scale(1);opacity:1}}.vox-thinking .spin{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;height:16px;animation:none}.vox-thinking .spin i{position:static;display:block;width:5px;height:5px;border-radius:50%;background:#a9c6cc;box-shadow:0 0 7px rgba(169,198,204,.24);animation:voxDotPulse .9s infinite ease-in-out;transform:none;translate:none}.vox-thinking .spin i:nth-child(2){background:#c5b7a5;box-shadow:0 0 7px rgba(197,183,165,.22);animation-delay:.15s}.vox-thinking .spin i:nth-child(3){background:#9fbca9;box-shadow:0 0 7px rgba(159,188,169,.22);animation-delay:.3s}';
+  backdropStyle.textContent = `
+    html,body{background:transparent;height:100%}
+    #app{background-color:transparent;min-height:100%}
+    #bgBtn,#bgPop{display:none}
+    #side:not(.open){pointer-events:none}
+    #side.open{pointer-events:auto}
+    body.vox-native-screen #side{display:none}
+    @media (min-width:820px) {
+      body:not(.vox-native-screen) #side{pointer-events:auto}
+      body.vox-native-screen #app{display:block}
+      body.vox-native-screen .dock{left:0}
+    }
+  `;
   document.head.append(backdropStyle);
-  // Keep the shipped WebView's original hamburger click handler.
-  // Adding a second toggle listener here caused the drawer to open and close
-  // during the same tap. Only restore visibility and accessibility.
   const homeMenu = $('burger');
-  if (homeMenu) {
-    homeMenu.hidden = false;
-    homeMenu.removeAttribute('aria-hidden');
-    homeMenu.tabIndex = 0;
-    homeMenu.setAttribute('aria-label', 'Открыть чаты');
-    homeMenu.style.setProperty('display', 'flex', 'important');
-    homeMenu.style.setProperty('visibility', 'visible', 'important');
-    homeMenu.style.setProperty('pointer-events', 'auto', 'important');
-  }
-  backdropStyle.textContent += '#side{transition:transform .28s cubic-bezier(.2,.7,.2,1);will-change:transform}#side:not(.open){pointer-events:none!important}#side.open{transform:translateX(0)!important;visibility:visible!important;pointer-events:auto!important}#bgBtn,#bgPop{display:none!important;visibility:hidden!important;pointer-events:none!important}';
-  // Own the hamburger's single click handler explicitly. This replaces the
-  // page handler rather than stacking a second toggle that can cancel it.
-  if (homeMenu) {
-    homeMenu.onclick = event => {
-      event.preventDefault();
-      const drawer = $('side');
-      if (!drawer) return;
-      const opened = drawer.classList.toggle('open');
-      homeMenu.setAttribute('aria-expanded', opened ? 'true' : 'false');
-      if (opened && typeof window.refreshChats === 'function') window.refreshChats();
-    };
-  }
+  homeMenu.setAttribute('aria-controls', 'side');
+  homeMenu.onclick = () => setDrawer(!$('side').classList.contains('open'));
+
   // Close the chat drawer when the user taps outside its actual bounds.
   // Capture phase prevents the outside tap from being retargeted into the drawer.
   document.addEventListener('pointerdown', event => {
@@ -60,57 +50,39 @@
     if (!drawer || !drawer.classList.contains('open')) return;
     const target = event.target;
     if (drawer.contains(target) || homeMenu?.contains(target)) return;
-    drawer.classList.remove('open');
-    if (homeMenu) homeMenu.setAttribute('aria-expanded', 'false');
+    setDrawer(false);
   }, true);
-
-  const composerField = $('text');
-  const composer = composerField
-    ? (composerField.closest('form,[data-composer],.composer,.input-panel,.inputbar') || composerField.parentElement?.parentElement)
-    : null;
-  const composerOriginalDisplay = composer ? composer.style.display : '';
-  const composerActionNodes = ['send', 'clear', 'menu'].map($).filter(Boolean);
-  const composerActionDisplays = composerActionNodes.map(node => node.style.display);
 
   window.voxSetNativeScreen = active => {
     const feed = document.querySelector('.feed');
-    if (feed) {
-      feed.style.visibility = active ? 'hidden' : 'visible';
-      feed.style.pointerEvents = active ? 'none' : '';
-      feed.setAttribute('aria-hidden', active ? 'true' : 'false');
+    const returning = !active && document.body.classList.contains('vox-native-screen');
+    feed.style.visibility = active ? 'hidden' : 'visible';
+    feed.style.pointerEvents = active ? 'none' : '';
+    feed.setAttribute('aria-hidden', String(active));
+    document.body.classList.toggle('vox-native-screen', active);
+    if (active) {
+      menu(false);
+      setDrawer(false);
     }
-    document.body.classList.toggle('vox-native-screen', !!active);
-    const chatsHamburger = $('burger');
-    if (chatsHamburger) {
-      // The chats drawer belongs to the home/conversation screen only.
-      chatsHamburger.style.setProperty('display', active ? 'none' : 'flex', 'important');
-      chatsHamburger.style.setProperty('visibility', active ? 'hidden' : 'visible', 'important');
-      chatsHamburger.style.setProperty('pointer-events', active ? 'none' : 'auto', 'important');
-      chatsHamburger.setAttribute('aria-hidden', active ? 'true' : 'false');
-      if (active) chatsHamburger.setAttribute('aria-expanded', 'false');
+    // MainActivity may have set an inline !important value during page commit.
+    homeMenu.style.removeProperty('display');
+    homeMenu.style.removeProperty('visibility');
+    homeMenu.style.removeProperty('pointer-events');
+    homeMenu.hidden = active;
+    homeMenu.setAttribute('aria-hidden', String(active));
+    $('composer').style.display = active ? 'none' : '';
+    if (returning) {
+      primary = 0;
+      showMore(false);
+      mainCtrl.reflect(0);
     }
-    document.body.classList.remove('vox-composer-open');
-    if (composer && composer !== $('app') && !composer.querySelector('.feed') && !composer.querySelector('nav,[role="navigation"]')) {
-      composer.style.display = active ? 'none' : composerOriginalDisplay;
-    }
-    composerActionNodes.forEach((node, index) => {
-      node.style.display = active ? 'none' : composerActionDisplays[index];
-    });
+    mainCtrl.resizeIfNeeded();
   };
-
-  if (composerField) {
-    composerField.addEventListener('focus', () => {
-      if (document.body.classList.contains('vox-native-screen')) return;
-      document.body.classList.add('vox-composer-open');
-      const feed = document.querySelector('.feed');
-      const scroller = document.querySelector('.feed');
-      const nearBottom = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 90;
-      if (feed && nearBottom) requestAnimationFrame(() => { scroller.scrollTop = scroller.scrollHeight; });
-    });
-    composerField.addEventListener('blur', () => {
-      document.body.classList.remove('vox-composer-open');
-    });
-  }
+  $('text').addEventListener('focus', () => {
+    const feed = document.querySelector('.feed');
+    if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90)
+      requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
+  });
   window.voxBackdropChanged = () => {
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
@@ -215,10 +187,18 @@
     rowNode.dataset.chatId = String(item.id || '');
     const button = rowNode.querySelector('.del');
     button.setAttribute('aria-label', 'Зажмите, чтобы удалить: ' + (item.title || 'Новый чат'));
-    rowNode.querySelector('span').onclick = () => {
+    const opener = rowNode.querySelector('span');
+    opener.tabIndex = 0;
+    opener.setAttribute('role', 'button');
+    opener.onclick = () => {
       if (api()) api().openChat(item.id);
-      $('side').classList.remove('open');
-      $('burger').setAttribute('aria-expanded', 'false');
+      setDrawer(false);
+    };
+    opener.onkeydown = event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        opener.click();
+      }
     };
     let hold = 0, removed = false;
     const down = () => {
@@ -226,25 +206,26 @@
       button.classList.add('down');
       hold = setTimeout(() => {
         removed = true;
-        const bounds = rowNode.getBoundingClientRect();
-        rowNode.animate(
-          [
-            { opacity: 1, transform: 'translate3d(0,0,0) scale(1)', filter: 'blur(0px)' },
-            { opacity: .92, transform: 'translate3d(0,8px,0) scale(.98)', filter: 'blur(.2px)', offset: .18 },
-            { opacity: 0, transform: 'translate3d(0,46px,0) scale(.82)', filter: 'blur(2px)' }
-          ],
-          { duration: 420, easing: 'cubic-bezier(.22,.72,.24,1)', fill: 'forwards' }
-        ).onfinish = () => {
+        const finish = () => {
           if (api()) api().trashChat(item.id);
           refreshChats();
-          const target = $('openBin');
-          if (target) target.animate([{ transform: 'none' }, { transform: 'scale(1.12)' }, { transform: 'none' }], { duration: 260 });
         };
+        if (reduceMotion.matches) finish();
+        else rowNode.animate(
+          [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-8px)' }],
+          { duration: 160, easing: 'ease-out', fill: 'forwards' }
+        ).onfinish = finish;
       }, 1200);
     };
     const up = () => { clearTimeout(hold); hold = 0; button.classList.remove('down'); };
     button.onpointerdown = down;
-    ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(name => button.addEventListener(name, up));
+    button.onkeydown = event => {
+      if (event.key === ' ' || event.key === 'Enter') {
+        event.preventDefault();
+        down();
+      }
+    };
+    ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach(name => button.addEventListener(name, up));
     button.oncontextmenu = event => event.preventDefault();
     return rowNode;
   };
@@ -262,6 +243,8 @@
     const binList = $('bin');
     const previousTops = new Map(Array.from(chatList.children).filter(node => node.dataset.chatId)
       .map(node => [node.dataset.chatId, node.getBoundingClientRect().top]));
+    chatList.classList.toggle('is-empty', !chats.length);
+    binList.classList.toggle('is-empty', !bin.length);
     chatList.replaceChildren();
     binList.replaceChildren();
     if (!chats.length) {
@@ -274,7 +257,7 @@
         const oldTop = previousTops.get(node.dataset.chatId);
         if (oldTop == null) return;
         const delta = oldTop - node.getBoundingClientRect().top;
-        if (Math.abs(delta) > 1) node.animate(
+        if (!reduceMotion.matches && Math.abs(delta) > 1) node.animate(
           [{ transform: 'translate3d(0,' + delta + 'px,0)' }, { transform: 'translate3d(0,0,0)' }],
           { duration: 250, easing: 'cubic-bezier(.2,.7,.2,1)' }
         );
@@ -297,60 +280,6 @@
     }
   };
 
-  // The navigation uses pointer capture, so the generated click can be retargeted
-  // to the nav container. Listen to pointerup on the actual tray instead.
-  const moreTray = $('more');
-  const mainTray = $('main');
-  const syncMoreState = () => {
-    const trigger = mainTray && mainTray.querySelector('.items.base button[aria-label="Ещё"],.items.base button[aria-label="Еще"]');
-    if (trigger && moreTray) trigger.setAttribute('aria-expanded', moreTray.classList.contains('open') ? 'true' : 'false');
-    if (moreTray) moreTray.setAttribute('aria-hidden', moreTray.classList.contains('open') ? 'false' : 'true');
-  };
-  if (moreTray) {
-    moreTray.style.transform = 'translateY(30px)';
-    moreTray.style.willChange = 'transform, opacity';
-    moreTray.style.transition = 'transform .26s cubic-bezier(.2,.7,.2,1), opacity .24s ease, visibility .24s ease';
-    const trayStyle = document.createElement('style');
-    trayStyle.textContent = '#more.open{transform:translateY(0)!important;pointer-events:auto!important}#more:not(.open){transform:translateY(30px)!important;pointer-events:none!important}.nav-refract-rim,.nav.moving .nav-refract-rim{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
-    document.head.append(trayStyle);
-    moreTray.addEventListener('pointerup', () => {
-      requestAnimationFrame(() => {
-        moreTray.classList.remove('open');
-        syncMoreState();
-      });
-    });
-    moreTray.addEventListener('pointercancel', () => {
-      requestAnimationFrame(syncMoreState);
-    });
-  }
-  if (mainTray) {
-    mainTray.addEventListener('pointerup', () => requestAnimationFrame(syncMoreState));
-    mainTray.addEventListener('pointercancel', () => requestAnimationFrame(syncMoreState));
-  }
-  syncMoreState();
-
-  // The original capsule path used 84 samples and two live SVG filter passes.
-  // Keep the same shape while reducing per-frame path generation work.
-  if (typeof window.capsulePath === 'function') {
-    window.capsulePath = function(w, h, pad, lx, amp, sigma) {
-      const r = h / 2, steps = 44, top = [], bot = [];
-      for (let i = 0; i <= steps; i++) {
-        const px = r + (w - 2 * r) * (i / steps);
-        const dx = px - lx;
-        const g = amp * Math.exp(-(dx * dx) / (2 * sigma * sigma));
-        top.push((i ? 'L' : 'M') + px.toFixed(2) + ',' + (pad - g).toFixed(2));
-        bot.unshift('L' + px.toFixed(2) + ',' + (pad + h + g).toFixed(2));
-      }
-      const gL = amp * Math.exp(-((r - lx) * (r - lx)) / (2 * sigma * sigma));
-      const gR = amp * Math.exp(-((w - r - lx) * (w - r - lx)) / (2 * sigma * sigma));
-      const rL = r + gL, rR = r + gR;
-      return top.join(' ') + ' A' + rR.toFixed(2) + ',' + rR.toFixed(2) + ' 0 0 1 ' +
-        (w - r).toFixed(2) + ',' + (pad + h + gR).toFixed(2) + ' ' + bot.join(' ') +
-        ' A' + rL.toFixed(2) + ',' + rL.toFixed(2) + ' 0 0 1 ' + r.toFixed(2) + ',' +
-        (pad - gL).toFixed(2) + ' Z';
-    };
-  }
-
   $('send').onclick = () => {
     const text = $('text').value.trim();
     if (!text) return;
@@ -370,8 +299,6 @@
     $('send').hidden = true;
     $('clear').hidden = true;
     $('text').blur();
-    document.body.classList.remove('vox-composer-open');
-    if (window.innerWidth < 820) $('text').blur();
   };
   $('text').onkeydown = event => {
     if (event.key === 'Enter') {

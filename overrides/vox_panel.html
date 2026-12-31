@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VOX: новая панель</title>
+<style>
+/* One dark material for navigation. Keep text legible even when the
+   wallpaper is a white Android surface outside the WebView's blur layer. */
+:root{
+  color-scheme:dark;
+  --ink:#f3f5f8;
+  --secondary:#c4cad2;
+  --accent:#ff8997;
+  --action:#a8c7fa;
+  --surface:rgba(22,25,30,.91);
+  --edge:rgba(255,255,255,.14);
+  --press:rgba(255,255,255,.10);
+  --ease:cubic-bezier(.2,.72,.24,1);
+  --tap:44px;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#000;color:var(--ink);font:15px/1.45 "Google Sans",Roboto,system-ui,sans-serif;overflow:hidden}
+.app{position:relative;max-width:440px;height:100vh;height:100dvh;margin:auto;overflow:clip;background:#000 center/cover no-repeat}
+button,input{font:inherit;color:inherit;border:0;background:none}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:2px solid var(--action);outline-offset:-3px}
+svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.feed{height:100%;overflow:auto;padding:68px 16px calc(158px + env(safe-area-inset-bottom));scroll-padding-bottom:158px}
+.feed-inner{display:flex;flex-direction:column;min-height:100%}
+.feed p{
+  padding:11px 15px;margin-bottom:12px;border-radius:19px;
+  background:#23262b;max-width:87%;width:fit-content;
+  white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.48;
+}
+.feed p.me{margin-left:auto;background:#285fc7;color:white}
+.dock{
+  position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:12px;z-index:5;pointer-events:none;
+}
+.dock .composer,.dock .nav{pointer-events:auto}
+body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
+
+/* Keep separate actions quiet. Only the send button has a solid fill. */
+.composer{
+  position:relative;display:flex;align-items:center;gap:0;height:52px;padding:0 4px;
+  border-radius:26px;background:rgba(30,33,39,.88);
+  box-shadow:inset 0 0 0 1px var(--edge);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+  transition:box-shadow .16s;
+}
+.composer:focus-within{box-shadow:inset 0 0 0 1.5px rgba(168,199,250,.72)}
+.composer input{flex:1;min-width:0;height:var(--tap);padding:0 6px;outline:0;font-size:16px;caret-color:var(--action)}
+.composer input::placeholder{color:var(--secondary);opacity:1}
+.round,#menu button{
+  display:grid;place-items:center;flex:none;width:var(--tap);height:var(--tap);
+  border-radius:50%;transition:background .16s,color .16s,transform .15s var(--ease);
+}
+.composer svg{width:22px;height:22px}
+#plus svg{transition:transform .19s var(--ease)}
+#plus[aria-expanded=true]{background:var(--press)}
+#plus[aria-expanded=true] svg{transform:rotate(45deg)}
+#clear{color:var(--secondary)}
+#clear svg{width:18px;height:18px}
+#send{position:relative;isolation:isolate;color:#082950}
+#send::before{content:"";position:absolute;inset:4px;z-index:-1;background:var(--action);border-radius:50%}
+#send svg{stroke-width:2.2}
+#send[hidden],#clear[hidden]{display:none}
+#menu{
+  display:flex;align-items:center;justify-content:space-evenly;
+  width:0;visibility:hidden;opacity:0;overflow:hidden;
+  transition:opacity .15s var(--ease),visibility .15s;
+}
+#menu.open{flex:1;visibility:visible;opacity:1}
+#menu.open ~ input,#menu.open ~ #send,#menu.open ~ #clear{display:none}
+#menu button.vox-recording{background:#863440;color:white}
+#menu button.vox-recording svg{display:none}
+#menu button.vox-recording::after{content:"";width:14px;height:14px;border-radius:3px;background:currentColor}
+.round:active,#menu button:active{transform:scale(.94);background-color:var(--press)}
+#send:active{background:none}
+#send:active::before{background:#8cafe7}
+
+/* The moving selection sits below one copy of each icon and label. */
+.nav{
+  position:relative;height:58px;border-radius:29px;touch-action:none;user-select:none;
+  -webkit-user-select:none;cursor:grab;isolation:isolate;
+}
+.nav:active{cursor:grabbing}
+.nav-glass-layer,.nav-bg{position:absolute;left:0;top:-16px;pointer-events:none}
+.nav-glass-layer{
+  background:var(--surface);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+}
+.nav-bg{overflow:visible}
+.nb-rim{stroke:var(--edge);stroke-width:1}
+.items{position:relative;z-index:1;display:flex;height:100%;border-radius:inherit}
+.items button{
+  flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;font-size:11px;line-height:1.2;font-weight:500;
+  color:#e0e4ea;border-radius:inherit;transition:color .15s var(--ease);
+}
+.items svg{width:22px;height:22px;transition:transform .18s var(--ease)}
+.items button.act{color:var(--accent);font-weight:600}
+.nav.moving .act svg{transform:scale(1.06)}
+.lens{
+  position:absolute;pointer-events:none;left:0;top:5px;bottom:5px;border-radius:24px;
+  background:rgba(255,255,255,.075);transform-origin:center;
+}
+#more{
+  width:228px;max-width:100%;align-self:center;height:46px;
+  opacity:0;visibility:hidden;pointer-events:none;transform:translateY(8px);
+  transition:opacity .16s,visibility .16s,transform .2s var(--ease);
+}
+#more.open{opacity:1;visibility:visible;pointer-events:auto;transform:none}
+#more .items svg{width:19px;height:19px}
+#more .items button{font-size:11px}
+#more .lens{top:3px;bottom:3px}
+#more:not(.moving) .lens{opacity:0}
+#more:not(.moving) button.act{color:#e0e4ea;font-weight:500}
+@media (max-width:359px){
+  .dock{left:8px;right:8px}
+  .items button{font-size:10px}
+}
+
+@keyframes up{from{opacity:0;transform:translateY(4px)}}
+#toast{
+  position:absolute;top:12px;left:60px;right:12px;margin:auto;width:fit-content;
+  max-width:calc(100% - 76px);overflow-wrap:anywhere;padding:10px 14px;
+  border-radius:14px;background:#e8eaed;color:#1f1f1f;opacity:0;
+  transition:opacity .2s;pointer-events:none;z-index:30;
+}
+
+#burger,#bgBtn{
+  position:absolute;z-index:8;top:calc(10px + env(safe-area-inset-top));
+  width:var(--tap);height:var(--tap);border-radius:50%;
+  background:var(--surface);box-shadow:inset 0 0 0 1px var(--edge);
+}
+#burger{left:12px;transition:background .16s}
+#bgBtn{right:12px;display:grid;place-items:center}
+#bgBtn svg{width:20px;height:20px}
+#burger b{position:absolute;left:12px;width:20px;height:2px;border-radius:2px;background:currentColor;transition:transform .2s var(--ease),opacity .15s}
+#burger b:nth-child(1){top:15px}#burger b:nth-child(2){top:21px}#burger b:nth-child(3){top:27px}
+#burger[aria-expanded=true]{background:transparent;box-shadow:none}
+#burger[aria-expanded=true] b:nth-child(1){transform:translateY(6px) rotate(45deg)}
+#burger[aria-expanded=true] b:nth-child(2){opacity:0}
+#burger[aria-expanded=true] b:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
+
+
+/* Всплывающее меню фона */
+#bgPop{
+  position:absolute;z-index:15;right:12px;top:calc(64px + env(safe-area-inset-top));width:220px;padding:12px;border-radius:26px;
+  background:rgba(24,26,32,0.52);border:0;
+  box-shadow:inset 0 1px 1px rgba(255,255,255,0.22),0 14px 34px rgba(0,0,0,0.48);
+  -webkit-backdrop-filter:blur(16px) saturate(140%);
+  backdrop-filter:blur(16px) saturate(140%);
+  transform-origin:top right;transform:scale(.85) translateY(-8px);opacity:0;visibility:hidden;transition:transform .28s cubic-bezier(.3,1.5,.5,1),opacity .2s,visibility .2s;display:flex;flex-direction:column;gap:8px;
+  isolation:isolate;overflow:hidden;
+}
+#bgPop.open{transform:none;opacity:1;visibility:visible}
+.bg-act{position:relative;z-index:3;display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:38px;border-radius:99px;background:rgba(255,255,255,0.10);border:0;box-shadow:inset 0 1px 1px rgba(255,255,255,0.18);font-size:13px;font-weight:600;transition:scale .25s,background .2s}
+.bg-act:active{scale:.95}
+.bg-act svg{width:16px;height:16px}
+#bgReset[hidden]{display:none}
+
+/* A continuous list, with a fixed footer for the trash actions. */
+#side{
+  position:absolute;z-index:7;inset:0 auto 0 0;width:min(300px,88%);
+  display:flex;flex-direction:column;padding:64px 12px 12px;border-radius:0 24px 24px 0;
+  background:rgba(22,25,30,.95);box-shadow:inset -1px 0 var(--edge),10px 0 32px rgba(0,0,0,.22);
+  -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
+  transform:translateX(-104%);visibility:hidden;overflow:hidden;
+  transition:transform .24s var(--ease),visibility .24s;
+}
+#side.open{transform:none;visibility:visible}
+#side h3{padding:0 10px;font-size:19px;font-weight:600;line-height:1.3}
+#side small{display:block;padding:4px 10px 12px;color:var(--secondary);font-size:13px}
+#chats,#bin{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+#chats[hidden],#bin[hidden],#empty[hidden]{display:none}
+#chats.is-empty,#bin.is-empty{padding:12px 10px;color:var(--secondary)}
+.chat{
+  display:flex;align-items:center;gap:6px;min-height:50px;
+  padding:2px 0 2px 10px;border-radius:12px;transition:background .15s;
+}
+.chat span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#chats .chat span{cursor:pointer;line-height:var(--tap)}
+#chats .chat span:focus-visible{outline:2px solid var(--action);outline-offset:-2px;border-radius:6px}
+.chat:focus-within,.chat:active{background:var(--press)}
+.del{
+  position:relative;width:var(--tap);height:var(--tap);border-radius:50%;
+  overflow:hidden;display:grid;place-items:center;flex:none;color:var(--secondary);
+  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+.del i{position:absolute;inset:2px;background:#a63340;transform:scaleY(0);transform-origin:bottom;transition:transform .15s}
+.del.down{color:white}
+.del.down i{transform:scaleY(1);transition:transform 1.2s linear}
+.del svg{position:relative;width:18px;height:18px;pointer-events:none}
+.wide,.back{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  flex:none;min-height:var(--tap);border-radius:12px;font-weight:500;
+  transition:background .16s;
+}
+.wide{margin-top:8px;background:rgba(255,255,255,.065)}
+.wide svg{width:18px;height:18px}
+#empty{color:#ff99a3;background:transparent}
+.back{padding:0 8px;color:var(--action);font-size:13px}
+.wide:active,.back:active{background:var(--press)}
+@media(max-height:440px){
+  #side{padding-top:12px}
+  #side h3{padding-left:54px;line-height:42px}
+  #side small{padding-bottom:4px}
+}
+
+
+/* Модальное окно выбора нейросети */
+#veil{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,0.45);display:flex;align-items:flex-end;padding:10px;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
+#veil.open{opacity:1;visibility:visible}
+#sheet{
+  position:relative;width:100%;max-height:86%;display:flex;flex-direction:column;border-radius:34px;padding:20px 14px 12px;
+  background:rgba(26,28,34,0.52);border:0;
+  -webkit-backdrop-filter:blur(16px) saturate(145%);
+  backdrop-filter:blur(16px) saturate(145%);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,0.22),0 14px 34px rgba(0,0,0,0.48);
+  transform:translateY(105%);transition:transform .5s cubic-bezier(.3,1.25,.5,1);
+  isolation:isolate;overflow:hidden;
+}
+#sheet h2,#sheet>small,#cards,#close{position:relative;z-index:3}
+#veil.open #sheet{transform:none}
+#sheet h2{font-size:24px;padding:0 6px}#sheet>small{color:#c4c9d0;padding:2px 6px 12px}
+#cards{overflow:auto;min-height:0}
+.card{margin-bottom:10px;padding:14px;border-radius:26px;background:rgba(255,255,255,0.08);border:1px solid transparent;box-shadow:inset 0 1px 1px rgba(255,255,255,0.12);transition:border-color .3s,background .3s}
+#veil.open .card{animation:up .45s cubic-bezier(.3,1.5,.5,1) both;animation-delay:calc(var(--i)*80ms)}
+.card.sel{border-color:#a8c7fa;background:#4c8df633}
+.card b{display:block}.card small{display:block;color:#c4c9d0;margin:2px 0 10px}
+.get,#close{position:relative;overflow:hidden;height:44px;border-radius:99px;background:rgba(255,255,255,0.12);border:0;box-shadow:inset 0 1px 1px rgba(255,255,255,0.18);font-weight:600;transition:scale .3s cubic-bezier(.3,2,.5,1),background .2s}
+.get{width:100%}.get:active,#close:active{scale:.95}#close{align-self:flex-end;padding:0 24px}
+.get i{position:absolute;left:0;top:0;bottom:0;width:100%;background:#4c8df6;transform-origin:left;transform:scaleX(0)}.get span{position:relative}
+.get.done{animation:pop .5s}@keyframes pop{40%{scale:1.06}}
+.feed p.think{display:flex;align-items:center;gap:10px;width:max-content;color:var(--secondary)}
+.spin{display:inline-flex;gap:4px;align-items:center}
+.spin i{display:block;width:5px;height:5px;border-radius:50%;background:currentColor;animation:wait 1.2s ease-in-out infinite}
+.spin i:nth-child(2){animation-delay:.14s}
+.spin i:nth-child(3){animation-delay:.28s}
+@keyframes wait{0%,55%,100%{opacity:.42}25%{opacity:1}}
+.answer{animation:up .2s var(--ease)}
+
+@media (prefers-reduced-motion:reduce){
+  .app *,.app *::before,.app *::after{transition:none!important;animation:none!important}
+  .round:active,#menu button:active,.nav.moving .act svg{transform:none}
+  /* The fill marks the duration of a destructive long press. */
+  .app .del.down i{transition:transform 1.2s linear!important}
+}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
+  .nav-glass-layer,#side,.composer,#burger{background:#1b1e24;-webkit-backdrop-filter:none;backdrop-filter:none}
+}
+
+
+::-webkit-scrollbar{width:5px;height:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.16);border-radius:99px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,0.28)}
+
+/* =========================================================
+   АДАПТАЦИЯ ПОД ПК И ШИРОКИЕ ЭКРАНЫ (DESKTOP >= 820px)
+   ========================================================= */
+@media (min-width:820px){
+  .app{
+    max-width:none;
+    width:100vw;
+    display:grid;
+    grid-template-columns:300px 1fr;
+  }
+
+  #app #burger{display:none!important}
+  #side{
+    position:relative;
+    left:auto;top:auto;bottom:auto;
+    width:auto;
+    margin:14px 0 14px 14px;
+    padding:22px 14px 14px;
+    border-radius:20px;
+    transform:none!important;
+    visibility:visible!important;
+    box-shadow:inset 0 1px 1px rgba(255,255,255,0.22),0 14px 36px rgba(0,0,0,0.48);
+  }
+  #side h3{font-size:18px;padding:0 10px}
+  #side small{padding:4px 10px 14px}
+
+  #bgBtn{top:18px;right:20px}
+  #bgPop{top:72px;right:20px}
+
+  .feed{
+    padding:36px 28px 180px;
+  }
+  .feed-inner{
+    max-width:740px;
+    width:100%;
+    margin:0 auto;
+  }
+  .feed p{
+    max-width:72%;
+    font-size:15.5px;
+    line-height:1.5;
+  }
+
+  .dock{
+    left:314px;
+    right:0;
+    bottom:20px;
+    max-width:760px;
+    margin:0 auto;
+    padding:0 24px;
+    gap:12px;
+  }
+
+  #main{
+    width:460px;max-width:100%;
+    align-self:center;
+  }
+  #more{
+    width:240px;
+  }
+
+  #veil{
+    align-items:center;
+    justify-content:center;
+    padding:24px;
+  }
+  #sheet{
+    max-width:520px;
+    max-height:80vh;
+    padding:24px 20px 18px;
+    transform:translateY(24px) scale(.95);
+  }
+  #veil.open #sheet{
+    transform:none;
+  }
+  #cards{
+    display:grid;
+    grid-template-columns:1fr;
+    gap:10px;
+  }
+  .card{margin-bottom:0}
+
+  #toast{left:314px;right:14px;max-width:calc(100% - 360px)}
+  .feed{min-width:0}
+  body.tray-open .feed{padding-bottom:228px}
+}
+
+@media (hover:hover) {
+  .round:hover,#menu button:hover,.wide:hover,.back:hover,.chat:hover,.del:hover{background:var(--press)}
+  #send:hover{background:none}
+  #send:hover::before{background:#bdd6fb}
+  #menu button.vox-recording:hover{background:#953c49}
+  .items.base button:not(.act):hover{color:white}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<button id="burger" class="glassbtn" aria-label="Меню" aria-expanded="false"><b></b><b></b><b></b></button>
+<button id="bgBtn" aria-label="Сменить фон" aria-expanded="false" title="Сменить фон">
+  <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l5-4 3 2 3-3 4 4"/></svg>
+</button>
+<div id="bgPop" role="dialog" aria-label="Фон">
+  <button class="bg-act" id="bgUploadBtn">
+    <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="M5 17l5-4 3 2 3-3 4 4"/></svg>
+    Выбрать фото фона
+  </button>
+  <button class="bg-act" id="bgReset" hidden>
+    Убрать фон (пустота)
+  </button>
+</div>
+
+<nav id="side" aria-label="Чаты"><h3 id="title">Чаты</h3><small id="hint">Зажмите корзину у чата, чтобы удалить</small>
+<div id="chats"></div><div id="bin" hidden></div>
+<button class="wide" id="empty" hidden>Очистить корзину</button><button class="wide" id="openBin" aria-pressed="false"></button></nav>
+<div id="veil"><div id="sheet" role="dialog" aria-label="Выбор нейросети"><h2>Выбор нейросети</h2><small>Модель работает прямо на устройстве.</small><div id="cards"></div><button id="close">Закрыть</button></div></div>
+<div class="feed"><div class="feed-inner" id="feedInner"></div></div>
+<div id="toast" role="status"></div>
+<div class="dock">
+<div class="nav glass" id="more" role="group" aria-label="Ещё"></div>
+<div style="position:relative">
+<div class="composer glass" id="composer">
+<button class="round" id="plus" aria-label="Добавить" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+<div id="menu"></div>
+<input id="text" placeholder="Спросите VOX" aria-label="Сообщение">
+<button class="round" id="clear" aria-label="Стереть текст" hidden><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+<button class="round" id="send" aria-label="Отправить" hidden><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+</div>
+</div>
+<div class="nav glass" id="main" role="navigation" aria-label="Разделы VOX"></div>
+</div>
+<input type="file" id="file" hidden>
+<input type="file" id="bgFile" accept="image/*" hidden>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const I={
+ chat:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 10.500h.01M12 10.500h.01M16 10.500h.01"/>',
+ cmd:'<path d="M5 6l6 6-6 6M13 18h6"/>',
+ plan:'<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M8 3v4M16 3v4M4 10h16M9 15l2 2 4-4"/>',
+ smart:'<path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z"/>',
+ more:'<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>',
+ chain:'<path d="M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
+ add:'<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M12 8v8M8 12h8"/>',
+ gear:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+ mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
+ file:'<path d="M6 3h8l4 4v14H6zM14 3v5h4"/>'
+};
+const svg=k=>`<svg viewBox="0 0 24 24">${I[k]}</svg>`;
+/* Адаптация плейсхолдера под ширину экрана */
+function updatePlaceholder(){
+  $('text').placeholder=window.innerWidth>=820?'Спросите VOX · Ctrl+K для фокуса, Alt+1..5 для вкладок':'Спросите VOX';
+}
+updatePlaceholder();
+addEventListener('resize',updatePlaceholder);
+
+/* Смена фона (по умолчанию полная пустота) */
+$('bgBtn').onclick=e=>{
+  e.stopPropagation();
+  const o=$('bgPop').classList.toggle('open');
+  $('bgBtn').setAttribute('aria-expanded',o);
+};
+$('bgUploadBtn').onclick=()=>$('bgFile').click();
+document.addEventListener('pointerdown',e=>{
+  if(!e.target.closest('#bgPop,#bgBtn')){$('bgPop').classList.remove('open');$('bgBtn').setAttribute('aria-expanded','false')}
+});
+
+/* Построение контура стеклянной капсулы с локальным вздутием строго в позиции линзы */
+function capsulePath(w,h,pad,lx,amp,sigma){
+  const r=h/2,steps=44,top=[],bot=[];
+  for(let i=0;i<=steps;i++){
+    const px=r+(w-2*r)*(i/steps);
+    const dx=px-lx;
+    const g=amp*Math.exp(-(dx*dx)/(2*sigma*sigma));
+    top.push(`${i?'L':'M'}${px.toFixed(2)},${(pad-g).toFixed(2)}`);
+    bot.unshift(`L${px.toFixed(2)},${(pad+h+g).toFixed(2)}`);
+  }
+  const gL=amp*Math.exp(-((r-lx)*(r-lx))/(2*sigma*sigma));
+  const gR=amp*Math.exp(-((w-r-lx)*(w-r-lx))/(2*sigma*sigma));
+  const rL=r+gL,rR=r+gR;
+  return `${top.join(' ')} A${rR.toFixed(2)},${rR.toFixed(2)} 0 0 1 ${(w-r).toFixed(2)},${(pad+h+gR).toFixed(2)} ${bot.join(' ')} A${rL.toFixed(2)},${rL.toFixed(2)} 0 0 1 ${r.toFixed(2)},${(pad-gL).toFixed(2)} Z`;
+}
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+function makeNav(nav, list, onPick) {
+  const count = list.length, small = nav.id === 'more';
+  const height = small ? 46 : 58, pad = 16;
+  const buttons = list.map(([key, title]) =>
+    `<button aria-label="${title}">${svg(key)}${title}</button>`).join('');
+  nav.innerHTML = `
+    <div class="nav-glass-layer" aria-hidden="true"></div>
+    <svg class="nav-bg" aria-hidden="true"><path class="nb-rim" fill="none"/></svg>
+    <div class="lens" aria-hidden="true"></div>
+    <div class="items base">${buttons}</div>`;
+  const glass = nav.querySelector('.nav-glass-layer');
+  const edge = nav.querySelector('.nav-bg');
+  const lens = nav.querySelector('.lens');
+  const items = nav.querySelectorAll('button');
+  let current = 0, pointer = null, frame = 0, previousTime = 0, wheelTimer = 0;
+  let width = 0, x = 0, target = 0, velocity = 0, swell = 0;
+  const middle = index => width * (index + .5) / count;
+  const nearest = () => Math.min(count - 1, Math.max(0, Math.floor(target / width * count)));
+
+  function highlight(index) {
+    items.forEach((button, i) => button.classList.toggle('act', i === index));
+  }
+
+  function paint() {
+    const path = capsulePath(width, height, pad, x, swell * 3, small ? 24 : 31);
+    glass.style.clipPath = `path('${path}')`;
+    edge.firstChild.setAttribute('d', path);
+    lens.style.transform = `translateX(${x - width / (2 * count) + 4}px) scale(${1 + swell * .04})`;
+  }
+
+  function reset() {
+    cancelAnimationFrame(frame);
+    frame = previousTime = velocity = swell = 0;
+    nav.classList.remove('moving');
+    width = nav.clientWidth;
+    if (!width) return;
+    glass.style.width = edge.style.width = width + 'px';
+    glass.style.height = edge.style.height = (height + pad * 2) + 'px';
+    lens.style.width = (width / count - 8) + 'px';
+    x = target = middle(current);
+    highlight(current);
+    paint();
+  }
+
+  function animate(now) {
+    // Critically damped spring, in seconds, so fast displays don't speed up the gesture.
+    const dt = previousTime ? Math.min((now - previousTime) / 1000, .05) : 1 / 60;
+    previousTime = now;
+    const omega = pointer === null ? 28 : 42;
+    const delta = x - target, slope = velocity + omega * delta;
+    const decay = Math.exp(-omega * dt);
+    x = target + (delta + slope * dt) * decay;
+    velocity = (velocity - omega * slope * dt) * decay;
+    const moving = Math.abs(x - target) > .1 || Math.abs(velocity) > 2;
+    const goal = pointer !== null || moving ? 1 : 0;
+    swell += (goal - swell) * (1 - Math.exp(-dt * 32));
+    if (Math.abs(goal - swell) < .01) swell = goal;
+    if (!moving) { x = target; velocity = 0; }
+    paint();
+    frame = 0;
+    if (moving || swell !== goal) frame = requestAnimationFrame(animate);
+    else {
+      previousTime = 0;
+      if (pointer === null) nav.classList.remove('moving');
+    }
+  }
+
+  function moveTo(px) {
+    target = px;
+    if (reduceMotion.matches) {
+      x = target;
+      paint();
+      return;
+    }
+    nav.classList.add('moving');
+    if (!frame) frame = requestAnimationFrame(animate);
+  }
+
+  function reflect(index) {
+    current = index;
+    highlight(index);
+    if (!small) items.forEach((button, i) => {
+      if (index === i && list[i][0] !== 'more') button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    if (width) moveTo(middle(index));
+  }
+  function select(index) {
+    reflect(index);
+    onPick(list[index], index);
+  }
+  function track(event) {
+    const px = event.clientX - nav.getBoundingClientRect().left;
+    moveTo(Math.max(middle(0), Math.min(middle(count - 1), px)));
+    highlight(nearest());
+  }
+  nav.onpointerdown = event => {
+    if (pointer !== null || event.button !== 0 || !event.isPrimary) return;
+    if (!width) reset();
+    pointer = event.pointerId;
+    nav.setPointerCapture(pointer);
+    track(event);
+  };
+  nav.onpointermove = event => { if (pointer === event.pointerId) track(event); };
+  nav.onpointerup = event => {
+    if (pointer !== event.pointerId) return;
+    track(event);
+    pointer = null;
+    select(nearest());
+  };
+  nav.onpointercancel = nav.onlostpointercapture = event => {
+    if (pointer !== event.pointerId) return;
+    pointer = null;
+    reflect(current);
+  };
+  nav.addEventListener('wheel', event => {
+    event.preventDefault();
+    if (wheelTimer) return;
+    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    if (Math.abs(delta) < 4) return;
+    const next = Math.max(0, Math.min(count - 1, current + Math.sign(delta)));
+    if (next !== current) select(next);
+    wheelTimer = setTimeout(() => wheelTimer = 0, 160);
+  }, {passive:false});
+  items.forEach((button, i) => button.onclick = event => {
+    if (event.detail === 0) select(i);
+  });
+  const resizeIfNeeded = () => { if (width !== nav.clientWidth) reset(); };
+  addEventListener('resize', resizeIfNeeded);
+  if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', reset);
+  else reduceMotion.addListener(reset);
+  reflect(0);
+  reset();
+  return {reset, select, reflect, resizeIfNeeded};
+}
+
+let primary = 0;
+function showMore(open) {
+  const tray = $('more');
+  const feed = document.querySelector('.feed');
+  const atBottom = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 2;
+  tray.classList.toggle('open', open);
+  tray.setAttribute('aria-hidden', String(!open));
+  $('main').querySelector('.base button:last-child').setAttribute('aria-expanded', String(open));
+  document.body.classList.toggle('tray-open', open);
+  if (open) moreCtrl.reset();
+  if (atBottom) feed.scrollTop = feed.scrollHeight;
+}
+const mainCtrl = makeNav($('main'), [['chat','Чат'],['cmd','Команды'],['plan','Планы'],['smart','Умно'],['more','Ещё']], ([key], index) => {
+  const open = key === 'more' && !$('more').classList.contains('open');
+  showMore(open);
+  if (key !== 'more') {
+    primary = index;
+    if (window.VOX && VOX.navigate) VOX.navigate(key);
+  } else if (!open) mainCtrl.reflect(primary);
+});
+const moreCtrl = makeNav($('more'), [['chain','Цепи'],['add','Создать'],['gear','Опции']], ([key]) => {
+  showMore(false);
+  primary = 4;
+  if (key === 'chain' && window.VOX && VOX.showChains) VOX.showChains();
+  else if (key === 'add' && window.VOX && VOX.createCommand) VOX.createCommand();
+  else if (key === 'gear' && window.VOX && VOX.showOptions) VOX.showOptions();
+});
+showMore(false);
+
+
+/* Горячие клавиши для ПК */
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+    e.preventDefault();
+    menu(false);
+    $('text').focus();
+  }else if(e.altKey&&['1','2','3','4','5'].includes(e.key)){
+    e.preventDefault();
+    mainCtrl.select(Number(e.key)-1);
+  }else if(e.key==='Escape'){
+    sheet(false);
+    $('bgPop').classList.remove('open');
+    $('bgBtn').setAttribute('aria-expanded','false');
+    menu(false);
+    if($('more').classList.contains('open')) { showMore(false); mainCtrl.reflect(primary); }
+    if(window.innerWidth<820){
+      setDrawer(false);
+    }
+  }
+});
+
+/* Меню плюса без кнопок Фото и Камера */
+const actions=[['mic','Голосовой ввод'],['file','Файл'],['smart','Модель ИИ']];
+$('menu').innerHTML=actions.map(([k,t])=>`<button data-k="${k}" aria-label="${t}" title="${t}">${svg(k)}</button>`).join('');
+const menu=open=>{
+  $('menu').classList.toggle('open',open);
+  $('plus').setAttribute('aria-expanded', String(open));
+  $('plus').setAttribute('aria-label', open ? 'Закрыть меню' : 'Добавить');
+};
+$('plus').onclick=()=>menu(!$('menu').classList.contains('open'));
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#menu,#plus'))menu(false)});
+const sync=()=>{$('send').hidden=!$('text').value.trim();$('clear').hidden=!$('text').value};
+$('clear').onpointerdown=e=>e.preventDefault();$('clear').onclick=()=>{$('text').value='';sync();$('text').focus()};
+$('text').oninput=sync;
+
+function setDrawer(open) {
+  $('side').classList.toggle('open', open);
+  $('burger').setAttribute('aria-expanded', String(open));
+  $('burger').setAttribute('aria-label', open ? 'Закрыть чаты' : 'Открыть чаты');
+  if (open) refreshChats();
+}
+
+const ic='<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
+let chats=[],bin=[];
+function enter(box){
+ if(!reduceMotion.matches) box.animate([{opacity:.55},{opacity:1}],{duration:140,easing:'ease-out'});
+}
+function row(t,btn){const r=document.createElement('div');r.className='chat';r.innerHTML='<span></span>'+btn;r.firstChild.textContent=t;return r}
+const sheet=o=>$('veil').classList.toggle('open',o);
+$('close').onclick=()=>sheet(false);$('veil').onclick=e=>e.target.id==='veil'&&sheet(false);
+const models=[['Qwen Instruct · Mini','0.5B · ≈ 398 МБ · для общения',398],['Qwen Instruct · Plus','1.5B · ≈ 986 МБ · связный диалог',986],['Qwen Coder · Mini','0.5B · ≈ 491 МБ · HTML, CSS, JavaScript',491,true]];
+const paint=()=>document.querySelectorAll('.card').forEach(c=>{const b=c.querySelector('.get');if(b.dataset.busy)return;const on=c.classList.contains('sel');b.querySelector('span').textContent=on?'✓ Активная модель':b.dataset.ready?'Выбрать':'Скачать · ≈ '+b.dataset.size+' МБ'});
+models.forEach(([name,info,size,active],i)=>{
+ const c=document.createElement('div');c.className='card'+(active?' sel':'');c.style.setProperty('--i',i);
+ c.innerHTML=`<b>${name}</b><small>${info}</small><button class="get"><i></i><span></span></button>`;
+ const b=c.querySelector('.get'),bar=b.firstChild,label=b.lastChild;b.dataset.size=size;if(active)b.dataset.ready=1;
+ const choose=()=>{document.querySelectorAll('.card').forEach(x=>x.classList.toggle('sel',x===c));paint()};
+ $('cards').append(c);
+});
+paint();
+$('text').addEventListener('blur',()=>{if(window.innerWidth<820)setTimeout(()=>{scrollTo(0,0);document.querySelector('.app').scrollTop=0;dispatchEvent(new Event('resize'))},300)});
+</script>
+<script src="vox_panel_bridge.js"></script>
+</body>
+</html>
