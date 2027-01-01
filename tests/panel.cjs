@@ -55,12 +55,32 @@ async function run(browser, width, height, reducedMotion) {
   await page.addInitScript(() => {
     window.calls = [];
     window.readyCount = 0;
-    const saved = [{id:'a', title:'Встреча'}], deleted = [];
+    window.panelStyle = { order:['chat','cmd','plan','smart','chain','open','add','gear'], hidden:['open'] };
+    const saved = [{id:'a', title:'Встреча',active:true}], deleted = [];
+    window.addTestChats = () => {
+      for (let i=0; i<36; i++) saved.push({id:String(i),title:'Очень длинное название переписки '.repeat(3) + i});
+      refreshChats();
+    };
     window.VOX = {
       ready() { readyCount++; },
+      getPanelStyle: () => JSON.stringify(panelStyle),
+      setMoreOpen: open => { window.trayOpen = open; },
+      newChat() {
+        saved.forEach(item => item.active = false);
+        saved.unshift({id:'new', title:'Новый чат',active:true});
+        refreshChats();
+      },
+      openChat(id) {
+        saved.forEach(item => item.active = item.id === id);
+        refreshChats();
+      },
+      openApps: () => calls.push(['apps']),
       getChats: () => JSON.stringify(saved), getTrash: () => JSON.stringify(deleted),
-      trashChat: id => { if (id === 'a') deleted.push(saved.pop()); },
-      restoreChat: id => { if (id === 'a') saved.push(deleted.pop()); },
+      trashChats(raw) {
+        for (const id of JSON.parse(raw)) deleted.push(saved.splice(saved.findIndex(item => item.id === id), 1)[0]);
+      },
+      restoreChat: id => saved.push(deleted.splice(deleted.findIndex(item => item.id === id),1)[0]),
+      emptyTrash: () => { deleted.length = 0; },
       quickReply: text => text === 'Привет' ? 'Привет!' : '',
       submitQuickReply: (text, reply) => calls.push([text, reply]),
       submitCommand: text => calls.push([text]),
@@ -81,19 +101,54 @@ async function run(browser, width, height, reducedMotion) {
   const main = '#main .base button';
   const buttons = page.locator(main);
   assert.equal(await page.evaluate(() => readyCount), 1);
+  assert.equal(await buttons.first().locator('svg').evaluate(el => el.clientWidth), 20);
+  assert.equal(await page.locator('#main').evaluate(el => el.clientHeight), 58);
+  assert.equal(await page.locator('#main .lens').evaluate(el => getComputedStyle(el).opacity), '0');
   if (width < 820) await page.tap('#burger');
   await page.waitForSelector('#chats .del');
   await page.tap('#chats .del');
   assert.equal(await page.locator('#chats .chat').count(), 1);
+  await page.tap('#cancelSelection');
   if (width === 320) {
-    await page.locator('#chats .del').focus();
-    await page.keyboard.down('Space');
-    await page.waitForSelector('#chats .chat', { state:'detached' });
-    await page.keyboard.up('Space');
+    await page.tap('#newChat');
+    await input.fill('Неотправленный текст');
+    await page.tap('#burger');
+    await page.tap('[data-chat-id="a"] .chat-name');
+    assert.equal(await input.inputValue(), '');
+    await page.tap('#burger');
+    await page.tap('[data-chat-id="new"] .chat-name');
+    assert.equal(await input.inputValue(), 'Неотправленный текст');
+    await page.tap('#burger');
+    await page.evaluate(() => addTestChats());
+    await page.waitForSelector('#chats [data-chat-id="0"]');
+    await page.locator('#side').evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+    const metrics = await page.evaluate(() => {
+      const box = id => document.getElementById(id).getBoundingClientRect();
+      const rows = [...document.querySelectorAll('#chats .chat')];
+      return rows.every(row => {
+        const label = row.querySelector('.chat-name').getBoundingClientRect();
+        const icon = row.querySelector('.del').getBoundingClientRect();
+        return label.right <= icon.left && icon.right <= box('side').right &&
+          Math.abs((icon.top+icon.bottom) - (label.top+label.bottom)) < 2;
+      }) && box('title').left >= box('burger').right && box('openBin').bottom <= innerHeight &&
+        box('chats').bottom < box('openBin').top && document.getElementById('chats').scrollHeight > innerHeight;
+    });
+    assert.equal(metrics,true,'drawer list, hit areas and controls must align');
+    await page.locator('[data-chat-id="a"] .chat-name').click({ delay:720 });
+    await page.tap('[data-chat-id="0"] .chat-name');
+    assert.equal(await page.locator('.selected').count(),2);
+    await page.tap('#deleteSelected');
+    assert.equal(await page.locator('#chats .chat').count(),36);
+    assert.equal(await page.locator('#openBin').innerText(),'Корзина · 2');
     await page.tap('#openBin');
-    await page.tap('#bin .back');
-    await page.tap('#openBin');
-    await page.waitForSelector('#chats .del');
+    await page.tap('#bin [data-chat-id="a"] .back');
+    assert.equal(await page.locator('#bin .chat').count(),1);
+    await page.tap('#empty');
+    assert.equal(await page.locator('#bin .chat').count(),1);
+    await page.tap('#empty');
+    assert.equal(await page.locator('#bin .chat').count(),0);
+    assert.equal(await page.evaluate(() => voxHandleBack()), true);
+    await page.waitForSelector('#chats [data-chat-id="a"] .del');
   }
   if (width < 820) {
     await page.tap('#burger');
@@ -142,9 +197,19 @@ async function run(browser, width, height, reducedMotion) {
   }), 'last message should fit above the expanded tray');
   await page.tap('#more .base button[aria-label="Опции"]');
   await page.waitForSelector('#more[aria-hidden="true"]', { state: 'attached' });
-  await page.evaluate(() => voxSetNativeScreen(true));
+  await page.evaluate(() => voxSetNativeScreen(true,'options'));
   assert.ok(await input.isHidden() && await page.locator('.feed').isHidden());
   await checkControls(page, main, 5);
+  await buttons.last().tap();
+  await page.waitForSelector('#more.open');
+  assert.equal(await page.evaluate(() => trayOpen),true);
+  assert.equal(await page.locator('#more .base .act').getAttribute('data-key'),'gear');
+  assert.ok(await input.isHidden());
+  await checkControls(page, main + ', #more .base button', 8);
+  assert.equal(await page.evaluate(() => voxHandleBack()),true);
+  assert.equal(await page.evaluate(() => trayOpen),false);
+  await page.evaluate(() => voxSetNativeScreen(true,'plans'));
+  assert.equal(await buttons.nth(2).getAttribute('aria-current'),'page');
   await buttons.nth(1).tap();
   await buttons.first().tap();
   await page.evaluate(() => voxSetNativeScreen(false));
@@ -184,6 +249,45 @@ async function run(browser, width, height, reducedMotion) {
     });
     assert.equal(await buttons.nth(3).getAttribute('aria-current'), 'page');
     assert.deepEqual(await page.evaluate(() => calls.at(-1)), ['navigate','smart']);
+    for (const [tab,key,destination] of [['commands','chain','chains'],['plans','add','create'],['smart_planner','gear','options']]) {
+      await page.evaluate(tab => voxSetNativeScreen(true,tab),tab);
+      await buttons.last().tap();
+      await page.tap('#more .base [data-key="'+key+'"]');
+      assert.deepEqual(await page.evaluate(() => calls.at(-1)), [destination]);
+      assert.equal(await page.getAttribute('#more','aria-hidden'),'true');
+      assert.ok(await input.isHidden());
+    }
+    await page.evaluate(() => {
+      panelStyle = {
+        order:['smart','cmd','plan','chat','chain','open','add','gear'], hidden:['mic','model','send'],
+        lightBackdrop:true, userBubble:'#f0f0f0', voxBubble:'#131f33', chatTextScale:140,
+        fontFamily:'monospace', fontScale:145, fontStyle:3, buttonScale:140, animations:false
+      };
+      document.documentElement.style.backgroundColor = 'white';
+      voxSetNativeScreen(false,'conversation');
+      voxAppendMessage('user','Тест');
+    });
+    assert.equal(await buttons.first().getAttribute('data-key'),'smart');
+    assert.equal(await buttons.nth(3).getAttribute('aria-current'),'page');
+    assert.equal(await page.locator('#main .base svg').first().evaluate(el => el.clientWidth),28);
+    assert.equal(await page.locator('#main .nav-glass-layer').evaluate(el => getComputedStyle(el).backgroundColor),'rgba(15, 18, 24, 0.87)');
+    assert.deepEqual(await page.locator('.feed .me').last().evaluate(el => {
+      const style = getComputedStyle(el);
+      return [style.fontFamily, style.fontWeight, style.fontStyle, style.color, parseFloat(style.fontSize) > 30];
+    }), ['monospace','700','italic','rgb(0, 0, 0)',true]);
+    await page.tap('#plus');
+    await checkControls(page, '#menu button:visible, #plus', 2);
+    await page.tap('#plus');
+    await input.fill('Тест');
+    assert.ok(await page.locator('#send').isHidden());
+    await page.setViewportSize({width:320,height:304});
+    await checkControls(page, main + ',#text,#clear,#plus',8);
+    await buttons.last().tap();
+    await checkControls(page, main + ',#more .base button',9);
+    await page.tap('#more [data-key="open"]');
+    assert.deepEqual(await page.evaluate(() => calls.at(-1)),['apps']);
+    await page.setViewportSize({width:390,height:900});
+    await checkControls(page, main + ',#text,#clear,#plus',8);
   }
   if (reducedMotion === 'reduce') assert.equal(await page.locator('.nav.moving').count(), 0);
   await page.waitForFunction(() => !document.querySelector('.nav.moving'));

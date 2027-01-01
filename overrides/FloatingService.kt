@@ -790,10 +790,7 @@ class FloatingService : Service() {
                 }
                 (c.contains("музык") || c.contains("песн") || c.contains("трек")) &&
                     (c.contains("включи") || c.contains("вруби") || c.contains("поставь") || c.contains("найди") || c.contains("послушай") || c.contains("воспроизведи")) -> {
-                    val query = raw.replace(Regex("(?i)\\b(vox|вокс|включи|вруби|поставь|найди|найти|послушай|воспроизведи|музыку|музыка|песню|песня|песни|трек|треков|мне)\\b"), " ")
-                        .replace(Regex("\\s+"), " ").trim().ifBlank { "популярная музыка" }
-                    openBrowserSearch(query)
-                    setState("ПОИСК МУЗЫКИ В БРАУЗЕРЕ")
+                    setState(commandRouter.search(raw, VoxSearch.App.YOUTUBE_MUSIC))
                 }
                 (c.contains("telegram") || c.contains("телеграм") || c.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(c)) &&
                     (c.contains("напиши") || c.contains("отправь") || c.contains("сообщение")) -> {
@@ -812,7 +809,10 @@ class FloatingService : Service() {
                 c.contains("telegram") || c.contains("телеграм") || c.contains("телегу") || Regex("\\bтг\\b").containsMatchIn(c) ->
                     launchPackage("org.telegram.messenger", "TELEGRAM")
                 c.contains("whatsapp") || c.contains("вотсап") -> launchPackage("com.whatsapp", "WHATSAPP")
-                c.contains("youtube") || c.contains("ютуб") -> launchPackage("com.google.android.youtube", "YOUTUBE")
+                c.contains("youtube") || c.contains("ютуб") -> {
+                    if (VoxSearch.openYouTubeOnly(raw)) launchPackage("com.google.android.youtube", "YOUTUBE")
+                    else setState(commandRouter.search(raw, VoxSearch.App.YOUTUBE))
+                }
                 c.contains("открой настройки") || c.contains("запусти настройки") -> {
                     startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); setState("НАСТРОЙКИ")
                 }
@@ -851,9 +851,7 @@ class FloatingService : Service() {
                     setState("ТАЙМЕР")
                 }
                 c.contains("найди") || c.contains("поищи") || c.contains("поиск") || c.contains("загугли") -> {
-                    val q = raw.replace(Regex("(?i)(найди|поищи|поиск|загугли)"), "").trim()
-                    openBrowserSearch(q)
-                    setState("ПОИСК В БРАУЗЕРЕ")
+                    setState(commandRouter.search(raw))
                 }
                 c.contains("открой браузер") || c.contains("интернет") -> {
                     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://yandex.ru")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -882,8 +880,7 @@ class FloatingService : Service() {
                         startActivity(app.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         setState("ОТКРЫВАЮ")
                     } else {
-                        openBrowserSearch(raw)
-                        setState("ИЩУ В БРАУЗЕРЕ")
+                        setState(commandRouter.search(raw))
                     }
                 }
             }
@@ -892,15 +889,6 @@ class FloatingService : Service() {
         }
     }
 
-
-    private fun openBrowserSearch(query: String) {
-        val target = query.trim().ifBlank { "поиск" }
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(target))).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            addCategory(Intent.CATEGORY_BROWSABLE)
-        }
-        startActivity(intent)
-    }
 
     private fun sendMediaKey(keyCode: Int) {
         val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager

@@ -42,20 +42,87 @@
   const homeMenu = $('burger');
   homeMenu.setAttribute('aria-controls', 'side');
   homeMenu.onclick = () => setDrawer(!$('side').classList.contains('open'));
+  $('drawerShade').onclick = () => setDrawer(false);
 
-  // Close the chat drawer when the user taps outside its actual bounds.
-  // Capture phase prevents the outside tap from being retargeted into the drawer.
-  document.addEventListener('pointerdown', event => {
-    const drawer = $('side');
-    if (!drawer || !drawer.classList.contains('open')) return;
-    const target = event.target;
-    if (drawer.contains(target) || homeMenu?.contains(target)) return;
-    setDrawer(false);
-  }, true);
+  function setDrawer(open) {
+    if (open) {
+      menu(false);
+      if ($('more').classList.contains('open')) showMore(false);
+      $('text').blur();
+    } else {
+      cancelHold();
+      resetSelection();
+      $('openBin').setAttribute('aria-pressed', 'false');
+      confirmEmpty = false;
+    }
+    $('side').classList.toggle('open', open);
+    homeMenu.setAttribute('aria-expanded', String(open));
+    homeMenu.setAttribute('aria-label', open ? 'Закрыть чаты' : 'Открыть чаты');
+    document.querySelector('.dock').inert = open;
+    document.querySelector('.feed').inert = open;
+    if (open) refreshChats();
+  }
 
-  window.voxSetNativeScreen = active => {
+  window.voxOpenChats = () => setDrawer(true);
+  window.voxHandleBack = () => {
+    if (selected.size) resetSelection();
+    else if (confirmEmpty) { confirmEmpty = false; updateActions(); }
+    else if (inTrash()) $('openBin').click();
+    else if ($('side').classList.contains('open')) setDrawer(false);
+    else if ($('more').classList.contains('open')) showMore(false);
+    else if ($('menu').classList.contains('open')) menu(false);
+    else return false;
+    return true;
+  };
+
+  function readableInk(hex) {
+    const channels = hex.slice(1).match(/../g).map(pair => {
+      const c = parseInt(pair,16) / 255;
+      return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+    });
+    return channels[0]*.2126 + channels[1]*.7152 + channels[2]*.0722 > .179 ? '#000000' : '#ffffff';
+  }
+
+  // Read only persisted options. A missing value restores the original material.
+  window.voxApplyStyle = () => {
+    let style;
+    try { style = JSON.parse(api()?.getPanelStyle?.() || '{}'); } catch (_) { return; }
+    if (!style || typeof style !== 'object') return;
+    const valid = color => /^#[0-9a-f]{6}$/i.test(color);
+    const set = (name, value) => document.documentElement.style.setProperty('--' + name, value || '');
+    const alpha = Math.min(100, Math.max(35, Number(style.bubbleAlpha) || 100));
+    const opacity = Math.round(alpha * 2.55).toString(16).padStart(2, '0');
+    for (const [prefix, fallback] of [['user','#285fc7'],['vox','#23262b']]) {
+      const color = style[prefix+'Bubble'];
+      const background = valid(color) ? color : fallback;
+      set(prefix+'-bubble', (valid(color) || alpha < 100) ? background + opacity : '');
+      set(prefix+'-ink', valid(style.fontColor) ? style.fontColor : valid(color) ? readableInk(color) : '');
+    }
+    set('action', valid(style.accent) ? style.accent : '');
+    set('action-ink', valid(style.accent) ? readableInk(style.accent) : '');
+    set('message-font', style.fontFamily === 'sans-serif' ? '' : style.fontFamily);
+    const textScale = Math.min(140, Math.max(80, style.chatTextScale || 100)) / 100;
+    const fontScale = Math.min(145, Math.max(75, style.fontScale || 100)) / 100;
+    set('message-size', textScale * fontScale === 1 ? '' : Math.max(12, 15 * textScale * fontScale) + 'px');
+    set('drawer-font', Math.max(13, 15 * fontScale) + 'px');
+    set('message-style', style.fontStyle & 2 ? 'italic' : '');
+    set('message-weight', style.fontStyle & 1 ? '700' : '');
+    set('icon-scale', String(Math.min(140, Math.max(70, style.buttonScale || 100)) / 100));
+    document.body.classList.toggle('static-ui', style.animations === false);
+    document.body.classList.toggle('light-backdrop', !!style.lightBackdrop || !!$('app').style.backgroundImage);
+    const hidden = Array.isArray(style.hidden) ? style.hidden : [];
+    document.body.classList.toggle('hide-send', hidden.includes('send'));
+    for (const button of $('menu').children) {
+      button.hidden = hidden.includes(button.dataset.k === 'smart' ? 'model' : button.dataset.k);
+    }
+    $('plus').hidden = !Array.from($('menu').children).some(button => !button.hidden);
+    if ($('plus').hidden) menu(false);
+    configureNav(Array.isArray(style.order) ? style.order : [], hidden);
+  };
+
+  window.voxSetNativeScreen = (active, tab) => {
     const feed = document.querySelector('.feed');
-    const returning = !active && document.body.classList.contains('vox-native-screen');
+    const changed = active !== document.body.classList.contains('vox-native-screen');
     feed.style.visibility = active ? 'hidden' : 'visible';
     feed.style.pointerEvents = active ? 'none' : '';
     feed.setAttribute('aria-hidden', String(active));
@@ -63,19 +130,16 @@
     if (active) {
       menu(false);
       setDrawer(false);
+      $('text').blur();
     }
-    // MainActivity may have set an inline !important value during page commit.
     homeMenu.style.removeProperty('display');
     homeMenu.style.removeProperty('visibility');
     homeMenu.style.removeProperty('pointer-events');
     homeMenu.hidden = active;
     homeMenu.setAttribute('aria-hidden', String(active));
-    $('composer').style.display = active ? 'none' : '';
-    if (returning) {
-      primary = 0;
-      showMore(false);
-      mainCtrl.reflect(0);
-    }
+    if ((changed || active) && $('more').classList.contains('open')) showMore(false);
+    window.voxApplyStyle();
+    syncRoute(active, tab);
     mainCtrl.resizeIfNeeded();
   };
   $('text').addEventListener('focus', () => {
@@ -87,7 +151,11 @@
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     const app = $('app');
-    if (app) app.style.backgroundColor = 'transparent';
+    if (app) {
+      app.style.backgroundColor = 'transparent';
+      app.style.backgroundImage = '';
+    }
+    window.voxApplyStyle();
   };
   window.voxVoiceState = active => {
     const button = $('menu') && $('menu').querySelector('[data-k="mic"]');
@@ -175,110 +243,190 @@
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
   };
 
+  // Android owns the message history. Keep IDs rather than row indexes: the
+  // native list can reorder while a reply is arriving or a batch is selected.
+  const selected = new Set(), drafts = new Map();
+  let chats = [], trash = [], confirmEmpty = false, currentId = null, hold;
+  const inTrash = () => $('openBin').getAttribute('aria-pressed') === 'true';
+  const marked = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7 12l3 3 7-7"/></svg>';
+  function cancelHold() {
+    clearTimeout(hold);
+    hold = null;
+  }
+
+  function updateActions() {
+    const picking = selected.size > 0;
+    const bin = inTrash();
+    $('title').textContent = bin ? 'Корзина' : 'Чаты';
+    $('hint').textContent = picking ? 'Выбрано чатов: ' + selected.size :
+      confirmEmpty ? 'Удалить все чаты из корзины навсегда?' :
+      bin ? 'Здесь можно восстановить чаты' : 'Удерживайте чат, чтобы выбрать';
+    $('newChat').hidden = picking || bin;
+    $('chats').hidden = bin;
+    $('bin').hidden = !bin;
+    $('openBin').hidden = picking;
+    $('openBin').innerHTML = confirmEmpty ? 'Отмена' : bin ? '← К чатам' : ic + 'Корзина · ' + trash.length;
+    $('empty').hidden = !bin || !trash.length;
+    $('empty').textContent = confirmEmpty ? 'Удалить всё' : 'Очистить корзину';
+    $('deleteSelected').hidden = $('cancelSelection').hidden = !picking;
+    $('deleteSelected').innerHTML = ic + 'Удалить · ' + selected.size;
+  }
+
+  function markRow(node) {
+    const checked = selected.has(node.dataset.chatId);
+    node.classList.toggle('selected', checked);
+    const button = node.querySelector('.del');
+    button.setAttribute('aria-pressed', String(checked));
+    button.innerHTML = checked ? marked : ic;
+  }
+  function toggleRow(node) {
+    const id = node.dataset.chatId;
+    if (selected.has(id)) selected.delete(id);
+    else selected.add(id);
+    markRow(node);
+    updateActions();
+  }
+  function resetSelection() {
+    if (!selected.size) return;
+    selected.clear();
+    $('chats').querySelectorAll('.selected').forEach(markRow);
+    updateActions();
+  }
+
+  function switchChat(id) {
+    if (currentId === id) return;
+    if (currentId != null) {
+      if ($('text').value) drafts.set(currentId, $('text').value);
+      else drafts.delete(currentId);
+    }
+    currentId = id;
+    $('text').value = drafts.get(id) || '';
+    sync();
+    window.voxEndThinking();
+    document.querySelector('.feed').scrollTop = document.querySelector('.feed').scrollHeight;
+  }
+
+  function chatRow(item, bin) {
+    const id = String(item.id);
+    const title = String(item.title || 'Новый чат');
+    const node = document.createElement('div');
+    node.className = 'chat';
+    node.dataset.chatId = id;
+    const name = document.createElement(bin ? 'span' : 'button');
+    name.className = 'chat-name';
+    name.textContent = title;
+    const action = document.createElement('button');
+    node.append(name, action);
+    if (bin) {
+      action.className = 'back';
+      action.textContent = 'Восстановить';
+      action.setAttribute('aria-label', 'Восстановить ' + title);
+      action.onclick = () => {
+        action.disabled = true;
+        api().restoreChat(id);
+        refreshChats();
+      };
+      return node;
+    }
+    if (item.active) {
+      name.setAttribute('aria-current', 'true');
+      node.classList.add('current');
+    }
+    action.className = 'del';
+    action.setAttribute('aria-label', 'Выбрать для удаления: ' + title);
+    markRow(node);
+
+    // Cancel a long press as soon as the gesture becomes a scroll. Suppress
+    // only the matching release click, never the next independent tap.
+    let origin, held = false;
+    node.onpointerdown = event => {
+      cancelHold();
+      held = false;
+      if (!event.isPrimary || event.button !== 0) return;
+      origin = event;
+      hold = setTimeout(() => {
+        if (!node.isConnected) return;
+        held = true;
+        toggleRow(node);
+      }, 650);
+    };
+    node.onpointermove = event => {
+      if (origin && Math.hypot(event.clientX-origin.clientX, event.clientY-origin.clientY) > 8) cancelHold();
+    };
+    node.onpointerleave = node.onpointercancel = node.onpointerup = cancelHold;
+    node.oncontextmenu = event => event.preventDefault();
+    action.onclick = event => { if (!held || !event.detail) toggleRow(node); };
+    name.onclick = event => {
+      if (held && event.detail) return;
+      if (selected.size) toggleRow(node);
+      else {
+        switchChat(id);
+        api().openChat(id);
+        setDrawer(false);
+      }
+    };
+    return node;
+  }
+
+  function fillList(list, data, bin) {
+    const fragment = document.createDocumentFragment();
+    data.forEach(item => fragment.append(chatRow(item, bin)));
+    list.classList.toggle('is-empty', !data.length);
+    list.replaceChildren(data.length ? fragment : bin ? 'Корзина пуста' : 'Чатов нет');
+  }
+
   window.refreshChats = () => {
     if (!api()) return;
+    cancelHold();
     try { chats = JSON.parse(api().getChats() || '[]'); } catch (_) { chats = []; }
-    try { bin = JSON.parse(api().getTrash() || '[]'); } catch (_) { bin = []; }
-    draw();
+    try { trash = JSON.parse(api().getTrash() || '[]'); } catch (_) { trash = []; }
+    const active = chats.find(item => item.active);
+    if (active) switchChat(String(active.id));
+    const valid = new Set(chats.map(item => String(item.id)));
+    selected.forEach(id => { if (!valid.has(id)) selected.delete(id); });
+    if (!trash.length) confirmEmpty = false;
+    updateActions();
+    fillList($('chats'), chats, false);
+    fillList($('bin'), trash, true);
   };
-
-  window.chatRow = item => {
-    const rowNode = row(item.title || 'Новый чат', '<button class="del"><i></i>' + ic + '</button>');
-    rowNode.dataset.chatId = String(item.id || '');
-    const button = rowNode.querySelector('.del');
-    button.setAttribute('aria-label', 'Зажмите, чтобы удалить: ' + (item.title || 'Новый чат'));
-    const opener = rowNode.querySelector('span');
-    opener.tabIndex = 0;
-    opener.setAttribute('role', 'button');
-    opener.onclick = () => {
-      if (api()) api().openChat(item.id);
-      setDrawer(false);
-    };
-    opener.onkeydown = event => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        opener.click();
-      }
-    };
-    let hold = 0, removed = false;
-    const down = () => {
-      if (hold || removed) return;
-      button.classList.add('down');
-      hold = setTimeout(() => {
-        removed = true;
-        const finish = () => {
-          if (api()) api().trashChat(item.id);
-          refreshChats();
-        };
-        if (reduceMotion.matches) finish();
-        else rowNode.animate(
-          [{ opacity: 1 }, { opacity: 0, transform: 'translateX(-8px)' }],
-          { duration: 160, easing: 'ease-out', fill: 'forwards' }
-        ).onfinish = finish;
-      }, 1200);
-    };
-    const up = () => { clearTimeout(hold); hold = 0; button.classList.remove('down'); };
-    button.onpointerdown = down;
-    button.onkeydown = event => {
-      if (event.key === ' ' || event.key === 'Enter') {
-        event.preventDefault();
-        down();
-      }
-    };
-    ['pointerup', 'pointerleave', 'pointercancel', 'keyup', 'blur'].forEach(name => button.addEventListener(name, up));
-    button.oncontextmenu = event => event.preventDefault();
-    return rowNode;
+  $('newChat').onclick = () => {
+    if (!api()) return;
+    switchChat(null);
+    setDrawer(false);
+    api().newChat();
   };
-
-  window.draw = () => {
-    if (!$('chats') || !$('bin')) return;
-    const inBin = $('openBin').getAttribute('aria-pressed') === 'true';
-    $('title').textContent = inBin ? 'Корзина' : 'Чаты';
-    $('hint').textContent = inBin ? 'Чаты можно восстановить' : 'Зажмите корзину у чата, чтобы удалить';
-    $('chats').hidden = inBin;
-    $('bin').hidden = !inBin;
-    $('empty').hidden = !inBin || !bin.length;
-    $('openBin').innerHTML = inBin ? '← К чатам' : ic + 'Корзина · ' + bin.length;
-    const chatList = $('chats');
-    const binList = $('bin');
-    const previousTops = new Map(Array.from(chatList.children).filter(node => node.dataset.chatId)
-      .map(node => [node.dataset.chatId, node.getBoundingClientRect().top]));
-    chatList.classList.toggle('is-empty', !chats.length);
-    binList.classList.toggle('is-empty', !bin.length);
-    chatList.replaceChildren();
-    binList.replaceChildren();
-    if (!chats.length) {
-      chatList.textContent = 'Чатов нет';
+  $('cancelSelection').onclick = resetSelection;
+  $('deleteSelected').onclick = () => {
+    const ids = Array.from(selected);
+    if (!ids.length || !api()) return;
+    resetSelection();
+    if (typeof api().trashChats === 'function') api().trashChats(JSON.stringify(ids));
+    else ids.forEach(id => api().trashChat(id));
+    refreshChats();
+  };
+  $('openBin').onclick = () => {
+    if (!confirmEmpty) $('openBin').setAttribute('aria-pressed', String(!inTrash()));
+    confirmEmpty = false;
+    refreshChats();
+    if (!motionOff()) $(inTrash() ? 'bin' : 'chats').animate([{opacity:.55},{opacity:1}], {duration:140});
+  };
+  $('empty').onclick = () => {
+    if (confirmEmpty && api()) {
+      confirmEmpty = false;
+      for (const item of trash) drafts.delete(String(item.id));
+      api().emptyTrash();
+      refreshChats();
     } else {
-      const fragment = document.createDocumentFragment();
-      chats.forEach(item => fragment.append(chatRow(item)));
-      chatList.append(fragment);
-      Array.from(chatList.children).forEach(node => {
-        const oldTop = previousTops.get(node.dataset.chatId);
-        if (oldTop == null) return;
-        const delta = oldTop - node.getBoundingClientRect().top;
-        if (!reduceMotion.matches && Math.abs(delta) > 1) node.animate(
-          [{ transform: 'translate3d(0,' + delta + 'px,0)' }, { transform: 'translate3d(0,0,0)' }],
-          { duration: 250, easing: 'cubic-bezier(.2,.7,.2,1)' }
-        );
-      });
-    }
-    if (!bin.length) {
-      binList.textContent = 'Корзина пуста';
-    } else {
-      const fragment = document.createDocumentFragment();
-      bin.forEach(item => {
-        const node = row(item.title || 'Новый чат', '<button class="back">Восстановить</button>');
-        node.querySelector('button').onclick = () => {
-          node.querySelector('button').disabled = true;
-          if (api()) api().restoreChat(item.id);
-          refreshChats();
-        };
-        fragment.append(node);
-      });
-      binList.append(fragment);
+      confirmEmpty = true;
+      updateActions();
     }
   };
+  $('chats').addEventListener('scroll', cancelHold);
+  window.addEventListener('blur', cancelHold);
+  window.addEventListener('resize', () => {
+    if (innerWidth >= 820 && $('side').classList.contains('open')) setDrawer(false);
+  });
+
 
   $('send').onclick = () => {
     const text = $('text').value.trim();
@@ -389,15 +537,6 @@
     toast('Фон очищен');
   };
 
-  $('empty').onclick = () => {
-    if (api()) api().emptyTrash();
-    refreshChats();
-  };
-  $('openBin').onclick = () => {
-    $('openBin').setAttribute('aria-pressed', $('openBin').getAttribute('aria-pressed') !== 'true');
-    refreshChats();
-    enter($('bin').hidden ? $('chats') : $('bin'));
-  };
 
   document.querySelectorAll('.card .get').forEach(button => {
     button.onclick = () => {
@@ -409,13 +548,14 @@
 
   try {
     const background = localStorage.getItem('vox_panel_bg');
-    if (background) {
+    if (background && typeof api()?.getPanelStyle !== 'function') {
       $('app').style.backgroundImage = 'url("' + background + '")';
       $('app').style.backgroundColor = 'transparent';
       $('bgReset').hidden = false;
     }
   } catch (_) {}
 
+  window.voxApplyStyle();
   refreshChats();
   if (api()) api().ready();
 })();

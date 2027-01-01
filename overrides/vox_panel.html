@@ -33,13 +33,19 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   background:#23262b;max-width:87%;width:fit-content;
   white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.48;
 }
-.feed p.me{margin-left:auto;background:#285fc7;color:white}
+.feed p.answer,.feed p.me{
+  font-size:var(--message-size,inherit);font-style:var(--message-style,inherit);
+  font-family:var(--message-font,inherit);font-weight:var(--message-weight,inherit);
+}
+.feed p.answer{background:var(--vox-bubble,#23262b);color:var(--vox-ink,var(--ink))}
+.feed p.me{margin-left:auto;background:var(--user-bubble,#285fc7);color:var(--user-ink,white)}
 .dock{
   position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;gap:12px;z-index:5;pointer-events:none;
+  display:flex;flex-direction:column;gap:14px;z-index:5;pointer-events:none;
 }
 .dock .composer,.dock .nav{pointer-events:auto}
-body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
+body.tray-open .feed{padding-bottom:calc(220px + env(safe-area-inset-bottom))}
+.vox-native-screen #inputRow{display:none}
 
 /* Keep separate actions quiet. Only the send button has a solid fill. */
 .composer{
@@ -62,10 +68,10 @@ body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
 #plus[aria-expanded=true] svg{transform:rotate(45deg)}
 #clear{color:var(--secondary)}
 #clear svg{width:18px;height:18px}
-#send{position:relative;isolation:isolate;color:#082950}
+#send{position:relative;isolation:isolate;color:var(--action-ink,#082950)}
 #send::before{content:"";position:absolute;inset:4px;z-index:-1;background:var(--action);border-radius:50%}
 #send svg{stroke-width:2.2}
-#send[hidden],#clear[hidden]{display:none}
+#plus[hidden],#send[hidden],#clear[hidden],#menu button[hidden],body.hide-send #send{display:none}
 #menu{
   display:flex;align-items:center;justify-content:space-evenly;
   width:0;visibility:hidden;opacity:0;overflow:hidden;
@@ -80,47 +86,51 @@ body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
 #send:active{background:none}
 #send:active::before{background:#8cafe7}
 
-/* The moving selection sits below one copy of each icon and label. */
+/* Original VOX dock. Keep the 58/46px shell independent of icon preferences. */
 .nav{
-  position:relative;height:58px;border-radius:29px;touch-action:none;user-select:none;
+  position:relative;height:58px;border-radius:99px;touch-action:none;user-select:none;
   -webkit-user-select:none;cursor:grab;isolation:isolate;
+  color:#e8eaed;--nav-active:#ff6577;--nav-icon:20px;--nav-label:10px;
 }
 .nav:active{cursor:grabbing}
 .nav-glass-layer,.nav-bg{position:absolute;left:0;top:-16px;pointer-events:none}
-.nav-glass-layer{
-  background:var(--surface);
-  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+.nav-glass-layer{background:rgba(255,255,255,.05)}
+.light-backdrop .nav-glass-layer{background:rgba(15,18,24,.87)}
+.light-backdrop .nav{--nav-active:#ff8997}
+@supports not (clip-path:path('M0 0 H10 V10 Z')){
+  .nav-glass-layer{top:0;height:100%!important;border-radius:inherit}
 }
 .nav-bg{overflow:visible}
-.nb-rim{stroke:var(--edge);stroke-width:1}
-.items{position:relative;z-index:1;display:flex;height:100%;border-radius:inherit}
-.items button{
+.nb-refract{opacity:.35;transition:opacity .26s var(--ease)}
+.nav.moving .nb-refract{opacity:1;transition-duration:.12s}
+.items{position:relative;z-index:3;display:flex;height:58px;border-radius:inherit}
+.items>*{
   flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  gap:2px;font-size:11px;line-height:1.2;font-weight:500;
-  color:#e0e4ea;border-radius:inherit;transition:color .15s var(--ease);
+  gap:2px;font-size:var(--nav-label);line-height:1.4;font-weight:600;
+  color:inherit;border-radius:inherit;transition:color .25s ease;white-space:nowrap;
 }
-.items svg{width:22px;height:22px;transition:transform .18s var(--ease)}
-.items button.act{color:var(--accent);font-weight:600}
-.nav.moving .act svg{transform:scale(1.06)}
+.items svg{width:calc(var(--nav-icon) * var(--icon-scale,1));height:calc(var(--nav-icon) * var(--icon-scale,1))}
+.items.base button.act{color:var(--nav-active)}
 .lens{
-  position:absolute;pointer-events:none;left:0;top:5px;bottom:5px;border-radius:24px;
-  background:rgba(255,255,255,.075);transform-origin:center;
+  position:absolute;z-index:4;left:0;top:-8px;width:72px;height:72px;border-radius:50%;
+  overflow:hidden;background:#ffffff0f;border:1px solid #ffffff66;
+  box-shadow:inset 1px 1px 2px #ffffffaa,inset -1px -1px 2px #ffffff55,0 6px 16px #0005;
+  pointer-events:none;opacity:0;transition:opacity .32s cubic-bezier(.22,1,.36,1)
 }
+.nav.moving .lens{opacity:1;transition-duration:.15s}
+.lens .items{position:absolute;left:-1px;top:7px;color:var(--nav-active)}
+.nav.moving .items.base{-webkit-mask-image:radial-gradient(circle at var(--lx) 29px,transparent 35px,#000 36px);mask-image:radial-gradient(circle at var(--lx) 29px,transparent 35px,#000 36px)}
 #more{
-  width:228px;max-width:100%;align-self:center;height:46px;
+  width:210px;max-width:100%;align-self:center;height:46px;--nav-icon:17px;--nav-label:9px;
   opacity:0;visibility:hidden;pointer-events:none;transform:translateY(8px);
   transition:opacity .16s,visibility .16s,transform .2s var(--ease);
 }
 #more.open{opacity:1;visibility:visible;pointer-events:auto;transform:none}
-#more .items svg{width:19px;height:19px}
-#more .items button{font-size:11px}
-#more .lens{top:3px;bottom:3px}
-#more:not(.moving) .lens{opacity:0}
-#more:not(.moving) button.act{color:#e0e4ea;font-weight:500}
-@media (max-width:359px){
-  .dock{left:8px;right:8px}
-  .items button{font-size:10px}
-}
+#more .items{height:46px}
+#more.moving .items.base{-webkit-mask-image:radial-gradient(circle at var(--lx) 23px,transparent 28px,#000 29px);mask-image:radial-gradient(circle at var(--lx) 23px,transparent 28px,#000 29px)}
+#more .lens{width:58px;height:58px;top:-7px}
+#more .lens .items{top:6px}
+@media(max-width:319px){.dock{left:10px;right:10px}.nav{--nav-label:9px}}
 
 @keyframes up{from{opacity:0;transform:translateY(4px)}}
 #toast{
@@ -162,54 +172,69 @@ body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
 .bg-act svg{width:16px;height:16px}
 #bgReset[hidden]{display:none}
 
-/* A continuous list, with a fixed footer for the trash actions. */
+/* Header and footer stay fixed. Only the list accepts vertical scrolling. */
+#drawerShade{
+  position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.32);opacity:0;
+  visibility:hidden;pointer-events:none;transition:opacity .2s,visibility .2s;
+}
+#burger[aria-expanded=true] ~ #drawerShade{opacity:1;visibility:visible;pointer-events:auto}
 #side{
-  position:absolute;z-index:7;inset:0 auto 0 0;width:min(300px,88%);
-  display:flex;flex-direction:column;padding:64px 12px 12px;border-radius:0 24px 24px 0;
-  background:rgba(22,25,30,.95);box-shadow:inset -1px 0 var(--edge),10px 0 32px rgba(0,0,0,.22);
+  position:absolute;z-index:7;inset:0 auto 0 0;width:min(342px,88%);
+  font-size:var(--drawer-font,15px);
+  display:flex;flex-direction:column;padding:calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom));
+  border-radius:0 24px 24px 0;
+  background:rgba(22,25,30,.93);box-shadow:inset -1px 0 var(--edge),10px 0 32px rgba(0,0,0,.22);
   -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);
   transform:translateX(-104%);visibility:hidden;overflow:hidden;
   transition:transform .24s var(--ease),visibility .24s;
 }
 #side.open{transform:none;visibility:visible}
-#side h3{padding:0 10px;font-size:19px;font-weight:600;line-height:1.3}
-#side small{display:block;padding:4px 10px 12px;color:var(--secondary);font-size:13px}
-#chats,#bin{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
-#chats[hidden],#bin[hidden],#empty[hidden]{display:none}
+#side [hidden]{display:none}
+#side header{padding-left:50px;display:flex;align-items:center;gap:6px;flex:none;min-height:44px}
+#side h3{flex:1;min-width:0;font-size:19px;font-weight:600;line-height:1.28;overflow-wrap:anywhere}
+#side small{display:block;padding:6px 10px 14px;color:var(--secondary);font-size:13px;line-height:1.4;overflow-wrap:anywhere}
+#newChat{width:44px;height:44px;display:grid;place-items:center;flex:none;color:var(--action);border-radius:14px}
+#newChat svg{width:21px;height:21px}
+#chats,#bin{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
 #chats.is-empty,#bin.is-empty{padding:12px 10px;color:var(--secondary)}
 .chat{
-  display:flex;align-items:center;gap:6px;min-height:50px;
-  padding:2px 0 2px 10px;border-radius:12px;transition:background .15s;
+  display:grid;grid-template-columns:minmax(0,1fr) var(--tap);align-items:center;
+  gap:4px;min-height:52px;margin-bottom:2px;border-radius:12px;transition:background .15s;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:pan-y;
 }
-.chat span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#chats .chat span{cursor:pointer;line-height:var(--tap)}
-#chats .chat span:focus-visible{outline:2px solid var(--action);outline-offset:-2px;border-radius:6px}
-.chat:focus-within,.chat:active{background:var(--press)}
+#bin .chat{grid-template-columns:minmax(0,1fr) auto}
+.chat .chat-name{
+  min-width:0;margin:0;padding:10px 0 10px 10px;text-align:left;overflow-wrap:anywhere;
+  line-height:1.38;border-radius:10px;
+}
+button.chat-name{min-height:var(--tap);touch-action:pan-y}
+.chat.current,.chat:focus-within,.chat:active,#newChat:active{background:var(--press)}
+.chat.selected{background:rgba(255,136,150,.13)}
+.chat.selected .del{color:#ffadb6}
 .del{
-  position:relative;width:var(--tap);height:var(--tap);border-radius:50%;
-  overflow:hidden;display:grid;place-items:center;flex:none;color:var(--secondary);
-  touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+  width:var(--tap);height:var(--tap);border-radius:50%;
+  display:grid;place-items:center;color:var(--secondary);touch-action:pan-y;
 }
-.del i{position:absolute;inset:2px;background:#a63340;transform:scaleY(0);transform-origin:bottom;transition:transform .15s}
-.del.down{color:white}
-.del.down i{transform:scaleY(1);transition:transform 1.2s linear}
-.del svg{position:relative;width:18px;height:18px;pointer-events:none}
+.del svg{width:18px;height:18px;pointer-events:none}
+#side footer{display:flex;align-items:stretch;gap:6px;margin-top:8px;flex:none}
 .wide,.back{
   display:flex;align-items:center;justify-content:center;gap:8px;
-  flex:none;min-height:var(--tap);border-radius:12px;font-weight:500;
-  transition:background .16s;
+  min-height:var(--tap);border-radius:12px;font-weight:500;
+  transition:background .16s;overflow-wrap:anywhere;
 }
-.wide{margin-top:8px;background:rgba(255,255,255,.065)}
+.wide{flex:1;min-width:0;padding:6px;background:rgba(255,255,255,.065);font-size:min(16px,var(--drawer-font,15px))}
 .wide svg{width:18px;height:18px}
-#empty{color:#ff99a3;background:transparent}
-.back{padding:0 8px;color:var(--action);font-size:13px}
+#empty,#deleteSelected{color:#ffadb6;background:rgba(255,136,150,.09)}
+#empty{font-size:13px}
+.back{padding:0 8px;color:var(--action);font-size:13px;max-width:128px}
 .wide:active,.back:active{background:var(--press)}
-@media(max-height:440px){
-  #side{padding-top:12px}
-  #side h3{padding-left:54px;line-height:42px}
-  #side small{padding-bottom:4px}
+@media(max-height:400px){
+  #side{padding-top:10px;padding-bottom:4px}
+  #side small{padding-top:0;padding-bottom:4px}
+  #side footer{margin-top:4px}
 }
-
+@media(max-height:285px){#side small{display:none}}
+.static-ui *,.static-ui *::before,.static-ui *::after{transition:none!important;animation:none!important}
 
 /* Модальное окно выбора нейросети */
 #veil{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,0.45);display:flex;align-items:flex-end;padding:10px;opacity:0;visibility:hidden;transition:opacity .25s,visibility .25s}
@@ -246,8 +271,6 @@ body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){
   .app *,.app *::before,.app *::after{transition:none!important;animation:none!important}
   .round:active,#menu button:active,.nav.moving .act svg{transform:none}
-  /* The fill marks the duration of a destructive long press. */
-  .app .del.down i{transition:transform 1.2s linear!important}
 }
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
   .nav-glass-layer,#side,.composer,#burger{background:#1b1e24;-webkit-backdrop-filter:none;backdrop-filter:none}
@@ -270,19 +293,20 @@ body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
     grid-template-columns:300px 1fr;
   }
 
-  #app #burger{display:none!important}
+  #app #burger,#drawerShade{display:none!important}
   #side{
     position:relative;
     left:auto;top:auto;bottom:auto;
     width:auto;
     margin:14px 0 14px 14px;
-    padding:22px 14px 14px;
+    padding:14px;
     border-radius:20px;
     transform:none!important;
     visibility:visible!important;
     box-shadow:inset 0 1px 1px rgba(255,255,255,0.22),0 14px 36px rgba(0,0,0,0.48);
   }
-  #side h3{font-size:18px;padding:0 10px}
+  #side header{padding-left:10px}
+  #side h3{font-size:18px}
   #side small{padding:4px 10px 14px}
 
   #bgBtn{top:18px;right:20px}
@@ -371,15 +395,29 @@ body.tray-open .feed{padding-bottom:calc(216px + env(safe-area-inset-bottom))}
   </button>
 </div>
 
-<nav id="side" aria-label="Чаты"><h3 id="title">Чаты</h3><small id="hint">Зажмите корзину у чата, чтобы удалить</small>
+<div id="drawerShade" aria-hidden="true"></div>
+<nav id="side" aria-label="Чаты">
+<header>
+  <h3 id="title">Чаты</h3>
+  <button id="newChat" aria-label="Новый чат" title="Новый чат">
+    <svg viewBox="0 0 24 24"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6"/><path d="M10 14l1-4 8-8 3 3-8 8z"/></svg>
+  </button>
+</header>
+<small id="hint">Удерживайте чат, чтобы выбрать</small>
 <div id="chats"></div><div id="bin" hidden></div>
-<button class="wide" id="empty" hidden>Очистить корзину</button><button class="wide" id="openBin" aria-pressed="false"></button></nav>
+<footer>
+  <button class="wide" id="openBin" aria-pressed="false"></button>
+  <button class="wide" id="empty" hidden>Очистить корзину</button>
+  <button class="wide" id="cancelSelection" hidden>Отмена</button>
+  <button class="wide" id="deleteSelected" hidden></button>
+</footer>
+</nav>
 <div id="veil"><div id="sheet" role="dialog" aria-label="Выбор нейросети"><h2>Выбор нейросети</h2><small>Модель работает прямо на устройстве.</small><div id="cards"></div><button id="close">Закрыть</button></div></div>
 <div class="feed"><div class="feed-inner" id="feedInner"></div></div>
 <div id="toast" role="status"></div>
 <div class="dock">
 <div class="nav glass" id="more" role="group" aria-label="Ещё"></div>
-<div style="position:relative">
+<div id="inputRow" style="position:relative">
 <div class="composer glass" id="composer">
 <button class="round" id="plus" aria-label="Добавить" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
 <div id="menu"></div>
@@ -405,6 +443,7 @@ const I={
  user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>',
  add:'<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M12 8v8M8 12h8"/>',
  gear:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+ open:'<path d="M14 4h6v6M20 4l-9 9M9 5H5v14h14v-4"/>',
  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/>',
  file:'<path d="M6 3h8l4 4v14H6zM14 3v5h4"/>'
 };
@@ -444,35 +483,53 @@ function capsulePath(w,h,pad,lx,amp,sigma){
 }
 
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const motionOff = () => reduceMotion.matches || document.body.classList.contains('static-ui');
 
-function makeNav(nav, list, onPick) {
-  const count = list.length, small = nav.id === 'more';
+function makeNav(nav, onPick) {
+  const small = nav.id === 'more', diameter = small ? 58 : 72;
   const height = small ? 46 : 58, pad = 16;
-  const buttons = list.map(([key, title]) =>
-    `<button aria-label="${title}">${svg(key)}${title}</button>`).join('');
+  let list = [], count = 0;
+  const uid = 'nb_' + nav.id;
   nav.innerHTML = `
     <div class="nav-glass-layer" aria-hidden="true"></div>
-    <svg class="nav-bg" aria-hidden="true"><path class="nb-rim" fill="none"/></svg>
-    <div class="lens" aria-hidden="true"></div>
-    <div class="items base">${buttons}</div>`;
+    <svg class="nav-bg" aria-hidden="true"><defs>
+      <linearGradient id="${uid}_base_edge" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="rgba(255,255,255,.28)"/><stop offset="40%" stop-color="rgba(255,255,255,.06)"/><stop offset="100%" stop-color="rgba(255,255,255,.16)"/>
+      </linearGradient>
+      <linearGradient id="${uid}_refract_edge" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="rgba(130,210,255,.34)"/><stop offset="35%" stop-color="rgba(255,255,255,.18)"/><stop offset="68%" stop-color="rgba(255,110,190,.32)"/><stop offset="100%" stop-color="rgba(130,210,255,.34)"/>
+      </linearGradient>
+    </defs>
+    <path fill="none" stroke="url(#${uid}_base_edge)" stroke-width="1"/>
+    <path class="nb-refract" fill="none" stroke="url(#${uid}_refract_edge)" stroke-width="1.35"/></svg>
+    <div class="items base"></div>
+    <div class="lens" aria-hidden="true"><div class="items"></div></div>`;
   const glass = nav.querySelector('.nav-glass-layer');
   const edge = nav.querySelector('.nav-bg');
   const lens = nav.querySelector('.lens');
-  const items = nav.querySelectorAll('button');
+  const paths = edge.querySelectorAll('path');
+  const base = nav.querySelector('.base'), zoom = lens.firstChild;
+  const items = base.children;
   let current = 0, pointer = null, frame = 0, previousTime = 0, wheelTimer = 0;
-  let width = 0, x = 0, target = 0, velocity = 0, swell = 0;
+  let width = 0, edgeInset = 0, x = 0, target = 0, velocity = 0, swell = 0;
   const middle = index => width * (index + .5) / count;
   const nearest = () => Math.min(count - 1, Math.max(0, Math.floor(target / width * count)));
 
   function highlight(index) {
-    items.forEach((button, i) => button.classList.toggle('act', i === index));
+    Array.from(items).forEach((button, i) => button.classList.toggle('act', i === index));
   }
 
   function paint() {
-    const path = capsulePath(width, height, pad, x, swell * 3, small ? 24 : 31);
+    const stretch = Math.min(Math.abs(velocity) / 2520, .26);
+    const amplitude = (small ? 7.5 : 8.5) * swell * (1 - stretch * .35);
+    const path = capsulePath(width, height, pad, x, amplitude, (small ? 24 : 31) * (1 + stretch * 1.2));
     glass.style.clipPath = `path('${path}')`;
-    edge.firstChild.setAttribute('d', path);
-    lens.style.transform = `translateX(${x - width / (2 * count) + 4}px) scale(${1 + swell * .04})`;
+    paths.forEach(rim => rim.setAttribute('d', path));
+    const room = 2 * (Math.min(x, width - x) + edgeInset - 1) / diameter;
+    base.style.setProperty('--lx', x + 'px');
+    lens.style.transform = `translateX(${x - diameter/2}px) scale(${Math.min(room, 1 + stretch)},${1 - stretch * .5})`;
+    zoom.style.transformOrigin = `${x}px ${height/2}px`;
+    zoom.style.transform = `translateX(${diameter/2 - x}px) scale(1.2)`;
   }
 
   function reset() {
@@ -480,11 +537,14 @@ function makeNav(nav, list, onPick) {
     frame = previousTime = velocity = swell = 0;
     nav.classList.remove('moving');
     width = nav.clientWidth;
-    if (!width) return;
+    if (!width || !count) return;
+    const bounds = nav.getBoundingClientRect();
+    edgeInset = Math.min(bounds.left, innerWidth - bounds.right);
+    edge.setAttribute('viewBox', `0 0 ${width} ${height + pad*2}`);
     glass.style.width = edge.style.width = width + 'px';
     glass.style.height = edge.style.height = (height + pad * 2) + 'px';
-    lens.style.width = (width / count - 8) + 'px';
-    x = target = middle(current);
+    zoom.style.width = width + 'px';
+    x = target = middle(Math.max(0, current));
     highlight(current);
     paint();
   }
@@ -514,7 +574,7 @@ function makeNav(nav, list, onPick) {
 
   function moveTo(px) {
     target = px;
-    if (reduceMotion.matches) {
+    if (motionOff()) {
       x = target;
       paint();
       return;
@@ -523,18 +583,22 @@ function makeNav(nav, list, onPick) {
     if (!frame) frame = requestAnimationFrame(animate);
   }
 
-  function reflect(index) {
+  function reflect(key, animateChange = false) {
+    const index = list.indexOf(key);
     current = index;
     highlight(index);
-    if (!small) items.forEach((button, i) => {
-      if (index === i && list[i][0] !== 'more') button.setAttribute('aria-current', 'page');
+    Array.from(items).forEach((button, i) => {
+      if (index === i) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
     });
-    if (width) moveTo(middle(index));
+    if (index < 0) return reset();
+    if (animateChange) moveTo(middle(index));
+    else if (!frame) reset();
   }
   function select(index) {
-    reflect(index);
-    onPick(list[index], index);
+    if (!list[index]) return;
+    reflect(list[index], true);
+    onPick(list[index]);
   }
   function track(event) {
     const px = event.clientX - nav.getBoundingClientRect().left;
@@ -558,7 +622,7 @@ function makeNav(nav, list, onPick) {
   nav.onpointercancel = nav.onlostpointercapture = event => {
     if (pointer !== event.pointerId) return;
     pointer = null;
-    reflect(current);
+    reflect(list[current], true);
   };
   nav.addEventListener('wheel', event => {
     event.preventDefault();
@@ -569,46 +633,108 @@ function makeNav(nav, list, onPick) {
     if (next !== current) select(next);
     wheelTimer = setTimeout(() => wheelTimer = 0, 160);
   }, {passive:false});
-  items.forEach((button, i) => button.onclick = event => {
-    if (event.detail === 0) select(i);
-  });
+  function configure(keys) {
+    if (keys.join(',') === list.join(',')) return;
+    list = keys;
+    count = list.length;
+    base.replaceChildren();
+    zoom.replaceChildren();
+    list.forEach((key, index) => {
+      const title = navNames[key];
+      const button = document.createElement('button');
+      button.innerHTML = svg(key) + title;
+      button.setAttribute('aria-label', title);
+      button.dataset.key = key;
+      button.onclick = event => { if (event.detail === 0) select(index); };
+      base.append(button);
+      const copy = document.createElement('span');
+      copy.innerHTML = button.innerHTML;
+      zoom.append(copy);
+    });
+    if (small) nav.style.width = count > 3 ? '280px' : '';
+    reset();
+  }
   const resizeIfNeeded = () => { if (width !== nav.clientWidth) reset(); };
   addEventListener('resize', resizeIfNeeded);
   if (reduceMotion.addEventListener) reduceMotion.addEventListener('change', reset);
   else reduceMotion.addListener(reset);
-  reflect(0);
-  reset();
-  return {reset, select, reflect, resizeIfNeeded};
+  return {reset, select, reflect, resizeIfNeeded, configure, has:key => list.includes(key)};
 }
 
-let primary = 0;
+const navNames = {chat:'Чат',cmd:'Команды',plan:'Планы',smart:'Умно',more:'Ещё',
+  chain:'Цепи',add:'Создать',gear:'Опции',open:'Открыть'};
+const routes = {home:'chat',conversation:'chat',commands:'cmd',plans:'plan',smart_planner:'smart',
+  create_workspace:'add',action_chains:'chain',options:'gear'};
+let currentKey = 'chat', lastExtra = null;
+const mainCtrl = makeNav($('main'), key => {
+  if (key === 'more') {
+    showMore(!$('more').classList.contains('open'));
+    return;
+  }
+  openDestination(key);
+});
+const moreCtrl = makeNav($('more'), openDestination);
+
+function openDestination(key) {
+  if (key === 'open') {
+    showMore(false);
+    window.VOX?.openApps?.();
+    return;
+  }
+  currentKey = key;
+  if (moreCtrl.has(key)) lastExtra = key;
+  showMore(false);
+  if (!window.VOX) return;
+  switch (key) {
+    case 'chain': VOX.showChains(); break;
+    case 'add': VOX.createCommand(); break;
+    case 'gear': VOX.showOptions(); break;
+    default: VOX.navigate(key);
+  }
+}
+
+function syncActive() {
+  const open = $('more').classList.contains('open');
+  const extra = moreCtrl.has(currentKey);
+  mainCtrl.reflect(open || extra ? 'more' : currentKey);
+  moreCtrl.reflect(extra ? currentKey : lastExtra);
+}
+
 function showMore(open) {
   const tray = $('more');
   const feed = document.querySelector('.feed');
   const atBottom = feed.scrollHeight - feed.clientHeight - feed.scrollTop < 2;
+  const changed = tray.classList.contains('open') !== open;
   tray.classList.toggle('open', open);
   tray.setAttribute('aria-hidden', String(!open));
   $('main').querySelector('.base button:last-child').setAttribute('aria-expanded', String(open));
   document.body.classList.toggle('tray-open', open);
-  if (open) moreCtrl.reset();
+  if (open) {
+    menu(false);
+    moreCtrl.reset();
+  }
+  syncActive();
+  if (changed && typeof window.VOX?.setMoreOpen === 'function') VOX.setMoreOpen(open);
   if (atBottom) feed.scrollTop = feed.scrollHeight;
 }
-const mainCtrl = makeNav($('main'), [['chat','Чат'],['cmd','Команды'],['plan','Планы'],['smart','Умно'],['more','Ещё']], ([key], index) => {
-  const open = key === 'more' && !$('more').classList.contains('open');
-  showMore(open);
-  if (key !== 'more') {
-    primary = index;
-    if (window.VOX && VOX.navigate) VOX.navigate(key);
-  } else if (!open) mainCtrl.reflect(primary);
-});
-const moreCtrl = makeNav($('more'), [['chain','Цепи'],['add','Создать'],['gear','Опции']], ([key]) => {
-  showMore(false);
-  primary = 4;
-  if (key === 'chain' && window.VOX && VOX.showChains) VOX.showChains();
-  else if (key === 'add' && window.VOX && VOX.createCommand) VOX.createCommand();
-  else if (key === 'gear' && window.VOX && VOX.showOptions) VOX.showOptions();
-});
-showMore(false);
+
+function configureNav(order, hidden) {
+  const defaults = ['chat','cmd','plan','smart','chain','add'];
+  const keys = [...new Set([...order, ...defaults])].filter(key =>
+    (defaults.includes(key) || key === 'open') && !hidden.includes(key));
+  const split = Math.min(4, keys.length);
+  mainCtrl.configure([...keys.slice(0, split), 'more']);
+  moreCtrl.configure([...keys.slice(split), 'gear']);
+  showMore($('more').classList.contains('open'));
+}
+configureNav([], []);
+
+function syncRoute(active, tab) {
+  if (!active) currentKey = 'chat';
+  else if (tab) currentKey = routes[tab] || (tab.startsWith('chain_') ? 'chain' : 'gear');
+  if (moreCtrl.has(currentKey)) lastExtra = currentKey;
+  syncActive();
+}
 
 
 /* Горячие клавиши для ПК */
@@ -624,11 +750,7 @@ document.addEventListener('keydown',e=>{
     sheet(false);
     $('bgPop').classList.remove('open');
     $('bgBtn').setAttribute('aria-expanded','false');
-    menu(false);
-    if($('more').classList.contains('open')) { showMore(false); mainCtrl.reflect(primary); }
-    if(window.innerWidth<820){
-      setDrawer(false);
-    }
+    window.voxHandleBack();
   }
 });
 
@@ -646,19 +768,7 @@ const sync=()=>{$('send').hidden=!$('text').value.trim();$('clear').hidden=!$('t
 $('clear').onpointerdown=e=>e.preventDefault();$('clear').onclick=()=>{$('text').value='';sync();$('text').focus()};
 $('text').oninput=sync;
 
-function setDrawer(open) {
-  $('side').classList.toggle('open', open);
-  $('burger').setAttribute('aria-expanded', String(open));
-  $('burger').setAttribute('aria-label', open ? 'Закрыть чаты' : 'Открыть чаты');
-  if (open) refreshChats();
-}
-
 const ic='<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>';
-let chats=[],bin=[];
-function enter(box){
- if(!reduceMotion.matches) box.animate([{opacity:.55},{opacity:1}],{duration:140,easing:'ease-out'});
-}
-function row(t,btn){const r=document.createElement('div');r.className='chat';r.innerHTML='<span></span>'+btn;r.firstChild.textContent=t;return r}
 const sheet=o=>$('veil').classList.toggle('open',o);
 $('close').onclick=()=>sheet(false);$('veil').onclick=e=>e.target.id==='veil'&&sheet(false);
 const models=[['Qwen Instruct · Mini','0.5B · ≈ 398 МБ · для общения',398],['Qwen Instruct · Plus','1.5B · ≈ 986 МБ · связный диалог',986],['Qwen Coder · Mini','0.5B · ≈ 491 МБ · HTML, CSS, JavaScript',491,true]];
