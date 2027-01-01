@@ -224,6 +224,8 @@ def check_preferences():
         capture(image)
         if image == "14-personality":
             check_switch("Короткие ответы")
+        if image == "18-buttons":
+            check_switch("Команды")
         if image == "19-history":
             for value in ("21-7", "36-5", "= 14", "= 31"):
                 locate(value, scroll=True)
@@ -321,6 +323,9 @@ def run():
                     locate("Выполнено 0 из 1")
                 else:
                     print("IME not reported as shown, skipping keyboard check.", flush=True)
+        if index == 3:
+            tap(*locate("Пересчитать расписание", scroll=True))
+            locate("Расписание на сегодня")
     more(0, screenshot=True)
     capture("07-chains")
     tap(*locate("Разделы"))
@@ -362,6 +367,29 @@ def run():
     locate("Цепи")
     more(1)
     capture("08-create")
+    tap(*locate("Действие", scroll=True))
+    locate("Открыть настройки")
+    capture("08b-options")
+    tap(*locate("Открыть настройки"))
+    locate("Открыть настройки")
+    phrase = next(n for n in native(dump()) if n.get("class") == "android.widget.EditText")
+    x, y, right, bottom = bounds(phrase)
+    tap((x + right) / 2, (y + bottom) / 2)
+    shell("input", "text", "DeviceMenu")
+    time.sleep(.6)
+    if keyboard():
+        back()
+    tap(*locate("Сохранить команду", scroll=True))
+    dock(1)
+    locate("DeviceMenu")
+    capture("08c-command")
+    tap(*locate("Удалить DeviceMenu"))
+    locate("Удалить запись?")
+    tap(*locate("Удалить"))
+    locate("Мои команды")
+    if any(n.get("text") == "DeviceMenu" for n in native(dump())):
+        raise AssertionError("Command still visible after removal")
+    print("Created and removed a custom command without executing it.", flush=True)
     more(2)
     capture("09-settings")
     appearance()

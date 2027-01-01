@@ -783,7 +783,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             put("fontScale", prefs.getInt("font_scale", 100))
             put("fontStyle", prefs.getInt("font_style", 0))
             put("chatTextScale", prefs.getInt("style_chat_text_scale", 100))
-            if (prefs.contains("style_accent")) put("accent", String.format(Locale.US, "#%06X", accent and 0xffffff))
+            put("accent", String.format(Locale.US, "#%06X", accent and 0xffffff))
             if (prefs.contains("font_color_index")) put("fontColor", textColors[prefs.getInt("font_color_index", 0).coerceIn(0,5)])
             if (prefs.contains("style_bubble_alpha")) put("bubbleAlpha", prefs.getInt("style_bubble_alpha",94))
             if (prefs.contains("style_user_bubble")) put("userBubble", bubbles[prefs.getInt("style_user_bubble",0).coerceIn(0,5)])
@@ -1521,13 +1521,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             adjust("Яркость","brightness",-70,70,0)
             adjust("Насыщенность","saturation",0,180,100)
-            adjust("Сила свечения","glow",0,100,45)
-            adjust("Прозрачность узора","pattern_opacity",0,100,24)
-            addView(choiceRow("Узор",listOf("Круги","Диагонали","Сетка","Звёзды","Точки"),prefs.getInt("chain_window_pattern",0)) { store("pattern",it) })
+            adjust("Сила свечения","glow",0,100,0)
+            val pattern = patternIndex(true)
+            addView(choiceRow("Узор",patternChoices,pattern) {
+                store("pattern", it)
+                showChainWindowCustomization()
+            })
+            if (pattern != noPattern) adjust("Видимость узора","pattern_opacity",0,100,24)
             addView(choiceRow("Направление",listOf("Сверху вниз","Слева направо","По диагонали вниз","По диагонали вверх"),prefs.getInt("chain_window_gradient",0)) { store("gradient",it) })
         }
         body.addView(primaryAction("Готово") { handleNativeBack() },fullLp(top=12,bottom=6))
-        body.addView(actionChip("СБРОСИТЬ СТИЛЬ ОКОН") {
+        body.addView(actionChip("Сбросить оформление окна") {
             prefs.edit().putInt("chain_window_radius", 24).putInt("chain_window_dim", 78)
                 .putString("chain_window_palette", "Onyx Black")
                 .remove("chain_window_brightness").remove("chain_window_saturation").remove("chain_window_glow")
@@ -1569,7 +1573,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             it.optString("template_key") == template.category + ":" + template.title
         }
         if (exists) {
-            Toast.makeText(this, "Эта цепочка уже добавлена", Toast.LENGTH_SHORT).show()
+            showFeedback("Эта цепочка уже добавлена")
             return
         }
         val now = System.currentTimeMillis()
@@ -1582,9 +1586,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .put("created", now)
             .put("updated", now))
         saveActionChains(all)
-        Toast.makeText(this, "Добавлено в профиль «" + chainCategoryTitle(template.category) + "»", Toast.LENGTH_SHORT).show()
         chainWorkspaceTab = "workflows"
         showActionChains()
+        showFeedback("Добавлено в профиль «" + chainCategoryTitle(template.category) + "»")
     }
 
     private fun activateChainProfile(category: String) {
@@ -1951,7 +1955,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             notifyChainFinished(progress.optString("title", "Цепочка"), index, true)
             setStatus("Цепочка остановлена на шаге " + (index + 1) + ": " + message)
             addHistory("Цепочка · ошибка: " + raw, message)
-            Toast.makeText(this, "Шаг " + (index + 1) + " не выполнен: " + message, Toast.LENGTH_LONG).show()
+            if (!hasWindowFocus()) Toast.makeText(this, "Шаг " + (index + 1) + " не выполнен: " + message, Toast.LENGTH_LONG).show()
             return
         }
         if (index < commands.lastIndex && activeChainRunToken == runToken) {
@@ -4449,6 +4453,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Color.rgb((gray+(r-gray)*saturation).toInt().coerceIn(0,255),(gray+(g-gray)*saturation).toInt().coerceIn(0,255),(gray+(b-gray)*saturation).toInt().coerceIn(0,255))
     }
 
+    // Append the quiet finish without renumbering the five persisted pattern IDs.
+    private val patternChoices = listOf("Круги", "Диагонали", "Сетка", "Звёзды", "Точки", "Без узора")
+    private val noPattern = patternChoices.lastIndex
+    private fun patternIndex(chain: Boolean): Int {
+        val key = if (chain) "chain_window_pattern" else "backdrop_pattern"
+        val fallback = if (prefs.contains("${key}_opacity")) 0 else noPattern
+        return prefs.getInt(key, fallback).coerceIn(0, noPattern)
+    }
+
     private inner class GiftBackdropDrawable(
         private val palette: GiftPalette,
         private val radius: Int = 0,
@@ -4457,15 +4470,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val applyTuning: Boolean = true,
         private val chainScope: Boolean = false
     ) : android.graphics.drawable.Drawable() {
-        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        override fun draw(canvas: android.graphics.Canvas) {
-            val b = bounds
-            if (b.width() <= 0 || b.height() <= 0) return
-            val save = canvas.save()
-            val path = android.graphics.Path().apply {
-                addRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), android.graphics.Path.Direction.CW)
-            }
-            canvas.clipPath(path)
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val clip = Path()
+        private var opacityScale = 255
+        private var fill: android.graphics.Shader? = null
+        private var light: android.graphics.Shader? = null
+        private var patternColor = Color.TRANSPARENT
+        private val pattern = patternIndex(chainScope)
+        private val patternOpacity = if (pattern == noPattern || (!applyTuning && !applyGlow)) 0 else
+            prefs.getInt(if (chainScope) "chain_window_pattern_opacity" else "backdrop_pattern_opacity", 24).coerceIn(0,100)
+
+        // A palette edit creates a new drawable. Cache the shaders and rounded
+        // clip until the bounds change instead of allocating them on each draw.
+        override fun onBoundsChange(b: android.graphics.Rect) {
+            if (b.isEmpty) return
+            clip.rewind()
+            if (radius > 0) clip.addRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(),
+                b.bottom.toFloat(), radius.toFloat(), radius.toFloat(), Path.Direction.CW)
             // Palette previews stay at their original colors, independent of backdrop tuning.
             val colorTuner: (Int) -> Int = if (chainScope) ::tuneChainColor else ::tuneColor
             val c1 = if (applyTuning) colorTuner(palette.center) else palette.center
@@ -4481,28 +4502,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 3 -> floatArrayOf(b.left.toFloat(),b.bottom.toFloat(),b.right.toFloat(),b.top.toFloat())
                 else -> floatArrayOf(cx,b.top.toFloat(),cx,b.bottom.toFloat())
             }
-            p.shader = android.graphics.LinearGradient(coords[0],coords[1],coords[2],coords[3],intArrayOf(c1,c2,c3),null,android.graphics.Shader.TileMode.CLAMP)
+            fill = android.graphics.LinearGradient(coords[0],coords[1],coords[2],coords[3],
+                intArrayOf(c1,c2,c3),null,android.graphics.Shader.TileMode.CLAMP)
+            patternColor = if (applyTuning) colorTuner(palette.symbol) else palette.symbol
+            val glow = if (applyGlow) prefs.getInt(if (chainScope) "chain_window_glow" else "backdrop_glow", 0).coerceIn(0,100) else 0
+            light = if (glow == 0) null else android.graphics.RadialGradient(
+                b.left + b.width()*.76f, b.top + b.height()*.18f, b.width()*.82f,
+                Color.argb(glow * 2, Color.red(patternColor), Color.green(patternColor), Color.blue(patternColor)),
+                Color.TRANSPARENT, android.graphics.Shader.TileMode.CLAMP)
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val save = canvas.save()
+            if (radius > 0) canvas.clipPath(clip)
+            p.style = Paint.Style.FILL
+            p.alpha = opacityScale
+            p.shader = fill
             canvas.drawRect(b,p)
+            light?.let { p.shader = it; canvas.drawRect(b,p) }
             p.shader = null
-
-            val glow = if (applyGlow) prefs.getInt(if (chainScope) "chain_window_glow" else "backdrop_glow", 45).coerceIn(0,100) else 0
-            if (glow > 0) {
-                val glowColor = if (applyTuning) colorTuner(palette.symbol) else palette.symbol
-                p.shader = android.graphics.RadialGradient(b.left + b.width()*.76f,b.top + b.height()*.18f,
-                    b.width()*.82f,intArrayOf(Color.argb(glow*2,Color.red(glowColor),Color.green(glowColor),Color.blue(glowColor)),Color.TRANSPARENT),null,android.graphics.Shader.TileMode.CLAMP)
-                canvas.drawRect(b,p)
-                p.shader = null
-            }
-
-            val opacity = if (previewOnly) 0 else prefs.getInt(if (chainScope) "chain_window_pattern_opacity" else "backdrop_pattern_opacity", 24).coerceIn(0,100)
-            val style = prefs.getInt(if (chainScope) "chain_window_pattern" else "backdrop_pattern", 0)
+            val opacity = patternOpacity
             if (opacity > 0) {
-                p.color = if (applyTuning) colorTuner(palette.symbol) else palette.symbol
-                p.alpha = opacity * 2
+                p.color = patternColor
+                p.alpha = opacity * 2 * opacityScale / 255
                 p.style = android.graphics.Paint.Style.STROKE
                 p.strokeWidth = (1.0f + opacity / 70f) * resources.displayMetrics.density
                 val step = (42 * resources.displayMetrics.density).coerceAtLeast(25f)
-                when(style) {
+                when(pattern) {
                     0 -> {
                         var y=b.top.toFloat()-step
                         while(y<b.bottom+step) { var x=b.left.toFloat()-step; while(x<b.right+step) { canvas.drawCircle(x,y,step*.2f,p); x+=step }; y+=step }
@@ -4526,14 +4554,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 p.style = android.graphics.Paint.Style.FILL
             }
             if (borderColor != Color.TRANSPARENT) {
-                p.alpha=255; p.color=borderColor; p.style=android.graphics.Paint.Style.STROKE
+                p.color = borderColor
+                p.alpha = Color.alpha(borderColor) * opacityScale / 255
+                p.style = Paint.Style.STROKE
                 p.strokeWidth=1.4f*resources.displayMetrics.density
                 canvas.drawRoundRect(b.left.toFloat(),b.top.toFloat(),b.right.toFloat(),b.bottom.toFloat(),radius.toFloat(),radius.toFloat(),p)
             }
             p.style=android.graphics.Paint.Style.FILL
             canvas.restoreToCount(save)
         }
-        override fun setAlpha(alpha: Int) { p.alpha = alpha }
+        override fun setAlpha(alpha: Int) {
+            opacityScale = alpha.coerceIn(0,255)
+            invalidateSelf()
+        }
         override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { p.colorFilter = colorFilter }
         @Suppress("DEPRECATION")
         override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
@@ -4643,10 +4676,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             tune("Яркость", "backdrop_brightness", -70, 70, 0)
             tune("Насыщенность", "backdrop_saturation", 0, 180, 100)
-            tune("Сила свечения", "backdrop_glow", 0, 100, 45)
-            tune("Видимость узора", "backdrop_pattern_opacity", 0, 100, 24)
-            addView(choiceRow("Узор", listOf("Круги", "Диагонали", "Сетка", "Звёзды", "Точки"),
-                prefs.getInt("backdrop_pattern", 0)) { backdropValue("backdrop_pattern", it) }, fullLp())
+            tune("Сила свечения", "backdrop_glow", 0, 100, 0)
+            val pattern = patternIndex(false)
+            addView(choiceRow("Узор", patternChoices, pattern) {
+                backdropValue("backdrop_pattern", it)
+                showInterfaceCustomization()
+            }, fullLp())
+            if (pattern != noPattern) tune("Видимость узора", "backdrop_pattern_opacity", 0, 100, 24)
             addView(choiceRow("Направление градиента", listOf("Сверху вниз", "Слева направо", "Диагональ ↘", "Диагональ ↗"),
                 prefs.getInt("backdrop_gradient", 0)) { backdropValue("backdrop_gradient", it) }, fullLp())
             addView(settingAction("Сбросить параметры фона") {
@@ -5258,7 +5294,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arr.put(JSONObject().put("phrase", p).put("type", kind).put("value", v))
             prefs.edit().putString("custom_commands", arr.toString()).apply()
             setStatus("Команда сохранена на телефоне")
-            Toast.makeText(this, "Команда сохранена", Toast.LENGTH_SHORT).show()
             phrase.text.clear()
             payload.text.clear()
         }, fullLp(bottom = 10))
