@@ -105,26 +105,38 @@ async function run(browser, width, height, reducedMotion) {
   assert.equal(await page.locator('#main').evaluate(el => el.clientHeight), 58);
   assert.equal(await page.locator('#main .lens').evaluate(el => getComputedStyle(el).opacity), '0');
   if (width === 390) {
-    const lens = page.locator('#voiceLens');
-    assert.ok(await lens.isVisible(), 'empty chat must have a voice action');
-    await lens.tap();
+    assert.equal(await page.locator('#voiceLens').count(),0,'no centered microphone');
+    assert.equal(await page.locator('#composer').evaluate(e=>e.clientHeight),50);
+    const mic = page.locator('#menu [data-k="mic"]');
+    await page.tap('#plus');
+    await mic.tap();
     assert.deepEqual(await page.evaluate(() => calls.at(-1)), ['mic']);
     await page.evaluate(() => voxVoiceState(true));
-    assert.equal(await lens.getAttribute('aria-pressed'),'true');
-    assert.equal(await page.getAttribute('#plus','aria-label'),'Добавить');
-    await lens.tap();
+    assert.equal(await page.getAttribute('#plus','aria-label'),'Остановить голосовой ввод');
+    await page.tap('#plus');
     assert.deepEqual(await page.evaluate(() => calls.splice(0)), [['mic'],['mic']]);
     await page.evaluate(() => voxVoiceState(false));
     await input.fill('Не отправлять');
     await input.dispatchEvent('keydown', {key:'Enter',isComposing:true});
     assert.equal(await input.inputValue(), 'Не отправлять', 'IME composition must not submit');
-    assert.ok(await lens.isHidden());
     await page.tap('#clear');
     await input.blur();
     await page.evaluate(() => {panelStyle.hidden.push('mic'); voxApplyStyle()});
-    assert.ok(await lens.isHidden());
+    assert.equal(await mic.evaluate(b=>b.hidden),true);
     await page.evaluate(() => {panelStyle.hidden.pop(); voxApplyStyle()});
-    assert.ok(await lens.isVisible());
+    assert.equal(await mic.evaluate(b=>b.hidden),false);
+    await page.locator('#plus').press('Enter');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.k),'mic');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'plus');
+    await input.fill('Не терять при открытии Ещё');
+    await buttons.last().tap();
+    assert.ok(await input.isHidden());
+    await page.mouse.click(180, 125);
+    assert.ok(await input.isVisible());
+    assert.equal(await input.inputValue(),'Не терять при открытии Ещё');
+    await page.tap('#clear');
+    await input.blur();
     await buttons.first().press('ArrowRight');
     assert.equal(await page.evaluate(() => document.activeElement.dataset.key),'cmd');
     await page.keyboard.press('End');
@@ -186,13 +198,19 @@ async function run(browser, width, height, reducedMotion) {
   }
   await input.fill('Черновик');
   await page.tap('#plus');
-  for (const id of ['#clear','#send','#text']) assert.ok(await page.locator(id).isHidden());
+  await checkControls(page, main + ',#text,#clear,#send,#plus,#menu button',12);
+  assert.equal(await page.locator('#menu button').first().innerText(),'Голосовой ввод');
   await page.tap('#plus');
   assert.equal(await input.inputValue(), 'Черновик');
   await page.tap('#clear');
   assert.equal(await input.inputValue(), '');
   await input.fill('Привет');
   await checkControls(page, main + ', #plus, #text, #clear, #send', 9);
+  assert.deepEqual(await page.evaluate(() => {
+    const buttons = Array.from(document.querySelectorAll('#composer .round'));
+    return [getComputedStyle(document.querySelector('.nav-glass-layer')).backgroundColor,
+            ...buttons.map(button => getComputedStyle(button, '::before').width)];
+  }), ['rgba(255, 255, 255, 0.05)', '36px', '36px', '36px']);
   await input.press('Enter');
   assert.equal(await page.locator('.vox-thinking').count(), 0);
   await input.fill('Планы на завтра');
@@ -209,10 +227,10 @@ async function run(browser, width, height, reducedMotion) {
   await page.tap('#menu [data-k="mic"]');
   await page.evaluate(() => voxVoiceState(true));
   await page.evaluate(() => voxSetInput('Распознанный текст'));
-  assert.ok(await page.locator('#menu [data-k="mic"]').isVisible());
-  assert.equal(await page.getAttribute('#menu [data-k="mic"]', 'aria-pressed'), 'true');
+  await page.locator('#menu').waitFor({state:'hidden',timeout:1500});
+  assert.equal(await page.getAttribute('#plus','aria-label'), 'Остановить голосовой ввод');
   await page.evaluate(() => voxVoiceState(false));
-  await page.tap('#plus');
+  assert.equal(await page.getAttribute('#plus','aria-label'), 'Добавить');
   assert.equal(await input.inputValue(), 'Распознанный текст');
   await page.tap('#clear');
   await page.evaluate(() => voxAppendMessage('assistant', 'ДлиннаяСтрока'.repeat(140)));
@@ -234,7 +252,8 @@ async function run(browser, width, height, reducedMotion) {
   }), 'long messages must not show through the gaps between floating controls');
   await buttons.nth(4).tap();
   await page.waitForSelector('#more[aria-hidden="false"]');
-  await checkControls(page, main + ', #more .base button, #plus, #text', 10);
+  assert.ok(await input.isHidden(), 'More must occupy the composer slot');
+  await checkControls(page, main + ', #more .base button', 8);
   assert.ok(await page.evaluate(() => {
     const feed = document.querySelector('.feed');
     return feed.scrollWidth <= feed.clientWidth &&

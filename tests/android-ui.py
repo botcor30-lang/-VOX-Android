@@ -183,11 +183,12 @@ def dock(index):
     tap(width / 2 + (index - 2) * (panel - 28 * dp) / 5, base - 43 * dp)
 
 
-def more(index, home=False, screenshot=False):
+def more(index, screenshot=False):
     dock(4)
     if screenshot:
         capture("06-more")
-    tap(width / 2 + (index - 1) * 70 * dp, base - (180 if home else 109) * dp)
+    # More replaces the input at the same height on all screens.
+    tap(width / 2 + (index - 1) * (panel - 28 * dp) / 3, base - 110 * dp)
     locate(["Цепи", "Создать", "Настройки"][index])
 
 
@@ -231,6 +232,7 @@ def check_preferences():
         if image == "19-history":
             for value in ("21-7", "36-5", "= 14", "= 31"):
                 locate(value, scroll=True)
+            locate("Выполненные команды")
             print("Both submitted chat titles survived restart.", flush=True)
         if image == "21-settings":
             tap(*locate("Локальный профиль", scroll=True))
@@ -251,16 +253,35 @@ def check_photo():
           "-d", "file://" + wallpaper)
     time.sleep(2)
     tap(*locate("Выбрать обои"))
-    for _ in range(3):
-        candidate = next((node for node in dump(refresh=True).iter("node")
-                          if "vox-background" in (node.get("text", "") + node.get("content-desc", ""))), None)
-        if candidate is not None:
-            left, top, right, bottom = bounds(candidate)
+    # Android DocumentsUI can start at Recent with no indexed photos. Navigate
+    # to Downloads by its accessible name if the local image is not listed yet.
+    for attempt in range(6):
+        nodes = list(dump(refresh=True).iter("node"))
+        def names(n):
+            return (n.get("text", "") + " " + n.get("content-desc", "")).casefold().strip()
+        def click_node(n):
+            left, top, right, bottom = bounds(n)
             tap((left + right) / 2, (top + bottom) / 2)
-            locate("Сменить фото")
+        candidate = next((node for node in nodes if "vox-back" in names(node)), None)
+        if candidate is not None:
+            click_node(candidate)
+            locate("Сменить фото", scroll=True)
             break
-        time.sleep(1)
+        if attempt in (1, 3):
+            drawer = next((n for n in nodes if names(n) in ("show roots", "show navigation drawer",
+                "показать корневые папки", "показать панель навигации")), None)
+            if drawer is not None:
+                click_node(drawer)
+            elif any("documentsui" in n.get("package", "") for n in nodes):
+                shell("input", "swipe", 4, height // 2, width * 3 // 4, height // 2, 360)
+        elif attempt in (2, 4):
+            destination = next((n for n in nodes if names(n) in ("downloads", "загрузки")), None)
+            if destination is not None:
+                click_node(destination)
+        time.sleep(.6)
     else:
+        print("Picker labels", [names(n) for n in nodes if names(n)][:40], flush=True)
+        capture("picker-diagnostics")
         back()
         print("System picker did not list the local fixture. No photo test.", flush=True)
         return False
@@ -286,6 +307,13 @@ def run():
     shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     launch()
     capture("01-home")
+    tap((width - panel) / 2 + 38 * dp, base - 111 * dp)
+    capture("01a-actions")
+    back()
+    tap(width / 2 + 2 * (panel - 28 * dp) / 5, base - 43 * dp)
+    capture("01aa-more")
+    back()
+    launch()
     failures = []
     try:
         check_chats()
@@ -410,7 +438,7 @@ def run():
     locate("Настройки")
     measure("navigation")
     launch()
-    more(2, home=True)
+    more(2)
     appearance()
     locate("Midnight Blue")
     locate("Мятный", scroll=True)
@@ -424,14 +452,14 @@ def run():
         capture("preferences-failure")
         failures.append(error)
         launch()
-        more(2, home=True)
+        more(2)
     shell("input", "swipe", width // 2, int(start + 125 * dp), width // 2, int(base - 150 * dp), 300)
     time.sleep(1)
     appearance()
     if check_photo():
         measure("preferences")
         launch()
-        more(2, home=True)
+        more(2)
         appearance()
         locate("Сменить фото")
         locate("40%", scroll=True)

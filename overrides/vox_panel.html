@@ -18,10 +18,15 @@
   --press:rgba(255,255,255,.10);
   --ease:cubic-bezier(.2,.72,.24,1);
   --tap:48px;
-  --frost:rgba(35,40,47,.76);
-  --rim:inset 0 1px 0 rgba(255,255,255,.19),inset 0 0 0 1px rgba(255,255,255,.1),inset 0 -2px 6px rgba(222,235,255,.04);
+  --dock-glass:rgba(255,255,255,.05);
+  --field-glass:rgba(255,255,255,.055);
+  --button-glass:rgba(255,255,255,.09);
 }
-.light-backdrop{--frost:rgba(23,26,32,.87)}
+.light-backdrop{
+  --dock-glass:rgba(15,18,24,.87);
+  --field-glass:rgba(15,18,24,.85);
+  --button-glass:rgba(255,255,255,.14);
+}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 body{background:#000;color:var(--ink);font:15px/1.45 "Google Sans",Roboto,system-ui,sans-serif;overflow:hidden}
 .app{position:relative;max-width:440px;height:100vh;height:100dvh;margin:auto;overflow:clip;background:#000 center/cover no-repeat}
@@ -34,25 +39,13 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .feed{
   --header:calc(68px + env(safe-area-inset-top));
   /* Stop scrolling text above the controls, including the space between them. */
-  --dock-space:calc(150px + env(safe-area-inset-bottom));
+  --dock-space:calc(144px + env(safe-area-inset-bottom));
   position:relative;top:var(--header);height:calc(100% - var(--header) - var(--dock-space));
   overflow:auto;overscroll-behavior:contain;
   padding:0 16px 14px;scroll-padding-bottom:14px;
 }
 .feed-inner{display:flex;flex-direction:column;min-height:100%}
 .feed-inner:empty{display:none}
-.voice-start{display:grid;place-items:center;min-height:100%}
-.feed-inner:not(:empty) + .voice-start,body:not(.listening).has-draft .voice-start,.menu-open .voice-start,.tray-open .voice-start,.is-writing .voice-start{display:none}
-#voiceLens{
-  display:grid;place-items:center;width:92px;height:92px;border-radius:50%;
-  background:var(--frost);color:var(--action);
-  box-shadow:inset 0 1px 1.5px #ffffff57,inset 0 -3px 8px #bdd7ff20,inset 0 0 0 1px #ffffff21,0 8px 18px #0002;
-  transition:transform .16s var(--ease),background .18s;
-}
-#voiceLens[hidden]{display:none}
-#voiceLens svg{width:34px;height:34px;stroke-width:1.55}
-#voiceLens:active{transform:scale(.96)}
-@media(max-height:400px){.voice-start{display:none}}
 .feed p{
   padding:11px 15px;margin-bottom:12px;border-radius:19px;
   background:#23262b;max-width:87%;width:fit-content;
@@ -69,64 +62,66 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   display:flex;flex-direction:column;gap:14px;z-index:5;pointer-events:none;
 }
 .dock .composer,.dock .nav{pointer-events:auto}
-body.tray-open .feed{--dock-space:calc(212px + env(safe-area-inset-bottom))}
-.vox-native-screen #inputRow{display:none}
-
-/* Keep separate actions quiet. Only the send button has a solid fill. */
+/* More uses the same slot as the composer. Never stack three bars. */
+.vox-native-screen #inputRow,.tray-open #inputRow{display:none}
 .composer{
-  position:relative;display:flex;align-items:center;gap:0;height:56px;padding:0 4px;
-  border-radius:28px;background:var(--frost);
-  box-shadow:var(--rim),0 3px 12px #0002;
-  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
-  transition:box-shadow .16s;
+  position:relative;display:flex;align-items:center;height:50px;padding:0 2px;
+  border-radius:25px;background:var(--field-glass);isolation:isolate;
+  box-shadow:inset 0 1px 1px #ffffff38,inset 0 -1px 2px #ffffff0f,0 8px 22px #0003;
 }
-.is-writing .composer{box-shadow:var(--rim),inset 0 0 0 1.5px var(--action)}
-.composer input{flex:1;min-width:0;height:var(--tap);padding:0 6px;outline:0;font-size:var(--editor-size,16px);caret-color:var(--action)}
+.composer::before,.round::before{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 0 0 1px #ffffff12,inset 1px 1px 1px #ffffff12;
+}
+.composer input{
+  flex:1;min-width:0;height:var(--tap);padding:0 6px;outline:0;
+  font-size:var(--editor-size,15px);caret-color:var(--action);
+}
 .composer input::placeholder{color:var(--secondary);opacity:1}
-.round,#menu button{
-  display:grid;place-items:center;flex:none;width:var(--tap);height:var(--tap);
-  border-radius:50%;transition:background .16s,color .16s,transform .15s var(--ease);
+.is-writing .composer::before{box-shadow:inset 0 0 0 1px var(--action)}
+/* The visible buttons match the 36px reference. Their touch area extends beyond the edge. */
+.round{
+  position:relative;display:grid;place-items:center;isolation:isolate;
+  width:44px;height:var(--tap);border-radius:50%;flex:none;color:white;
 }
-.composer svg{width:22px;height:22px}
-#plus svg{transition:transform .19s var(--ease)}
-#plus[aria-expanded=true]{background:var(--press)}
+.round::before{
+  inset:6px 4px;z-index:-1;background:var(--button-glass);
+  box-shadow:inset 0 1px 1px #ffffff3d,inset 0 0 0 1px #ffffff16,0 4px 10px #0003;
+  transition:transform .14s var(--ease),background .14s;
+}
+.round:active::before{transform:scale(.92);background:#ffffff30}
+.composer svg{width:20px;height:20px;transition:transform .16s var(--ease)}
 #plus[aria-expanded=true] svg{transform:rotate(45deg)}
-#clear{color:var(--secondary)}
-#clear svg{width:18px;height:18px}
-#send{position:relative;isolation:isolate;color:var(--action-ink,#082950)}
-#send::before{content:"";position:absolute;inset:5px;z-index:-1;background:var(--action);border-radius:50%}
-#send svg{stroke-width:2.2}
 #plus[hidden],#send[hidden],#clear[hidden],#menu button[hidden],body.hide-send #send{display:none}
+/* Keep the draft in view. The extra actions are a labelled context menu. */
 #menu{
-  display:flex;align-items:center;justify-content:space-evenly;
-  width:0;visibility:hidden;opacity:0;overflow:hidden;
-  transition:opacity .15s var(--ease),visibility .15s;
+  position:absolute;z-index:6;left:0;bottom:calc(100% + 10px);
+  display:flex;flex-direction:column;align-items:stretch;width:min(224px,100%);padding:5px;
+  max-height:calc(100dvh - 164px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;
+  border-radius:19px;background:rgba(25,28,34,.97);box-shadow:inset 0 1px 1px #ffffff29,0 8px 24px #0004;
+  visibility:hidden;opacity:0;pointer-events:none;transform:translateY(4px);
+  transition:opacity .15s var(--ease),transform .15s var(--ease),visibility .15s;
 }
-#menu.open{flex:1;visibility:visible;opacity:1}
-#menu.open ~ input,#menu.open ~ #send,#menu.open ~ #clear{display:none}
-#menu button.vox-recording,#voiceLens.vox-recording{background:#863440;color:white}
-#plus.stop-voice{background:#863440;color:white}
+#menu.open{visibility:visible;opacity:1;pointer-events:auto;transform:none}
+#menu button{
+  display:flex;align-items:center;text-align:left;gap:12px;padding:9px 13px;
+  min-height:var(--tap);font-size:15px;line-height:1.35;border-radius:14px;
+}
+#menu button:active{background:var(--press)}
+#menu button svg{color:var(--secondary);flex:none}
+#plus.stop-voice{color:#ff93a0}
 #plus.stop-voice svg{display:none}
-#plus.stop-voice::after{content:"";width:14px;height:14px;border-radius:3px;background:currentColor}
-.vox-recording svg{display:none}
-.vox-recording::after{content:"";width:14px;height:14px;border-radius:3px;background:currentColor}
-#voiceLens.vox-recording::after{width:22px;height:22px;border-radius:5px}
-.round:active,#menu button:active{transform:scale(.94);background-color:var(--press)}
-#send:active{background:none}
-#send:active::before{filter:brightness(.91)}
+#plus.stop-voice::after{content:"";width:13px;height:13px;border-radius:3px;background:currentColor}
 
 /* One stationary, readable copy of each label, even during a drag. */
 .nav{
   position:relative;height:58px;border-radius:99px;touch-action:none;user-select:none;
   -webkit-user-select:none;cursor:grab;isolation:isolate;
-  color:#e8eaed;--nav-active:#ff93a0;--nav-icon:20px;--nav-label:11px;
+  color:#e8eaed;--nav-active:#ff6577;--nav-icon:20px;--nav-label:10px;
 }
 .nav:active{cursor:grabbing}
 .nav-glass-layer,.nav-bg{position:absolute;left:0;top:-16px;pointer-events:none}
-.nav-glass-layer{background:rgba(30,34,41,.79)}
-.nav:not(.moving) .nav-glass-layer{-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-.vox-native-screen .nav .nav-glass-layer{-webkit-backdrop-filter:none;backdrop-filter:none}
-.light-backdrop .nav-glass-layer{background:rgba(15,18,24,.87)}
+.nav-glass-layer{background:var(--dock-glass)}
 .light-backdrop .nav{--nav-active:#ffacb4}
 @supports not (clip-path:path('M0 0 H10 V10 Z')){
   .nav-glass-layer{top:0;height:100%!important;border-radius:inherit}
@@ -140,11 +135,6 @@ body.tray-open .feed{--dock-space:calc(212px + env(safe-area-inset-bottom))}
 }
 .items svg{width:calc(var(--nav-icon) * var(--icon-scale,1));height:calc(var(--nav-icon) * var(--icon-scale,1));transition:transform .15s var(--ease)}
 .items.base button.act{color:var(--nav-active)}
-.items.base button::before{
-  content:"";position:absolute;inset:5px 3px;max-width:84px;margin:auto;z-index:-1;
-  background:rgba(255,255,255,.085);border-radius:inherit;opacity:0;transition:opacity .16s;
-}
-.nav:not(.moving) button.act::before{opacity:1}
 .nav.moving .act svg{transform:scale(1.12)}
 .lens{
   position:absolute;z-index:2;left:0;top:-7px;width:72px;height:72px;border-radius:50%;
@@ -154,14 +144,13 @@ body.tray-open .feed{--dock-space:calc(212px + env(safe-area-inset-bottom))}
 }
 .nav.moving .lens{opacity:1;transition-duration:.09s}
 #more{
-  width:210px;max-width:100%;align-self:center;height:48px;--nav-icon:18px;--nav-label:10px;
+  width:100%;max-width:460px;align-self:center;height:48px;--nav-icon:18px;--nav-label:10px;
   opacity:0;visibility:hidden;pointer-events:none;transform:translateY(8px);
   transition:opacity .16s,visibility .16s,transform .2s var(--ease);
 }
 #more.open{opacity:1;visibility:visible;pointer-events:auto;transform:none}
 #more .items{height:48px}
 #more .lens{width:58px;height:58px;top:-5px}
-#more button::before{inset:4px 3px}
 @media(max-width:360px){.nav{--nav-label:10px}}
 @media(max-width:319px){.dock{left:10px;right:10px}.nav{--nav-label:9px}}
 
@@ -285,11 +274,11 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
 
 @media (prefers-reduced-motion:reduce){
   .app *,.app *::before,.app *::after{transition:none!important;animation:none!important}
-  .round:active,#menu button:active,#voiceLens:active,.nav.moving .act svg{transform:none}
+  .round:active::before,.nav.moving .act svg{transform:none}
 }
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more){
-  .nav .nav-glass-layer,#side,.composer,#burger,#voiceLens:not(.vox-recording){background:#1b1e24!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
-  .nav button.act::before{box-shadow:inset 0 0 0 2px currentColor}
+  .nav .nav-glass-layer,#side,.composer,#burger{background:#1b1e24!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  .nav button.act{text-decoration:underline;text-underline-offset:2px}
 }
 
 
@@ -330,7 +319,7 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
 
   .feed{
     --header:0px;
-    --dock-space:154px;
+    --dock-space:148px;
     padding:36px 28px 26px;
   }
   .feed-inner{
@@ -358,20 +347,15 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
     width:460px;max-width:100%;
     align-self:center;
   }
-  #more{
-    width:240px;
-  }
+  #more{max-width:min(460px,100%)}
 
   #toast{left:314px;right:14px;max-width:calc(100% - 360px)}
   .feed{min-width:0}
-  body.tray-open .feed{--dock-space:214px;padding-bottom:14px}
 }
 
 @media (hover:hover) {
-  .round:hover,#menu button:hover,.wide:hover,.back:hover,.chat:hover,.del:hover{background:var(--press)}
-  #send:hover{background:none}
-  #send:hover::before{filter:brightness(1.08)}
-  #menu button.vox-recording:hover{background:#953c49}
+  #menu button:hover,.wide:hover,.back:hover,.chat:hover,.del:hover{background:var(--press)}
+  .round:hover::before{background:#ffffff26}
   .items.base button:not(.act):hover{color:white}
 }
 </style>
@@ -411,11 +395,6 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
 </nav>
 <div class="feed">
   <div class="feed-inner" id="feedInner" role="log" aria-label="Сообщения"></div>
-  <div class="voice-start">
-    <button id="voiceLens" aria-label="Начать голосовой ввод" aria-pressed="false" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>
-    </button>
-  </div>
 </div>
 <div id="toast" role="status"></div>
 <div class="dock">
@@ -499,14 +478,18 @@ function makeNav(nav, onPick) {
       <linearGradient id="${uid}_base_edge" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="rgba(255,255,255,.28)"/><stop offset="40%" stop-color="rgba(255,255,255,.06)"/><stop offset="100%" stop-color="rgba(255,255,255,.16)"/>
       </linearGradient>
+      <linearGradient id="${uid}_rim" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#82d2ff" stop-opacity=".34"/><stop offset=".35" stop-color="#fff" stop-opacity=".06"/><stop offset="1" stop-color="#ff6ebe" stop-opacity=".32"/>
+      </linearGradient>
     </defs>
-    <path fill="none" stroke="url(#${uid}_base_edge)" stroke-width="1"/></svg>
+    <path fill="none" stroke="url(#${uid}_base_edge)" stroke-width="1"/>
+    <path fill="none" stroke="url(#${uid}_rim)" stroke-width="1.35" opacity=".35"/></svg>
     <div class="items base"></div>
     <div class="lens" aria-hidden="true"></div>`;
   const glass = nav.querySelector('.nav-glass-layer');
   const edge = nav.querySelector('.nav-bg');
   const lens = nav.querySelector('.lens');
-  const outline = edge.querySelector('path');
+  const outlines = edge.querySelectorAll('path');
   const base = nav.querySelector('.base');
   const items = base.children;
   let current = 0, pointer = null, frame = 0, previousTime = 0, wheelTimer = 0;
@@ -523,7 +506,7 @@ function makeNav(nav, onPick) {
     const amplitude = (small ? 7.5 : 8.5) * swell * (1 - stretch * .35);
     const path = capsulePath(width, height, pad, x, amplitude, (small ? 24 : 31) * (1 + stretch * 1.2));
     glass.style.clipPath = `path('${path}')`;
-    outline.setAttribute('d', path);
+    for (const outline of outlines) outline.setAttribute('d', path);
     const room = 2 * (Math.min(x, width - x) + edgeInset - 1) / diameter;
     lens.style.transform = `translateX(${x - diameter/2}px) scale(${Math.min(room, 1 + stretch)},${1 - stretch * .5})`;
   }
@@ -770,34 +753,44 @@ document.addEventListener('keydown',e=>{
 
 /* Меню плюса без кнопок Фото и Камера */
 const actions=[['mic','Голосовой ввод'],['file','Файл'],['smart','Модель ИИ']];
-$('menu').innerHTML=actions.map(([k,t])=>`<button data-k="${k}" aria-label="${t}" title="${t}">${svg(k)}</button>`).join('');
+$('menu').innerHTML=actions.map(([k,t])=>`<button data-k="${k}" aria-label="${t}" title="${t}">${svg(k)}<span>${t}</span></button>`).join('');
 function updateVoiceStop() {
   const open = document.body.classList.contains('menu-open');
-  const stop = !open && document.body.classList.contains('listening') && !$('voiceLens').getClientRects().length;
+  const stop = !open && document.body.classList.contains('listening');
+  $('text').placeholder = stop ? 'Слушаю…' : 'Спросите VOX';
   $('plus').classList.toggle('stop-voice', stop);
   $('plus').setAttribute('aria-label', open ? 'Закрыть меню' : stop ? 'Остановить голосовой ввод' : 'Добавить');
 }
 const menu=open=>{
-  if (open && $('more').classList.contains('open')) showMore(false);
+  if (open) {
+    if ($('more').classList.contains('open')) showMore(false);
+    $('text').blur();
+  }
   if (!open && $('menu').contains(document.activeElement)) $('plus').focus({preventScroll:true});
   document.body.classList.toggle('menu-open',open);
   $('menu').classList.toggle('open',open);
   $('plus').setAttribute('aria-expanded', String(open));
+  $('menu').inert = !open;
   updateVoiceStop();
 };
-$('plus').onclick=()=>{
+$('menu').inert = true;
+$('plus').onclick=event=>{
   if ($('plus').classList.contains('stop-voice')) {
     window.VOX?.startVoice();
     return;
   }
-  menu(!$('menu').classList.contains('open'));
+  const opening = !$('menu').classList.contains('open');
+  menu(opening);
+  if (opening && event.detail === 0) $('menu').querySelector('button:not([hidden])')?.focus({preventScroll:true});
 };
-document.addEventListener('pointerdown',e=>{if($('menu').classList.contains('open') && !e.target.closest('#menu,#plus'))menu(false)});
+document.addEventListener('pointerdown',e=>{
+  if ($('menu').classList.contains('open') && !e.target.closest('#menu,#plus')) menu(false);
+  if ($('more').classList.contains('open') && !e.target.closest('.dock')) showMore(false);
+});
 const sync=()=>{
   const value=$('text').value;
   $('send').hidden=!value.trim();
   $('clear').hidden=!value;
-  document.body.classList.toggle('has-draft',!!value);
 };
 $('clear').onpointerdown=e=>e.preventDefault();$('clear').onclick=()=>{$('text').value='';sync();$('text').focus()};
 $('text').oninput=sync;

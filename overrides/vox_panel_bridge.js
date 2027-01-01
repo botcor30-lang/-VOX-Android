@@ -109,14 +109,13 @@
     const fontScale = Math.min(145, Math.max(75, style.fontScale || 100)) / 100;
     set('message-size', textScale * fontScale === 1 ? '' : Math.max(12, 15 * textScale * fontScale) + 'px');
     set('drawer-font', Math.max(13, 15 * fontScale) + 'px');
-    set('editor-size', Math.max(16, 16 * fontScale) + 'px');
+    set('editor-size', Math.max(15, 15 * fontScale) + 'px');
     set('message-style', style.fontStyle & 2 ? 'italic' : '');
     set('message-weight', style.fontStyle & 1 ? '700' : '');
     set('icon-scale', String(Math.min(140, Math.max(70, style.buttonScale || 100)) / 100));
     document.body.classList.toggle('static-ui', style.animations === false);
     document.body.classList.toggle('light-backdrop', !!style.lightBackdrop || !!$('app').style.backgroundImage);
     const hidden = Array.isArray(style.hidden) ? style.hidden : [];
-    $('voiceLens').hidden = hidden.includes('mic') || typeof api()?.startVoice !== 'function';
     document.body.classList.toggle('hide-send', hidden.includes('send'));
     for (const button of $('menu').children) {
       button.hidden = hidden.includes(button.dataset.k === 'smart' ? 'model' : button.dataset.k);
@@ -179,19 +178,12 @@
     }
     window.voxApplyStyle();
   };
-  $('voiceLens').onclick = () => api()?.startVoice();
   window.voxVoiceState = active => {
     const body = document.body;
     // Recognition reports volume on every sample. Repaint only on state changes.
     if (body.classList.contains('listening') === !!active) return;
     body.classList.toggle('listening', !!active);
-    const button = $('menu') && $('menu').querySelector('[data-k="mic"]');
-    if (!button) return;
-    for (const control of [button, $('voiceLens')]) {
-      control.classList.toggle('vox-recording', !!active);
-      control.setAttribute('aria-pressed', String(!!active));
-      control.setAttribute('aria-label', active ? 'Остановить голосовой ввод' : 'Голосовой ввод');
-    }
+    if (active) menu(false);
     updateVoiceStop();
   };
   window.voxBeginThinking = () => {
@@ -489,15 +481,12 @@
     const button = event.target.closest('button');
     if (!button) return;
     const action = button.dataset.k;
-    // Keep the microphone action visible while listening; it also remains the
-    // persistent stop control until the user closes the composer menu.
+    menu(false);
     if (action === 'mic') {
-      menu(true);
       if (api()) api().startVoice();
       else toast('VOX недоступен');
       return;
     }
-    menu(false);
     if (!api()) return toast('VOX недоступен');
     if (action === 'smart') api().showModels();
     else if (action === 'file') $('file').click();

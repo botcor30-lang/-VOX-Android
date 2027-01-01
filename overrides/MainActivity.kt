@@ -1203,7 +1203,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         addView(descriptionRow(item.optString("text"), "${item.optInt("duration")} мин · $priority"),
                             LinearLayout.LayoutParams(0,-2,1f))
                     },fullLp())
-                    if (i < data.length()-1) list.addView(dividerLine(),fullLp())
+                    if (i < data.length()-1) list.addView(dividerLine())
                 }
             }
         }
@@ -1545,7 +1545,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private data class ChainLibraryTemplate(val category: String, val title: String, val description: String, val steps: List<String>)
 
     private fun chainLibraryTemplates(): List<ChainLibraryTemplate> = listOf(
-        ChainLibraryTemplate("study", "Фокус на учёбе", "Тихий режим, таймер и учебные материалы", listOf("открой календарь", "таймер: 25 минут")),
+        ChainLibraryTemplate("study", "Фокус на учёбе", "Открывает календарь и устанавливает таймер на 25 минут", listOf("открой календарь", "таймер: 25 минут")),
         ChainLibraryTemplate("study", "Перерыв", "Таймер короткого отдыха", listOf("таймер: 15 минут")),
         ChainLibraryTemplate("study", "Подготовка к контрольной", "Открывает планы и помогает начать подготовку", listOf("проверка планов", "открой заметки")),
         ChainLibraryTemplate("games", "Игровой запуск", "Открывает выбранную игру или игровой лаунчер", listOf("открой игры")),
@@ -1771,8 +1771,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 }
                             }, LinearLayout.LayoutParams(dp(48),dp(48)))
                         })
-                        val flowScroll = HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(12), 0, dp(8)) }
-                        val flow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        val sideBySide = steps.length() == 2 && resources.configuration.screenWidthDp >= 360 &&
+                            resources.configuration.fontScale * prefs.getInt("font_scale",100) <= 120f
+                        val flow = LinearLayout(this@MainActivity).apply {
+                            orientation = if (sideBySide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+                            gravity = Gravity.CENTER
+                        }
                         for (j in 0 until steps.length()) {
                             val command = steps.optString(j)
                             val done = j < completed
@@ -1787,16 +1791,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 addView(label(chainNodeTitle(command, j), 15f, white, true).apply { setPadding(0, dp(6), 0, dp(4)) })
                                 addView(label(if (failed) progress.optString("error", "Ошибка") else if (done) "Выполнено" else if (active) progress.optString("activity", "Выполняется") else "Ожидает", 13f, tint))
                             }
-                            val width = (resources.configuration.screenWidthDp - 112).coerceIn(156,224)
-                            flow.addView(node, LinearLayout.LayoutParams(dp(width), -2))
+                            flow.addView(node, if (sideBySide) LinearLayout.LayoutParams(0,-2,1f) else fullLp())
                             if (j < steps.length() - 1) {
-                                val running = active
-                                flow.addView(ChainDropConnector(this@MainActivity, running, if (done || active) chainAccent() else tuneColor(chainPalette().symbol)),
-                                    LinearLayout.LayoutParams(dp(34), dp(30)))
+                                val link = ChainDropConnector(this@MainActivity, active, if (done || active) chainAccent() else muted)
+                                if (!sideBySide) link.rotation = 90f
+                                val span = dp(if (sideBySide) 28 else 22)
+                                flow.addView(link, LinearLayout.LayoutParams(span,span))
                             }
                         }
-                        flowScroll.addView(flow)
-                        addView(flowScroll, fullLp())
+                        addView(flow, fullLp(top=12,bottom=8))
                         val actions = LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             addView(actionChip("Запустить") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
@@ -2063,7 +2066,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }, fullLp(bottom = 8))
             }
         }
-        body.addView(dividerLine(), fullLp(top = 8, bottom = 10))
+        body.addView(dividerLine(8,10))
         body.addView(sectionLabel("Выполненные команды"))
         val entries = prefs.getString("history", "")?.lines()?.filter { it.isNotBlank() } ?: emptyList()
         if (entries.isEmpty()) body.addView(label("Здесь появятся выполненные команды.", 12f, muted))
@@ -3874,7 +3877,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(4), dp(14), dp(4), dp(8))
                 }
-                if (index > 0) results.addView(dividerLine(), LinearLayout.LayoutParams(-1, 1))
+                if (index > 0) results.addView(dividerLine())
                 val status = when {
                     selected -> "Выбрана"
                     installed -> "Установлена"
@@ -5201,7 +5204,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun dividerLine(): View = View(this).apply { setBackgroundColor(Color.argb(55,255,255,255)) }
+    private fun dividerLine(top: Int = 0, bottom: Int = 0) = View(this).apply {
+        // An empty View with WRAP_CONTENT inside a ScrollView can fill the viewport.
+        layoutParams = fullLp(top,bottom).apply { height = 1 }
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setBackgroundColor(Color.argb(55,255,255,255))
+    }
 
     private fun showVoiceSettings() {
         currentTab = "voice"
