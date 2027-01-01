@@ -59,10 +59,9 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .feed p.me{margin-left:auto;background:var(--user-bubble,#285fc7);color:var(--user-ink,white)}
 .dock{
   position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));
-  /* Keep the moving controls in one composited layer when Android resizes
-     the transparent WebView for the IME. The tray and input share a row. */
+  /* Share a single row without stacking the menu above the draft. */
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 58px;
-  gap:14px;z-index:5;pointer-events:none;transform:translateZ(0);
+  gap:14px;z-index:5;pointer-events:none;
 }
 #inputRow,#more{grid-area:1/1}
 #main{grid-area:2/1;justify-self:center;width:100%}
@@ -71,8 +70,11 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .vox-native-screen #inputRow,.tray-open #inputRow{display:none}
 .composer{
   position:relative;display:flex;align-items:center;height:50px;padding:0 2px;
-  border-radius:25px;background:var(--field-glass);isolation:isolate;
-  box-shadow:inset 0 1px 1px #ffffff38,inset 0 -1px 2px #ffffff0f,0 8px 22px #0003;
+  /* Bound the input's paint to its own surface. In a transparent Android
+     WebView a shared layer with a large outer shadow can repeat edge tiles. */
+  border-radius:25px;background:var(--field-glass);isolation:isolate;overflow:hidden;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  box-shadow:inset 0 1px 1px #ffffff38,inset 0 -1px 2px #ffffff0f;
 }
 .composer::before,.round::before{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
@@ -94,6 +96,8 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   box-shadow:inset 0 1px 1px #ffffff3d,inset 0 0 0 1px #ffffff16,0 4px 10px #0003;
   transition:transform .14s var(--ease),background .14s;
 }
+#clear::before{inset:6px 2px 6px 6px}
+#clear svg{position:relative;left:2px}
 .round:active::before{transform:scale(.92);background:#ffffff30}
 .composer svg{width:20px;height:20px;transition:transform .16s var(--ease)}
 #plus[aria-expanded=true] svg{transform:rotate(45deg)}
@@ -113,7 +117,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   min-height:var(--tap);font-size:15px;line-height:1.35;border-radius:14px;
 }
 #menu button:active{background:var(--press)}
-#menu button svg{color:var(--secondary);flex:none}
+#menu button svg{width:20px;height:20px;color:var(--secondary);flex:none}
 #plus.stop-voice{color:#ff93a0}
 #plus.stop-voice svg{display:none}
 #plus.stop-voice::after{content:"";width:13px;height:13px;border-radius:3px;background:currentColor}
@@ -127,6 +131,9 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .nav:active{cursor:grabbing}
 .nav-glass-layer,.nav-bg{position:absolute;left:0;top:-16px;pointer-events:none}
 .nav-glass-layer{background:var(--dock-glass)}
+body:not(.vox-native-screen) .nav:not(.moving) .nav-glass-layer{
+  -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)
+}
 .light-backdrop .nav{--nav-active:#ffacb4}
 @supports not (clip-path:path('M0 0 H10 V10 Z')){
   .nav-glass-layer{top:0;height:100%!important;border-radius:inherit}
@@ -407,11 +414,11 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
 <div id="inputRow" style="position:relative">
 <div class="composer glass" id="composer">
 <button class="round" id="plus" aria-label="Добавить" aria-controls="menu" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-<div id="menu" role="group" aria-label="Действия с сообщением"></div>
 <input id="text" enterkeyhint="send" placeholder="Спросите VOX" aria-label="Сообщение">
 <button class="round" id="clear" aria-label="Стереть текст" hidden><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
 <button class="round" id="send" aria-label="Отправить" hidden><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
 </div>
+<div id="menu" role="group" aria-label="Действия с сообщением"></div>
 </div>
 <div class="nav glass" id="main" role="navigation" aria-label="Разделы VOX"></div>
 </div>
