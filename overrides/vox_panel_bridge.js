@@ -18,7 +18,7 @@
     if (!field) return;
     field.value = String(value == null ? '' : value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
-    field.focus();
+    if (!document.body.classList.contains('listening')) field.focus();
   };
 
   // Native screens are drawn above the WebView. Hide only the chat feed,
@@ -45,6 +45,7 @@
   $('drawerShade').onclick = () => setDrawer(false);
 
   function setDrawer(open) {
+    const restoring = !open && $('side').contains(document.activeElement);
     if (open) {
       menu(false);
       if ($('more').classList.contains('open')) showMore(false);
@@ -60,6 +61,9 @@
     homeMenu.setAttribute('aria-label', open ? 'Закрыть чаты' : 'Открыть чаты');
     document.querySelector('.dock').inert = open;
     document.querySelector('.feed').inert = open;
+    if (restoring && innerWidth < 820 && !document.body.classList.contains('vox-native-screen')) {
+      homeMenu.focus({preventScroll:true});
+    }
     if (open) refreshChats();
   }
 
@@ -105,12 +109,14 @@
     const fontScale = Math.min(145, Math.max(75, style.fontScale || 100)) / 100;
     set('message-size', textScale * fontScale === 1 ? '' : Math.max(12, 15 * textScale * fontScale) + 'px');
     set('drawer-font', Math.max(13, 15 * fontScale) + 'px');
+    set('editor-size', Math.max(16, 16 * fontScale) + 'px');
     set('message-style', style.fontStyle & 2 ? 'italic' : '');
     set('message-weight', style.fontStyle & 1 ? '700' : '');
     set('icon-scale', String(Math.min(140, Math.max(70, style.buttonScale || 100)) / 100));
     document.body.classList.toggle('static-ui', style.animations === false);
     document.body.classList.toggle('light-backdrop', !!style.lightBackdrop || !!$('app').style.backgroundImage);
     const hidden = Array.isArray(style.hidden) ? style.hidden : [];
+    $('voiceLens').hidden = hidden.includes('mic') || typeof api()?.startVoice !== 'function';
     document.body.classList.toggle('hide-send', hidden.includes('send'));
     for (const button of $('menu').children) {
       button.hidden = hidden.includes(button.dataset.k === 'smart' ? 'model' : button.dataset.k);
@@ -142,10 +148,26 @@
     syncRoute(active, tab);
     mainCtrl.resizeIfNeeded();
   };
+  const feedViewport = document.querySelector('.feed');
+  let readingLatest = true;
+  feedViewport.addEventListener('scroll', () => {
+    readingLatest = feedViewport.scrollHeight - feedViewport.scrollTop - feedViewport.clientHeight < 90;
+  }, {passive:true});
+  addEventListener('resize', () => {
+    if (readingLatest) feedViewport.scrollTop = feedViewport.scrollHeight;
+    if (document.body.classList.contains('listening')) updateVoiceStop();
+  });
   $('text').addEventListener('focus', () => {
+    document.body.classList.add('is-writing');
+    updateVoiceStop();
+    if ($('more').classList.contains('open')) showMore(false);
     const feed = document.querySelector('.feed');
     if (feed.scrollHeight - feed.scrollTop - feed.clientHeight < 90)
       requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
+  });
+  $('text').addEventListener('blur', () => {
+    document.body.classList.remove('is-writing');
+    updateVoiceStop();
   });
   window.voxBackdropChanged = () => {
     document.documentElement.style.background = 'transparent';
@@ -157,12 +179,20 @@
     }
     window.voxApplyStyle();
   };
+  $('voiceLens').onclick = () => api()?.startVoice();
   window.voxVoiceState = active => {
+    const body = document.body;
+    // Recognition reports volume on every sample. Repaint only on state changes.
+    if (body.classList.contains('listening') === !!active) return;
+    body.classList.toggle('listening', !!active);
     const button = $('menu') && $('menu').querySelector('[data-k="mic"]');
     if (!button) return;
-    button.classList.toggle('vox-recording', !!active);
-    button.setAttribute('aria-pressed', active ? 'true' : 'false');
-    button.setAttribute('aria-label', active ? 'Остановить голосовой ввод' : 'Голосовой ввод');
+    for (const control of [button, $('voiceLens')]) {
+      control.classList.toggle('vox-recording', !!active);
+      control.setAttribute('aria-pressed', String(!!active));
+      control.setAttribute('aria-label', active ? 'Остановить голосовой ввод' : 'Голосовой ввод');
+    }
+    updateVoiceStop();
   };
   window.voxBeginThinking = () => {
     window.__voxThinking = true;
@@ -183,7 +213,7 @@
     if (scroller) scroller.scrollTop = scroller.scrollHeight;
     clearTimeout(window.__voxThinkingTimer);
     window.__voxThinkingTimer = setTimeout(() => {
-      item.remove();
+      window.voxEndThinking();
       toast('VOX не получил ответ вовремя');
     }, 90000);
   };
@@ -372,7 +402,7 @@
     const fragment = document.createDocumentFragment();
     data.forEach(item => fragment.append(chatRow(item, bin)));
     list.classList.toggle('is-empty', !data.length);
-    list.replaceChildren(data.length ? fragment : bin ? 'Корзина пуста' : 'Чатов нет');
+    list.replaceChildren(data.length ? fragment : bin ? 'Здесь появятся удалённые чаты.' : 'Нажмите «Новый чат», чтобы начать переписку.');
   }
 
   window.refreshChats = () => {
@@ -442,14 +472,14 @@
     } else {
       window.voxEndThinking();
       toast('VOX недоступен');
+      return;
     }
     $('text').value = '';
-    $('send').hidden = true;
-    $('clear').hidden = true;
+    sync();
     $('text').blur();
   };
   $('text').onkeydown = event => {
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       $('send').click();
     }
@@ -486,6 +516,7 @@
     } else if (file.type.startsWith('text/') || /\.(txt|md|json|csv|xml|html|kt|js|css|py|log)$/i.test(file.name)) {
       const reader = new FileReader();
       reader.onload = () => send(String(reader.result || ''));
+      reader.onerror = () => toast('Не удалось прочитать файл. Выберите его ещё раз.');
       reader.onerror = () => send('');
       reader.readAsText(file);
     } else send('');
@@ -537,14 +568,6 @@
     toast('Фон очищен');
   };
 
-
-  document.querySelectorAll('.card .get').forEach(button => {
-    button.onclick = () => {
-      if (api()) api().showModels();
-      else toast('Локальные модели недоступны');
-      sheet(false);
-    };
-  });
 
   try {
     const background = localStorage.getItem('vox_panel_bg');

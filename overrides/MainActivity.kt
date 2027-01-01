@@ -2,7 +2,7 @@ package com.botcore.vox
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
+import com.botcore.vox.VoxControls.Icon
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -86,6 +86,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val muted = Color.rgb(181, 188, 198)
     private val accent: Int
         get() = prefs.getInt("style_accent", Color.rgb(170, 207, 207))
+    private var controlCache: Pair<Int,VoxControls>? = null
+    private val controls: VoxControls
+        get() {
+            val color = accent
+            controlCache?.let { if (it.first == color) return it.second }
+            return VoxControls(this,color).also { controlCache = color to it }
+        }
     private lateinit var body: LinearLayout
     private lateinit var rootView: LinearLayout
     private lateinit var pageHeader: LinearLayout
@@ -181,7 +188,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         refreshHomePrompt(force = true)
         buildUi()
         handleExternalIntent(intent)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 731)
+
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -405,13 +412,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pageHeader = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(6), 0, dp(6))
-            addView(label("‹", 29f, white).apply {
-                contentDescription = "Назад"
-                gravity = Gravity.CENTER
-                isFocusable = true
-                minHeight = dp(48)
-                setOnClickListener { onBackPressed() }
-            }, LinearLayout.LayoutParams(dp(48), -2))
+            addView(controls.iconButton(Icon.BACK, "Назад") { onBackPressed() }, LinearLayout.LayoutParams(dp(48),dp(48)))
             addView(pageTitleView, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(16) })
         }
         body = LinearLayout(this).apply {
@@ -468,6 +469,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showNativeContent() {
+        if (visibleScreen != currentTab) clearFeedback.run()
         val same = visibleScreen == currentTab
         val y = if (same || pendingRestore == currentTab) scrollPositions[currentTab] ?: 0 else 0
         pendingRestore = null
@@ -482,7 +484,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val density = if (screen.startsWith("chain") || screen == "action_chains")
             prefs.getInt("chain_window_dim", 78).coerceIn(40, 95) else 92
         nativeScroll?.let { scroll ->
-            scroll.setBackgroundColor(Color.argb(density * 255 / 100, 16, 18, 22))
+            (scroll.parent as? FrameLayout)?.setBackgroundColor(Color.argb(density * 255 / 100, 16, 18, 22))
+            scroll.isVerticalFadingEdgeEnabled = true
+            scroll.setFadingEdgeLength(dp(14))
             scroll.visibility = View.VISIBLE
             body.requestFocus()
             scroll.post {
@@ -950,6 +954,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showConversation() {
+        clearFeedback.run()
         currentTab = "conversation"
         updateSnowControls()
         snowOverlay?.invalidate()
@@ -1020,12 +1025,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             generationProgressBar = bar
             progressBlock.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
-            progressBlock.addView(label(aiProgressStage, 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
+            progressBlock.addView(label(aiProgressStage, 14f, muted).apply { setPadding(0, dp(5), 0, 0) })
             body.addView(progressBlock, fullLp(bottom = 10))
         }
         val recent = currentChat().optJSONArray("messages") ?: JSONArray()
         body.addView(chatHistoryScroll(recent))
         animateScreen()
+    }
+
+    private var planDraft = ""
+
+    private fun invalidInput(field: EditText, message: String) {
+        field.requestFocus()
+        showFeedback(message)
     }
 
     private fun showPlans() {
@@ -1038,7 +1050,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val progress = label("", 16f, white, true)
         val meter = ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply {
             max = plans.size.coerceAtLeast(1)
-            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            controls.meter(this)
         }
         fun refreshCount() {
             val count = plans.count { it.optBoolean("done") }
@@ -1049,11 +1061,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(progress, fullLp(top=4))
         if (plans.isNotEmpty()) body.addView(meter, LinearLayout.LayoutParams(-1, dp(18)))
         refreshCount()
-        val field = entryField("Что нужно сделать?")
+        val field = entryField("Что нужно сделать?").apply {
+            setText(planDraft)
+            setSelection(text.length)
+            addTextChangedListener(onText { planDraft = it })
+        }
         fun submit() {
             val text = field.text.toString().trim()
-            if (text.isEmpty()) { field.error = "Введите задачу"; return }
+            if (text.isEmpty()) { invalidInput(field, "Введите задачу"); return }
             savePlan(text)
+            planDraft = ""
             showPlans()
         }
         field.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
@@ -1079,9 +1096,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val check = CheckBox(this@MainActivity).apply {
                         text = title
                         textSize = 15f * prefs.getInt("font_scale",100) / 100f
-                        buttonTintList = android.content.res.ColorStateList.valueOf(accent)
-                        minHeight = dp(54)
-                        setPadding(dp(6),dp(8),dp(5),dp(8))
+                        controls.mark(this)
                         isChecked = plan.optBoolean("done")
                     }
                     fun style(checked: Boolean) {
@@ -1306,7 +1321,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return label(title, 14f, if (selected) accent else muted, selected).apply {
             gravity = Gravity.CENTER
             isSelected = selected
-            minHeight = dp(46)
+            minHeight = dp(48)
+            isFocusable = true
+            isSingleLine = true
             setPadding(dp(13), dp(10), dp(13), dp(10))
             background = pressFill(13, if (selected) Color.argb(30,255,255,255) else Color.TRANSPARENT)
             setOnClickListener {
@@ -1321,6 +1338,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+    }
+
+    private fun chainSegments(choices: List<Pair<String, String>>) {
+        val tabs = LinearLayout(this).apply {
+            background = surfaceFill(16, Color.argb(16,255,255,255))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            choices.forEach { (name,key) ->
+                addView(chainWorkspaceTabButton(name,key), LinearLayout.LayoutParams(-2,-2,1f))
+            }
+        }
+        body.addView(HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            addView(tabs)
+            post {
+                for (i in 0 until tabs.childCount) {
+                    val child = tabs.getChildAt(i)
+                    if (child.isSelected) scrollTo((child.left + child.right - width) / 2,0)
+                }
+            }
+        }, fullLp(bottom=12))
     }
 
     private fun showChainWorkspacePopup() {
@@ -1369,7 +1407,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Color.rgb((gray+(r-gray)*saturation).toInt().coerceIn(0,255), (gray+(g-gray)*saturation).toInt().coerceIn(0,255), (gray+(b-gray)*saturation).toInt().coerceIn(0,255))
     }
 
-    private fun chainAccent(): Int = tuneChainColor(chainPalette().symbol)
+    private fun chainAccent(): Int =
+        tuneChainColor(chainPalette().symbol).takeIf { Color.luminance(it) >= .4f } ?: accent
 
     private fun chainSurfaceDrawable(radius: Int = prefs.getInt("chain_window_radius", 24)): android.graphics.drawable.Drawable {
         val palette = chainPalette()
@@ -1395,7 +1434,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = tint
             style = Paint.Style.FILL
-            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), tint)
         }
         private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(185, Color.red(palette.symbol), Color.green(palette.symbol), Color.blue(palette.symbol))
@@ -1411,8 +1449,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addUpdateListener { phase = it.animatedValue as Float; invalidate() }
         }
         init {
-            setLayerType(LAYER_TYPE_SOFTWARE, null)
-            if (running) motion.start()
+            if (running && ValueAnimator.areAnimatorsEnabled()) motion.start()
         }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -1451,10 +1488,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(15), dp(14), dp(15), dp(14))
             background = chainSurfaceDrawable(corner)
-            addView(label("ПРЕДПРОСМОТР", 9f, chainAccent(), true))
+            addView(label("Предпросмотр", 14f, chainAccent(), true))
             addView(label("Новый сценарий", 18f, white, true).apply { setPadding(0, dp(8), 0, dp(4)) })
-            addView(label("Название · шаги · сохранение", 10f, muted))
-            addView(ChainDropConnector(this@MainActivity, true, chainAccent()), LinearLayout.LayoutParams(dp(76), dp(24)).apply { topMargin = dp(12) })
+            addView(label("Название · шаги · сохранение", 14f, muted))
+            addView(ChainDropConnector(this@MainActivity, false, chainAccent()), LinearLayout.LayoutParams(dp(76), dp(24)).apply { topMargin = dp(12) })
         }
         body.addView(preview, fullLp(bottom = 14))
 
@@ -1471,7 +1508,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(tuningRow("Затемнение",dim,40,95) {
                 dim = it
                 store("dim",it)
-                nativeScroll?.setBackgroundColor(Color.argb(it*255/100,16,18,22))
+                (nativeScroll?.parent as? FrameLayout)?.setBackgroundColor(Color.argb(it*255/100,16,18,22))
             })
         }
         settingSection("Цвет и узор") {
@@ -1580,40 +1617,44 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showChainLibrary() {
-        body.addView(label("БИБЛИОТЕКА ЦЕПОЧЕК", 9f, chainAccent(), true).apply { setPadding(0, 0, 0, dp(8)) })
-        body.addView(label("Готовые наборы действий. Добавь нужные цепочки в профиль, затем активируй весь профиль одним словом.", 11f, muted).apply { setPadding(0, 0, 0, dp(12)) })
-        val categories = listOf("study", "games", "work", "phone")
-        val categoryRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        categories.forEach { key ->
-            categoryRow.addView(chainWorkspaceTabButton(chainCategoryTitle(key), "library_" + key),
-                LinearLayout.LayoutParams(-2,-2))
-        }
-        body.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(categoryRow)
-        }, fullLp(bottom = 12))
+        chainSegments(listOf("study", "games", "work", "phone").map { chainCategoryTitle(it) to "library_$it" })
         val selected = chainLibraryCategory
-        val count = (0 until loadActionChains().length()).mapNotNull { loadActionChains().optJSONObject(it) }
-            .count { it.optString("category") == selected }
-        body.addView(label("ПРОФИЛЬ «" + chainCategoryTitle(selected).uppercase(Locale("ru")) + "» · ДОБАВЛЕНО: " + count, 9f, chainAccent(), true).apply {
-            setPadding(0, 0, 0, dp(9))
-        })
-        chainLibraryTemplates().filter { it.category == selected }.forEach { template ->
-            val alreadyAdded = (0 until loadActionChains().length()).mapNotNull { loadActionChains().optJSONObject(it) }
-                .any { it.optString("template_key") == template.category + ":" + template.title }
-            body.addView(card().apply {
-                background = chainSurfaceDrawable(18)
-                setPadding(dp(13), dp(12), dp(13), dp(12))
-                addView(label(template.title, 14f, white, true))
-                addView(label(template.description, 10f, muted).apply { setPadding(0, dp(5), 0, dp(9)) })
-                addView(label("ШАГИ · " + template.steps.size, 9f, chainAccent(), true).apply { setPadding(0, 0, 0, dp(8)) })
-                addView(chainActionChip(if (alreadyAdded) "УЖЕ ДОБАВЛЕНО" else "+ ДОБАВИТЬ В ПРОФИЛЬ") {
-                    if (!alreadyAdded) addLibraryTemplate(template)
-                }.apply { isEnabled = !alreadyAdded; alpha = if (alreadyAdded) 0.5f else 1f })
-            }, fullLp(bottom = 8))
+        val saved = loadActionChains()
+        val profile = (0 until saved.length()).mapNotNull { saved.optJSONObject(it) }
+            .filter { it.optString("category") == selected }
+        val keys = profile.mapTo(mutableSetOf()) { it.optString("template_key") }
+        val name = chainCategoryTitle(selected)
+        settingSection("$name · добавлено ${profile.size}",
+            "Назовите профиль голосом. VOX выполнит добавленные в него сценарии по порядку.") {
+            chainLibraryTemplates().filter { it.category == selected }.forEach { template ->
+                val added = template.category + ":" + template.title in keys
+                addView(descriptionRow(template.title, template.description))
+                addView(label("Шагов в сценарии · ${template.steps.size}", 13f, muted))
+                addView(chainActionChip(if (added) "Уже в профиле" else "Добавить в профиль") {
+                    if (!added) addLibraryTemplate(template)
+                }.apply {
+                    isEnabled = !added
+                    if (added) setTextColor(muted)
+                }, fullLp(top=8,bottom=12))
+            }
         }
-        body.addView(label("ГОЛОСОВАЯ АКТИВАЦИЯ", 9f, chainAccent(), true).apply { setPadding(0, dp(10), 0, dp(6)) })
-        body.addView(label("Скажи просто: «учёба», «игра», «работа» или «управление телефоном». VOX выполнит все добавленные цепочки выбранного профиля по порядку.", 11f, muted))
+    }
+
+    private fun renderChainChat(target: LinearLayout, messages: JSONArray) {
+        target.removeAllViews()
+        if (messages.length() == 0) {
+            target.addView(descriptionRow("Диалог с VOX", "Задайте вопрос или выберите готовый запрос."))
+            return
+        }
+        for (i in messages.length() - 1 downTo (messages.length() - 6).coerceAtLeast(0)) {
+            val message = messages.optJSONObject(i) ?: continue
+            val isUser = message.optString("role") == "user"
+            target.addView(label(if (isUser) "Вы" else "VOX", 13f, if (isUser) muted else accent, true),
+                fullLp(top=12, bottom=4))
+            target.addView(label(message.optString("text"), 15f, white).apply {
+                setTextIsSelectable(true)
+            }, fullLp(bottom=4))
+        }
     }
 
     private fun showActionChains() {
@@ -1625,21 +1666,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         showNativeContent()
         body.removeAllViews()
         val green = accent
-        val tabs = LinearLayout(this).apply {
-            listOf("Сценарии" to "workflows","Библиотека" to "library","Интеграции" to "integrations","ИИ" to "assistant").forEach {
-                addView(chainWorkspaceTabButton(it.first,it.second), LinearLayout.LayoutParams(-2,-2))
-            }
-        }
-        body.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(tabs)
-            post {
-                for (i in 0 until tabs.childCount) {
-                    val child = tabs.getChildAt(i)
-                    if (child.isSelected) scrollTo((child.left + child.right - width) / 2,0)
-                }
-            }
-        }, fullLp(bottom=10))
+        chainSegments(listOf("Сценарии" to "workflows", "Библиотека" to "library",
+            "Интеграции" to "integrations", "ИИ" to "assistant"))
         body.addView(LinearLayout(this).apply {
             addView(actionChip("Разделы") { showChainWorkspacePopup() }, LinearLayout.LayoutParams(0,-2,1f).apply { rightMargin = dp(4) })
             addView(actionChip("Оформление") {
@@ -1655,63 +1683,46 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 showChainLibrary()
             }
             chainWorkspaceTab == "integrations" -> {
-                body.addView(label("ВСТРОЕННЫЕ ИНСТРУМЕНТЫ", 9f, green, true).apply { setPadding(0, 0, 0, dp(9)) })
-                val rows = listOf(
-                    listOf(Triple("✈", "Telegram", "Открытие приложения и подготовка сообщений"), Triple("◷", "Календарь", "Переход к календарю устройства")),
-                    listOf(Triple("▤", "Планы и задачи", "Локальные планы VOX и напоминания"), Triple("⌕", "Поиск", "Поиск информации через браузер")),
-                    listOf(Triple("▣", "Файлы", "Выбор и открытие файлов на телефоне"), Triple("◉", "Локальный AI", "Обработка запросов на устройстве")),
-                    listOf(Triple("⌁", "Wi-Fi", "Переход к системным настройкам"), Triple("♫", "Музыка", "Открытие мультимедиа"))
-                )
-                rows.forEach { pair ->
-                    pair.forEach { item ->
-                        val action: () -> Unit = when (item.second) {
-                            "Telegram" -> ({ execute("открой Telegram") })
-                            "Календарь" -> ({ execute("открой календарь") })
-                            "Планы и задачи" -> ({ pushCurrentNativeScreen(); showPlans() })
-                            "Поиск" -> ({ execute("найди информацию в интернете") })
-                            "Файлы" -> ({ execute("открой файлы") })
-                            "Локальный AI" -> ({ chainWorkspaceTab = "assistant"; pushCurrentNativeScreen(); showActionChains() })
-                            "Wi-Fi" -> ({ openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi") })
-                            else -> ({ execute("открой музыку") })
-                        }
-                        body.addView(settingAction(item.second,item.third,action))
-                    }
+                settingSection("Встроенные инструменты",
+                    "VOX открывает приложения и настройки телефона. Сторонние аккаунты подключаются отдельно.") {
+                    addView(settingAction("Telegram", "Открыть приложение и подготовить сообщение") { execute("открой Telegram") })
+                    addView(settingAction("Календарь", "Открыть календарь устройства") { execute("открой календарь") })
+                    addView(settingAction("Планы и задачи", "Планы VOX и напоминания") { pushCurrentNativeScreen(); showPlans() })
+                    addView(settingAction("Поиск", "Найти информацию через браузер") { execute("найди информацию в интернете") })
+                    addView(settingAction("Файлы", "Выбрать файл на телефоне") { execute("открой файлы") })
+                    addView(settingAction("Локальный ИИ", "Обработка запросов на устройстве") {
+                        pushCurrentNativeScreen()
+                        chainWorkspaceTab = "assistant"
+                        showActionChains()
+                    })
+                    addView(settingAction("Wi-Fi", "Перейти к настройкам сети") { openSettings(Settings.ACTION_WIFI_SETTINGS, "Открываю Wi-Fi") })
+                    addView(settingAction("Музыка", "Открыть проигрыватель") { execute("открой музыку") })
                 }
-                body.addView(label("Это встроенные возможности Android и VOX. Внешние аккаунты не подключаются автоматически.", 10f, muted).apply { setPadding(0, dp(5), 0, 0) })
             }
             chainWorkspaceTab == "assistant" -> {
+                val input = entryField("Вопрос или команда VOX")
+                fun submitQuestion() {
+                    val query = input.text.toString().trim()
+                    if (query.isBlank()) return invalidInput(input, "Введите команду")
+                    input.text.clear()
+                    execute(query)
+                }
+                input.imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                input.setOnEditorActionListener { _, id, _ ->
+                    if (id == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { submitQuestion(); true } else false
+                }
+                body.addView(input,fullLp(bottom=8))
+                body.addView(primaryAction("Отправить") { submitQuestion() },fullLp(bottom=8))
                 body.addView(LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = chainSurfaceDrawable(20)
-                    setPadding(dp(14), dp(14), dp(14), dp(14))
-                    val input = entryField("Вопрос или команда VOX")
-                    addView(input,fullLp(bottom=6))
-                    addView(actionChip("Отправить") {
-                        val query = input.text.toString().trim()
-                        if (query.isNotBlank()) { input.text.clear(); execute(query) }
-                        else input.error = "Введите команду"
-                    },fullLp(bottom=14))
-                    val messages = currentChat().optJSONArray("messages") ?: JSONArray()
-                    val from = (messages.length() - 6).coerceAtLeast(0)
-                    for (i in from until messages.length()) {
-                        val msg = messages.optJSONObject(i) ?: continue
-                        val isUser = msg.optString("role") == "user"
-                        addView(TextView(this@MainActivity).apply {
-                            text = msg.optString("text")
-                            textSize = 11f
-                            setTextColor(white)
-                            setPadding(dp(11), dp(9), dp(11), dp(9))
-                            background = GradientDrawable().apply {
-                                cornerRadius = dp(14).toFloat()
-                                setColor(if (isUser) Color.rgb(27, 65, 45) else Color.rgb(34, 43, 39))
-                            }
-                        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7); leftMargin = if (isUser) dp(32) else 0; rightMargin = if (isUser) 0 else dp(32) })
-                    }
-                    addView(label("БЫСТРЫЕ ЗАПРОСЫ", 9f, green, true).apply { setPadding(0, dp(9), 0, dp(7)) })
+                    tag = "chain_messages"
+                    renderChainChat(this, currentChat().optJSONArray("messages") ?: JSONArray())
+                }, fullLp(bottom=8))
+                settingSection("Быстрые запросы") {
                     listOf("Суммируй мои планы", "Помоги разобрать задачи", "Придумай сценарий автоматизации").forEach { prompt ->
-                        addView(chainActionChip(prompt) { execute(prompt) }, fullLp(bottom = 6))
+                        addView(settingAction(prompt) { execute(prompt) })
                     }
-                }, fullLp())
+                }
             }
             else -> {
                 val chains = loadActionChains()
@@ -1737,16 +1748,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             gravity = Gravity.CENTER_VERTICAL
                             addView(LinearLayout(this@MainActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                addView(label(chain.optString("title", "Workflow"), 15f, white, true))
+                                addView(label(chain.optString("title", "Сценарий"), 17f, white, true))
                                 val state = when {
                                     sameRun && progress.optString("state") == "completed" -> "Завершено"
                                     sameRun && progress.optString("state") == "running" -> "Выполняется"
                                     sameRun && progress.optString("state") == "failed" -> "Ошибка выполнения"
                                     else -> "Готов к запуску"
                                 }
-                                addView(label("${steps.length()} узлов · $state", 9f, green).apply { setPadding(0, dp(3), 0, 0) })
+                                addView(label("Шагов · ${steps.length()}   $state", 14f, green).apply { setPadding(0, dp(3), 0, 0) })
                             }, LinearLayout.LayoutParams(0, -2, 1f))
-                            addView(label("⋯", 23f, muted).apply { setPadding(dp(8), dp(4), dp(4), dp(4)); setOnClickListener { editActionChainDialog(chain) } })
+                            addView(controls.iconButton(Icon.MENU,"Действия со сценарием") {
+                                showChoices(chain.optString("title"), listOf("Изменить", "Запустить"), -1) {
+                                    if (it == 0) editActionChainDialog(chain) else runActionChain(chain)
+                                }
+                            }, LinearLayout.LayoutParams(dp(48),dp(48)))
                         })
                         val flowScroll = HorizontalScrollView(this@MainActivity).apply { isHorizontalScrollBarEnabled = false; setPadding(0, dp(12), 0, dp(8)) }
                         val flow = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -1755,22 +1770,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             val done = j < completed
                             val failed = j == failedIndex
                             val active = j == activeIndex
-                            val tint = if (failed) Color.rgb(255, 119, 105) else if (done || active) green else Color.rgb(117, 139, 126)
+                            val tint = if (failed) controls.danger else if (done || active) green else muted
                             val node = LinearLayout(this@MainActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                background = GradientDrawable().apply {
-                                    cornerRadius = dp(14).toFloat()
-                                    setColor(if (done) Color.rgb(20, 63, 39) else if (active) Color.rgb(27, 69, 44) else Color.rgb(28, 33, 33))
-                                    setStroke(dp(1), tint)
-                                }
-                                setPadding(dp(10), dp(10), dp(10), dp(10))
-                                addView(label(if (done) "✓" else if (failed) "!" else if (active) "●" else "0${j + 1}", 10f, tint, true))
-                                addView(label(chainNodeTitle(command, j), 11f, white, true).apply { setPadding(0, dp(7), 0, dp(4)) })
-                                addView(label(if (failed) progress.optString("error", "Ошибка") else if (done) "Выполнено" else if (active) progress.optString("activity", "Выполняется") else "Ожидает", 8f, tint))
+                                background = surfaceFill(13, Color.argb(if (active) 38 else 16,255,255,255))
+                                setPadding(dp(12), dp(12), dp(12), dp(12))
+                                addView(label("Шаг ${j + 1}", 13f, tint, true))
+                                addView(label(chainNodeTitle(command, j), 15f, white, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+                                addView(label(if (failed) progress.optString("error", "Ошибка") else if (done) "Выполнено" else if (active) progress.optString("activity", "Выполняется") else "Ожидает", 13f, tint))
                             }
-                            flow.addView(node, LinearLayout.LayoutParams(dp(156), -2))
+                            val width = (resources.configuration.screenWidthDp - 112).coerceIn(156,224)
+                            flow.addView(node, LinearLayout.LayoutParams(dp(width), -2))
                             if (j < steps.length() - 1) {
-                                val running = sameRun && progress.optString("state") == "running"
+                                val running = active
                                 flow.addView(ChainDropConnector(this@MainActivity, running, if (done || active) chainAccent() else tuneColor(chainPalette().symbol)),
                                     LinearLayout.LayoutParams(dp(34), dp(30)))
                             }
@@ -1779,8 +1791,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         addView(flowScroll, fullLp())
                         val actions = LinearLayout(this@MainActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
-                            addView(actionChip("▶ ЗАПУСТИТЬ") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
-                            addView(actionChip("ИЗМЕНИТЬ") { editActionChainDialog(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+                            addView(actionChip("Запустить") { runActionChain(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+                            addView(actionChip("Изменить") { editActionChainDialog(chain) }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
                         }
                         addView(actions, fullLp(top = 5))
                     }, fullLp(bottom = 10))
@@ -1803,11 +1815,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val stepsField = EditText(this).apply {
             hint = "проверка системы\nпроверка планов\nплан: проверить задачи\nскажи: доброе утро\nвремя\nтаймер: 25 минут\nоткрой приложение: Telegram"
-            setTextColor(white); setHintTextColor(muted); textSize = 13f
+            setTextColor(white); setHintTextColor(muted); textSize = 15f
             minLines = 7; maxLines = 12; gravity = Gravity.TOP
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-            background = surfaceFill(13, Color.rgb(40,44,51))
+            background = controls.field()
             setPadding(dp(14), dp(12), dp(14), dp(12))
             val oldSteps = existing?.optJSONArray("steps")
             if (oldSteps != null) setText((0 until oldSteps.length()).joinToString("\n") { oldSteps.optString(it) })
@@ -1816,15 +1828,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(titleField, fullLp(bottom = 8))
         body.addView(sectionLabel("Шаги сценария"))
         body.addView(stepsField, fullLp(bottom = 10))
-        body.addView(label("Каждый шаг вводится с новой строки. Поддерживаются команды VOX, приложения, настройки, поиск, планы, таймеры и локальный ИИ.", 11f, muted).apply {
+        body.addView(label("Каждый шаг вводится с новой строки. Поддерживаются команды VOX, приложения, настройки, поиск, планы, таймеры и локальный ИИ.", 14f, muted).apply {
             setPadding(0, 0, 0, dp(16))
         })
         body.addView(primaryAction(if (existing == null) "Сохранить цепочку" else "Сохранить изменения") {
             val title = titleField.text.toString().trim().ifBlank { "Мой сценарий" }
             val steps = stepsField.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }
             if (steps.isEmpty()) {
-                stepsField.error = "Добавь хотя бы один шаг"
-                setStatus("Добавь хотя бы один шаг")
+                invalidInput(stepsField, "Добавьте хотя бы один шаг")
                 return@primaryAction
             }
             val all = loadActionChains()
@@ -1863,51 +1874,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setStatus("В цепочке есть неподдерживаемая команда. Измени сценарий.")
             return
         }
-        body.findViewWithTag<View>("chain_run_confirmation")?.let { body.removeView(it) }
-        lateinit var confirmation: LinearLayout
-        confirmation = LinearLayout(this).apply {
-            tag = "chain_run_confirmation"
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.argb(205, 43, 51, 51), Color.argb(188, 19, 25, 26))).apply {
-                cornerRadius = dp(20).toFloat()
-                setStroke(dp(1), Color.argb(90, 255, 255, 255))
-            }
-            elevation = dp(5).toFloat()
-            setPadding(dp(16), dp(15), dp(16), dp(15))
-            addView(label("ЗАПУСК ЦЕПОЧКИ", 9f, accent, true))
-            addView(label(chain.optString("title", "Моя цепочка"), 17f, white, true).apply {
-                setPadding(0, dp(5), 0, dp(7))
-            })
-            val summary = commands.mapIndexed { index, command ->
-                (index + 1).toString() + ". " + command
-            }.joinToString("\n")
-            addView(label(summary, 11f, muted).apply { setPadding(0, 0, 0, dp(13)) })
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(actionChip("ОТМЕНА") {
-                    confirmation.animate().alpha(0f).setDuration(140).withEndAction {
-                        body.removeView(confirmation)
-                    }.start()
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(5) })
-                addView(actionChip("ЗАПУСТИТЬ") {
-                    val token = System.currentTimeMillis().toString()
-                    activeChainRunToken = token
-                    activeChainCommands = commands
-                    activeChainIndex = 0
-                    chainWaitingForAi = false
-                    prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
-                    saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
-                    setStatus(chainActivityHint(commands.first()))
-                    body.removeView(confirmation)
-                    runActionChainStep(commands, 0, token)
-                }, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
-            })
+        val summary = commands.mapIndexed { i, command -> "${i + 1}. $command" }.joinToString("\n")
+        controls.prompt(chain.optString("title", "Запустить сценарий?"), summary, "Запустить") {
+            val token = System.currentTimeMillis().toString()
+            activeChainRunToken = token
+            activeChainCommands = commands
+            activeChainIndex = 0
+            chainWaitingForAi = false
+            prefs.edit().putString("active_chain_id", chain.optString("id")).apply()
+            saveChainProgress(chain.optString("id"), chain.optString("title", "сценарий"), commands, 0, "running", activeIndex = 0)
+            setStatus(chainActivityHint(commands.first()))
+            runActionChainStep(commands, 0, token)
         }
-        body.addView(confirmation, 0, fullLp(bottom = 12))
-        confirmation.alpha = 0f
-        confirmation.translationY = dp(8).toFloat()
-        confirmation.animate().alpha(1f).translationY(0f).setDuration(190).start()
     }
 
     private fun runActionChainStep(commands: List<String>, index: Int, runToken: String) {
@@ -2089,14 +2067,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }, fullLp())
             }
             body.addView(actionChip("Очистить историю команд") {
-                AlertDialog.Builder(this)
-                    .setTitle("Очистить историю команд?")
-                    .setMessage("Сохранённые чаты останутся на устройстве.")
-                    .setNegativeButton("Отмена", null)
-                    .setPositiveButton("Очистить") { _, _ ->
-                        prefs.edit().remove("history").apply()
-                        showHistory()
-                    }.showVox()
+                confirmRemoval("Очистить историю команд?", "Сохранённые чаты останутся на устройстве.", "Очистить") {
+                    prefs.edit().remove("history").apply()
+                    showHistory()
+                }
             }, fullLp(top = 12))
         }
         animateScreen()
@@ -2152,15 +2126,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (detail.isNotEmpty()) addView(label(detail,13f,muted),fullLp(top=4))
     }
 
-    private fun removeButton(title: String, action: () -> Unit) = label("×", 22f, muted).apply {
-        gravity = Gravity.CENTER
-        minHeight = dp(48)
-        minWidth = dp(48)
-        contentDescription = "Удалить $title"
-        isFocusable = true
-        background = pressFill(18)
-        setOnClickListener { action() }
-    }
+    private fun removeButton(title: String, action: () -> Unit) =
+        controls.iconButton(Icon.DELETE, "Удалить $title", muted) {
+            confirmRemoval("Удалить запись?", "«$title» будет удалена без возможности восстановления.", action = action)
+        }
 
     private fun showCommands() {
         currentTab = "commands"
@@ -2275,11 +2244,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setColor(Color.argb(alpha, Color.red(base), Color.green(base), Color.blue(base)))
                 setStroke(dp(1), Color.argb(45, 230, 238, 242))
             }
-            addView(label(author, 9f, accent, true))
-            addView(label(message, 13f * scale, white).apply { setPadding(0, dp(5), 0, dp(5)) })
-            addView(label("Копировать", 10f, muted, true).apply {
-                gravity = Gravity.END
-                setPadding(dp(8), dp(5), dp(2), dp(2))
+            addView(label(author, 13f, accent, true))
+            addView(label(message, 15f * scale, white).apply { setPadding(0, dp(5), 0, dp(5)) })
+            addView(label("Копировать", 14f, muted, true).apply {
+                minHeight = dp(48)
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                background = pressFill(12)
+                isFocusable = true
                 setOnClickListener { copyChatText(message) }
             })
         }
@@ -2351,6 +2323,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun animateScreen() {
         hideKeyboard()
         body.animate().cancel()
+        if (!ValueAnimator.areAnimatorsEnabled()) {
+            body.alpha = 1f
+            body.translationY = 0f
+            return
+        }
         body.alpha = .65f
         body.translationY = dp(4).toFloat()
         body.animate().alpha(1f).translationY(0f).setDuration(170).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
@@ -2676,11 +2653,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         solidGlass(radius)
 
     private fun surfaceFill(radius: Int = 16, fill: Int = Color.argb(222, 34, 37, 43)) =
-        GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setColor(fill) }
+        controls.surface(radius, fill)
 
-    private fun pressFill(radius: Int, fill: Int = Color.TRANSPARENT) =
-        android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(32,255,255,255)),
-            surfaceFill(radius, fill), surfaceFill(radius, Color.WHITE))
+    private fun pressFill(radius: Int, fill: Int = Color.TRANSPARENT) = controls.press(radius,fill)
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -2730,7 +2705,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 addView(label(title, 15f, white))
                 if (detail.isNotEmpty()) addView(label(detail, 13f, muted), fullLp(top=3))
             }, LinearLayout.LayoutParams(0,-2,1f))
-            addView(label("›", 21f, muted).apply { setPadding(dp(10),0,0,0) })
+            addView(ImageView(this@MainActivity).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setImageDrawable(controls.icon(Icon.NEXT, muted))
+            }, LinearLayout.LayoutParams(dp(19),dp(19)).apply { marginStart = dp(8) })
             isFocusable = true
             setOnClickListener { action() }
         }
@@ -2740,10 +2718,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         textSize = 15f * prefs.getInt("font_scale",100) / 100f
         setTextColor(white)
         minHeight = dp(52)
-        switchPadding = dp(10)
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        thumbTintList = android.content.res.ColorStateList(states, intArrayOf(accent, muted))
-        trackTintList = android.content.res.ColorStateList(states, intArrayOf(Color.argb(100,Color.red(accent),Color.green(accent),Color.blue(accent)),line))
+        controls.toggle(this)
         isChecked = checked
         setOnCheckedChangeListener { _, value -> changed(value) }
     }
@@ -2763,9 +2738,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 contentDescription = title
                 max = high - low
                 progress = initial.coerceIn(low,high) - low
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(line)
-                thumbTintList = android.content.res.ColorStateList.valueOf(white)
+                controls.slider(this)
                 setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, pos: Int, user: Boolean) {
                         display(low + pos)
@@ -2782,19 +2755,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         background = surfaceFill(11, color).apply { setStroke(dp(1),Color.argb(48,255,255,255)) }
     }
 
-    private fun AlertDialog.Builder.showVox() {
-        val dialog = show()
-        dialog.window?.apply {
-            setBackgroundDrawable(surfaceFill(20, Color.rgb(29,32,38)))
-            setDimAmount(.46f)
-        }
-        dialog.findViewById<TextView>(android.R.id.message)?.setTextColor(white)
-        for (button in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) {
-            dialog.getButton(button)?.apply {
-                setTextColor(if (button == AlertDialog.BUTTON_POSITIVE) accent else muted)
-                isAllCaps = false
-            }
-        }
+    private fun confirmRemoval(title: String, detail: String, button: String = "Удалить", action: () -> Unit) {
+        controls.prompt(title, detail, button, destructive = true, accept = action)
     }
 
     private fun choiceRow(title: String, values: List<String>, selected: Int, colors: IntArray? = null,
@@ -2817,52 +2779,70 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showChoices(title: String, values: List<String>, index: Int, colors: IntArray? = null,
                             onSelect: (Int) -> Unit) {
+        if (values.isEmpty() || isFinishing || isDestroyed) return
         val sheet = android.app.Dialog(this, android.R.style.Theme_Material_Dialog_NoActionBar)
+        sheet.setTitle(title)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16),dp(10),dp(16),dp(12))
-            background = surfaceFill(22, Color.argb(247,26,29,34))
+            setPadding(dp(12),dp(12),dp(12),dp(12))
+            background = controls.sheet()
         }
-        root.addView(label(title, 19f, white, true).apply { setPadding(dp(8),dp(10),dp(8),dp(12)) })
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(this).apply { addView(list) }
-        values.forEachIndexed { i, name ->
-            val item = LinearLayout(this).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = dp(50)
-                isSelected = index == i
-                isFocusable = true
-                background = pressFill(12, if (isSelected) Color.argb(23,255,255,255) else Color.TRANSPARENT)
-                setPadding(dp(10),dp(9),dp(10),dp(9))
-                if (colors != null) addView(swatch(colors[i]), LinearLayout.LayoutParams(dp(22),dp(22)).apply { rightMargin=dp(12) })
-                addView(label(name,15f,if (isSelected) accent else white),LinearLayout.LayoutParams(0,-2,1f))
-                if (isSelected) addView(label("✓",18f,accent,true))
-                setOnClickListener {
-                    sheet.dismiss()
-                    onSelect(i)
+        root.addView(label(title, 18f, white, true).apply {
+            setPadding(dp(12),dp(8),dp(12),dp(16))
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        })
+        // Recycle rows even for the full palette and installed-app lists.
+        val list = ListView(this).apply {
+            divider = null
+            isVerticalScrollBarEnabled = true
+            selector = pressFill(12)
+            adapter = object : BaseAdapter() {
+                override fun getCount() = values.size
+                override fun getItem(position: Int) = values[position]
+                override fun getItemId(position: Int) = position.toLong()
+                override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
+                    val item = recycled as? TextView ?: if (index >= 0)
+                        RadioButton(this@MainActivity).also { controls.mark(it) }
+                    else label("", 15f, white)
+                    val selected = position == index
+                    item.text = values[position]
+                    item.textSize = 15f * prefs.getInt("font_scale", 100) / 100f
+                    item.setTextColor(if (selected) accent else white)
+                    item.minHeight = dp(52)
+                    item.gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    item.isFocusable = false
+                    item.isClickable = false
+                    item.setPaddingRelative(dp(12),dp(12),dp(12),dp(12))
+                    item.background = if (selected) surfaceFill(12,Color.argb(21,255,255,255)) else null
+                    if (item is RadioButton) item.isChecked = selected
+                    if (colors != null) {
+                        val sample = surfaceFill(10,colors[position]).apply {
+                            setSize(dp(20),dp(20))
+                            setStroke(1,Color.argb(80,255,255,255))
+                        }
+                        item.compoundDrawablePadding = dp(12)
+                        item.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,sample,null)
+                    }
+                    return item
                 }
             }
-            list.addView(item,fullLp())
+            setOnItemClickListener { _, _, position, _ ->
+                sheet.dismiss()
+                onSelect(position)
+            }
         }
-        root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
+        root.addView(list, LinearLayout.LayoutParams(-1,0,1f))
         root.addView(actionChip("Закрыть") { sheet.dismiss() }, fullLp(top=8))
         sheet.setContentView(root)
         sheet.setCanceledOnTouchOutside(true)
-        sheet.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(.42f)
-            if (Build.VERSION.SDK_INT >= 31) setBackgroundBlurRadius(dp(12))
-            setGravity(Gravity.BOTTOM)
-        }
+        controls.prepare(sheet.window, bottom = true)
         sheet.show()
-        val height = rootView.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val width = rootView.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        sheet.window?.setLayout(minOf(width - dp(20),dp(560)),minOf((height * .84f).toInt(),dp(140 + 60 * values.size)))
-        if (index >= 0) scroll.post { scroll.scrollTo(0,(list.getChildAt(index).top - scroll.height/3).coerceAtLeast(0)) }
-        if (ValueAnimator.areAnimatorsEnabled()) {
-            root.alpha = 0f
-            root.animate().alpha(1f).setDuration(150).start()
-        }
+        val height = rootView.height - rootView.paddingTop - rootView.paddingBottom
+        val width = rootView.width - rootView.paddingLeft - rootView.paddingRight
+        val size = prefs.getInt("font_scale",100) / 100f * resources.configuration.fontScale
+        val wanted = dp(((148 + 56 * values.size) * maxOf(1f, size)).toInt())
+        sheet.window?.setLayout(minOf(width - dp(20),dp(560)),minOf((height * .92f).toInt(),wanted))
+        if (index > 0) list.post { list.setSelectionFromTop(index, list.height / 3) }
     }
 
     private fun paletteRow(selected: String, onSelected: (String) -> Unit): LinearLayout {
@@ -2877,7 +2857,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setTextColor(white)
         setHintTextColor(muted)
         textSize = 16f
-        background = surfaceFill(13, Color.rgb(40,44,51))
+        background = controls.field()
         minHeight = dp(52)
         setPadding(dp(14),dp(12),dp(14),dp(12))
     }
@@ -3365,7 +3345,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, answer)
                     appendChatMessage("assistant", answer)
                     if (currentTab == "conversation") showConversation()
-                    else if (currentTab == "chain_assistant") showActionChains()
                     if (activeChainRunToken != null) markChainStepDone(activeChainIndex)
                     continueChainAfterAi()
                     promptHandler.postDelayed({
@@ -3389,7 +3368,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     addHistory(raw, message)
                     appendChatMessage("assistant", message)
                     if (currentTab == "conversation") showConversation()
-                    else if (currentTab == "chain_assistant") showActionChains()
                     continueChainAfterAi()
                 }
             }
@@ -3583,30 +3561,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speak("Что написать?")
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle("Подтверди сообщение")
-            .setMessage("Кому: $recipient\\n\\n$message\\n\\nVOX откроет Telegram с подготовленным текстом. Выбери нужный чат и нажми «Отправить».")
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Продолжить") { _, _ ->
-                try {
-                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, message)
-                        setPackage("org.telegram.messenger")
-                    }
-                    if (sendIntent.resolveActivity(packageManager) != null) {
-                        startActivity(sendIntent)
-                        setStatus("Выбери чат $recipient и отправь текст")
-                        addHistory(originalCommand, "Подготовлено сообщение: $recipient")
-                    } else {
-                        setStatus("Не найдено приложение Telegram")
-                        speak("Не найдено приложение Telegram")
-                    }
-                } catch (_: Exception) {
-                    setStatus("Не удалось открыть отправку в Telegram")
-                }
+        if (prefs.getBoolean("auto_prepare_message", true)) {
+            launchTelegramShare(message, recipient, toFavorites, raw)
+            return
+        }
+        controls.prompt("Подтвердите сообщение", "Кому: $recipient\n\n$message\n\nВ Telegram выберите чат и подтвердите отправку.", "Продолжить") {
+            launchTelegramShare(message, recipient, toFavorites, raw)
+        }
+    }
+
+    private fun launchTelegramShare(message: String, recipient: String, toFavorites: Boolean, raw: String) {
+        try {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, message)
+                setPackage("org.telegram.messenger")
             }
-            .showVox()
+            if (sendIntent.resolveActivity(packageManager) != null) {
+                startActivity(sendIntent)
+                setStatus(if (toFavorites) "Текст передан в Telegram. Выбери «Избранное» и отправь" else "Текст передан в Telegram. Выбери чат $recipient и отправь")
+                addHistory(raw, "Текст подготовлен: $recipient")
+            } else {
+                setStatus("Не найдено приложение Telegram")
+                speak("Не найдено приложение Telegram")
+            }
+        } catch (_: Exception) {
+            setStatus("Не удалось открыть отправку в Telegram")
+        }
     }
 
 
@@ -3848,6 +3829,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var modelQuery = ""
     private var modelCategory = 0
     private val modelTransfers = mutableMapOf<String, Pair<String, Int>>()
+    private val modelErrors = mutableMapOf<String,String>()
     private var refreshModelList: (() -> Unit)? = null
 
     private fun showLocalModels() {
@@ -3895,6 +3877,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 row.addView(label(model.parameterLabel + " · " + model.sizeLabel + " · ОЗУ от " + model.recommendedRamGb + " ГБ", 13f, muted), fullLp(top = 4))
                 row.addView(label(model.description, 14f, white), fullLp(top = 8))
                 row.addView(label(model.requirements, 13f, muted), fullLp(top = 4, bottom = 8))
+                modelErrors[model.id]?.let { error ->
+                    row.addView(label(error, 14f, controls.danger).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE },fullLp(bottom=8))
+                }
                 val transfer = modelTransfers[model.id]
                 when {
                     transfer != null -> {
@@ -3902,7 +3887,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                             max = 100
                             progress = transfer.second
-                            progressTintList = android.content.res.ColorStateList.valueOf(accent)
+                            controls.meter(this)
                         }
                         row.addView(stage)
                         row.addView(bar, fullLp(top = 6))
@@ -3915,17 +3900,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             render()
                         }, fullLp())
                         row.addView(settingAction("Удалить с устройства") {
+                            confirmRemoval("Удалить модель?", "Файлы модели «${model.name}» будут удалены с устройства. Её можно скачать повторно.") {
                             if (VoxLocalAi.deleteModel(this, model.id)) {
                                 if (selected) catalog.firstOrNull { it.id != model.id && VoxLocalAi.isInstalled(this, it.id) }?.let {
                                     VoxLocalAi.selectModel(this, it.id)
                                 }
                                 render()
                             } else setStatus("Не удалось удалить файл модели")
+                            }
                         }, fullLp())
                     }
                     incompatible != null -> row.addView(label(incompatible, 13f, Color.rgb(235, 186, 142)))
-                    else -> row.addView(actionChip("Скачать · " + model.sizeLabel) {
+                    else -> row.addView(actionChip(if (model.id in modelErrors) "Попробовать снова" else "Скачать · " + model.sizeLabel) {
                         if (model.id in modelTransfers) return@actionChip
+                        modelErrors.remove(model.id)
                         modelTransfers[model.id] = "Подготовка загрузки…" to 0
                         render()
                         Thread {
@@ -3946,6 +3934,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             }.exceptionOrNull()
                             runOnUiThread {
                                 modelTransfers.remove(model.id)
+                                if (error != null) modelErrors[model.id] = "Не удалось загрузить модель. Проверьте подключение и свободную память."
                                 if (!isFinishing && !isDestroyed) {
                                     setStatus(if (error == null) "Модель установлена: " + model.name
                                         else "Не удалось установить модель: " + (error.message ?: "ошибка загрузки"))
@@ -4062,32 +4051,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setTextColor(white)
                     textSize = 14f
                     minimumHeight = dp(48)
-                    buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+                    controls.mark(this)
                     isChecked = visibility[id] ?: true
                     isEnabled = id != "settings"
                     setOnCheckedChangeListener { _, checked -> visibility[id] = checked }
                 }
                 row.addView(check, LinearLayout.LayoutParams(0, -2, 1f))
-                fun moveBy(delta: Int): TextView {
+                fun moveBy(delta: Int): ImageButton {
                     val destination = index + delta
                     val up = delta < 0
-                    return label(if (up) "↑" else "↓", 19f, accent).apply {
-                        gravity = Gravity.CENTER
-                        minimumHeight = dp(48)
-                        contentDescription = title + if (up) ", переместить выше" else ", переместить ниже"
-                        background = pressFill(12)
-                        isFocusable = true
+                    val hint = title + if (up) ", переместить выше" else ", переместить ниже"
+                    return controls.iconButton(if (up) Icon.UP else Icon.DOWN, hint, accent) {
+                        order.add(destination, order.removeAt(index))
+                        renderOrder()
+                        rows.getChildAt(destination)?.announceForAccessibility("$title, позиция " + (destination + 1))
+                    }.apply {
                         isEnabled = destination in order.indices
                         alpha = if (isEnabled) 1f else .3f
-                        setOnClickListener {
-                            order.add(destination, order.removeAt(index))
-                            renderOrder()
-                            rows.getChildAt(destination)?.announceForAccessibility("$title, позиция " + (destination + 1))
-                        }
                     }
                 }
-                row.addView(moveBy(-1), LinearLayout.LayoutParams(dp(44), -2))
-                row.addView(moveBy(1), LinearLayout.LayoutParams(dp(44), -2))
+                row.addView(moveBy(-1), LinearLayout.LayoutParams(dp(48), dp(48)))
+                row.addView(moveBy(1), LinearLayout.LayoutParams(dp(48), dp(48)))
                 rows.addView(row, fullLp())
             }
         }
@@ -4204,16 +4188,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, fullLp())
         }
         body.addView(actionChip("Сбросить оформление и кнопки") {
+            confirmRemoval("Сбросить оформление?", "Цвета, обои и расположение кнопок вернутся к исходным. Переписка сохранится.", "Сбросить") {
             val edit = prefs.edit()
             listOf("wallpaper_uri", "use_palette", "wallpaper_dim", "wallpaper_blur", "accent", "user_bubble",
                 "vox_bubble", "bubble_alpha", "chat_text_scale", "button_order", "button_scale").forEach {
                 edit.remove("style_" + it)
             }
             (buttonOrder() + listOf("model", "mic", "send")).forEach { edit.remove("style_button_visible_$it") }
-            edit.apply()
+            edit.remove("interface_backdrop").apply()
             applyBackdrop()
             syncPanelStyle()
             showStyles()
+            }
         }, fullLp(bottom = 8))
         animateScreen()
     }
@@ -4278,8 +4264,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 365
                 progress = remainingDays.toInt()
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(35,255,255,255))
+                controls.meter(this)
                 contentDescription = "Дней за текущий год профиля"
             }, LinearLayout.LayoutParams(-1, dp(4)).apply { bottomMargin = dp(12) })
         }
@@ -4322,6 +4307,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, fullLp())
         }
         settingSection("Обслуживание") {
+            if (Build.VERSION.SDK_INT >= 33) {
+                val allowed = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+                addView(settingAction("Уведомления", if (allowed) "О завершении цепочек и работе островка" else "Разрешить уведомления о выполнении команд") {
+                    if (!allowed && !prefs.getBoolean("notifications_asked",false)) {
+                        prefs.edit().putBoolean("notifications_asked",true).apply()
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),731)
+                    } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+                })
+            }
             addView(settingAction("Установить обновление", "Выбрать APK на устройстве") { chooseLocalUpdate() }, fullLp())
             val detail = if (java.io.File(filesDir, "rollback/vox_previous.apk").exists())
                 "Вернуть предыдущую установленную версию VOX"
@@ -5180,9 +5174,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         } else {
             val selected = prefs.getString("tts_voice", "") ?: ""
-            val names = voices.map {
-                val quality = if (it.quality >= android.speech.tts.Voice.QUALITY_HIGH) "Высокое качество" else "Стандартное качество"
-                it.name + "\n" + quality + if (it.isNetworkConnectionRequired) " · Нужна сеть" else " · Локально"
+            val names = voices.mapIndexed { i, voice ->
+                val quality = if (voice.quality >= android.speech.tts.Voice.QUALITY_HIGH) "Высокое качество" else "Стандартное качество"
+                val name = when {
+                    voice.name.equals("ru-RU-language",true) -> "Русский · системный голос"
+                    voice.name.startsWith("ru-",true) -> "Русский голос ${i + 1}"
+                    else -> voice.name
+                }
+                name + "\n" + quality + if (voice.isNetworkConnectionRequired) " · Нужна сеть" else " · Локально"
             }
             settingSection("Системный синтез речи", "VOX запомнит выбранный голос на этом телефоне.") {
                 addView(choiceRow("Русский голос", names, voices.indexOfFirst { it.name == selected }) {
@@ -5242,10 +5241,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         body.addView(primaryAction("Сохранить команду") {
             val p = phrase.text.toString().trim()
             val v = payload.text.toString().trim()
-            if (p.length < 2) { phrase.error = "Напиши фразу для команды"; return@primaryAction }
+            if (p.length < 2) { invalidInput(phrase, "Введите фразу для команды"); return@primaryAction }
             val kind = when (formAction) { 0 -> "app"; 1 -> "wifi"; 2 -> "settings"; else -> "alarm" }
             if ((kind == "app" || kind == "alarm") && v.isBlank()) {
-                payload.error = "Укажите приложение или время"
+                invalidInput(payload, "Укажите приложение или время")
                 return@primaryAction
             }
             val arr = loadCommands()
@@ -5480,10 +5479,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun rollbackUpdate() {
         val backup = java.io.File(filesDir, "rollback/vox_previous.apk")
         if (!backup.exists() || backup.length() <= 0L) {
-            AlertDialog.Builder(this)
-                .setTitle("Откат пока недоступен")
-                .setMessage("VOX ещё не сохранил предыдущий APK. Резервная копия создаётся автоматически перед установкой следующего обновления.")
-                .setPositiveButton("Понятно", null).showVox()
+            controls.prompt("Откат пока недоступен", "Резервная копия появится перед установкой следующего обновления через VOX.", "Понятно", null) {}
             return
         }
         if (Build.VERSION.SDK_INT < 29) {
@@ -5499,12 +5495,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         try {
-            AlertDialog.Builder(this)
-                .setTitle("Вернуть предыдущую версию?")
-                .setMessage("Будет установлена версия ${prefs.getString("rollback_version_name", "предыдущая")}. Чаты, планы и настройки останутся на телефоне.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Продолжить") { _, _ -> installRollbackApk(backup) }
-                .showVox()
+            controls.prompt("Вернуть предыдущую версию?", "Версия ${prefs.getString("rollback_version_name", "из резервной копии")} заменит текущую. Чаты, планы и настройки останутся на телефоне.", "Продолжить") {
+                installRollbackApk(backup)
+            }
         } catch (_: Exception) {
             setStatus("Не удалось подготовить откат")
         }
@@ -5680,6 +5673,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             chat.put("title", text.take(80))
         saveChat(chat)
         webAppendMessage(role, text)
+        if (currentTab == "chain_assistant") {
+            body.findViewWithTag<LinearLayout>("chain_messages")?.let { renderChainChat(it, messages) }
+        }
     }
 
     private fun chatPreview(chat: JSONObject): String {
@@ -5782,11 +5778,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 gravity = Gravity.CENTER
                 setPadding(dp(10), dp(8), dp(8), dp(8))
                 setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity)
-                        .setTitle("Удалить чат?")
-                        .setMessage("Диалог «${chat.optString("title", "Новый чат")}» будет удалён без возможности восстановления.")
-                        .setNegativeButton("Отмена", null)
-                        .setPositiveButton("Удалить") { _, _ ->
+                    confirmRemoval("Удалить чат?", "Диалог «${chat.optString("title", "Новый чат")}» будет удалён без возможности восстановления.") {
                             item.animate().cancel()
                             item.animate().alpha(0f).translationX(-dp(26).toFloat()).scaleY(0.82f)
                                 .setDuration(220L)
@@ -5794,7 +5786,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 .withEndAction { deleteChat(id) }
                                 .start()
                         }
-                        .showVox()
+
                 }
             }, LinearLayout.LayoutParams(dp(38), dp(48)))
             panel.addView(item, fullLp(bottom = 3))
@@ -5834,10 +5826,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         prefs.edit().putString("last_transcript", "«$command»").apply()
     }
 
+    private var feedback: TextView? = null
+    private val clearFeedback = Runnable {
+        feedback?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        feedback = null
+    }
+
+    private fun showFeedback(message: String) {
+        val frame = nativeScroll?.parent as? FrameLayout ?: return
+        frame.removeCallbacks(clearFeedback)
+        clearFeedback.run()
+        if (message.isBlank()) return
+        val note = label(message, 14f, white).apply {
+            background = controls.sheet()
+            setPadding(dp(18),dp(12),dp(18),dp(12))
+            maxWidth = minOf(dp(500), (frame.width - dp(32)).coerceAtLeast(dp(120)))
+            maxLines = 3
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            gravity = Gravity.CENTER
+            elevation = dp(4).toFloat()
+        }
+        feedback = note
+        frame.addView(note, FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(if (trayVisible) 166 else 98)
+        })
+        val timeout = if (Build.VERSION.SDK_INT >= 29) getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            .getRecommendedTimeoutMillis(3200, android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT) else 3200
+        frame.postDelayed(clearFeedback,timeout.toLong())
+    }
+
     private fun setStatus(value: String) {
         statusText = value
         statusView?.text = value
-        if (webUiReady) voxWebView?.evaluateJavascript("voxToast(${JSONObject.quote(value)})", null)
+        if (nativeScroll?.visibility == View.VISIBLE) showFeedback(value)
+        else if (webUiReady) voxWebView?.evaluateJavascript("voxToast(${JSONObject.quote(value)})", null)
         val activeId = prefs.getString("active_chain_id", "") ?: ""
         if (activeId.isNotBlank()) {
             val progress = currentChainProgress()
@@ -5863,6 +5886,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 731 && currentTab == "settings") showSettings()
         if (requestCode == 100) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 setStatus("Микрофон разрешён. Можно говорить.")

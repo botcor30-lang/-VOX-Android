@@ -104,6 +104,36 @@ async function run(browser, width, height, reducedMotion) {
   assert.equal(await buttons.first().locator('svg').evaluate(el => el.clientWidth), 20);
   assert.equal(await page.locator('#main').evaluate(el => el.clientHeight), 58);
   assert.equal(await page.locator('#main .lens').evaluate(el => getComputedStyle(el).opacity), '0');
+  if (width === 390) {
+    const lens = page.locator('#voiceLens');
+    assert.ok(await lens.isVisible(), 'empty chat must have a voice action');
+    await lens.tap();
+    assert.deepEqual(await page.evaluate(() => calls.at(-1)), ['mic']);
+    await page.evaluate(() => voxVoiceState(true));
+    assert.equal(await lens.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.getAttribute('#plus','aria-label'),'Добавить');
+    await lens.tap();
+    assert.deepEqual(await page.evaluate(() => calls.splice(0)), [['mic'],['mic']]);
+    await page.evaluate(() => voxVoiceState(false));
+    await input.fill('Не отправлять');
+    await input.dispatchEvent('keydown', {key:'Enter',isComposing:true});
+    assert.equal(await input.inputValue(), 'Не отправлять', 'IME composition must not submit');
+    assert.ok(await lens.isHidden());
+    await page.tap('#clear');
+    await input.blur();
+    await page.evaluate(() => {panelStyle.hidden.push('mic'); voxApplyStyle()});
+    assert.ok(await lens.isHidden());
+    await page.evaluate(() => {panelStyle.hidden.pop(); voxApplyStyle()});
+    assert.ok(await lens.isVisible());
+    await buttons.first().press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.key),'cmd');
+    await page.keyboard.press('End');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.key),'more');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.key),'chain');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.key),'more');
+  }
   if (width < 820) await page.tap('#burger');
   await page.waitForSelector('#chats .del');
   await page.tap('#chats .del');
@@ -186,6 +216,14 @@ async function run(browser, width, height, reducedMotion) {
   assert.equal(await input.inputValue(), 'Распознанный текст');
   await page.tap('#clear');
   await page.evaluate(() => voxAppendMessage('assistant', 'ДлиннаяСтрока'.repeat(140)));
+  assert.ok(await page.locator('#voiceLens').isHidden());
+  if (width < 820) {
+    assert.equal(await page.evaluate(() => {
+      const menu = document.getElementById('burger').getBoundingClientRect();
+      const feed = document.querySelector('.feed').getBoundingClientRect();
+      return menu.bottom <= feed.top || menu.right <= feed.left + parseFloat(getComputedStyle(document.querySelector('.feed')).paddingLeft);
+    }), true, 'scrolled messages must never overlap the menu button');
+  }
   await buttons.nth(4).tap();
   await page.waitForSelector('#more[aria-hidden="false"]');
   await checkControls(page, main + ', #more .base button, #plus, #text', 10);
@@ -221,6 +259,8 @@ async function run(browser, width, height, reducedMotion) {
   await page.mouse.move(dock.x + dock.width / 10, dock.y + dock.height / 2);
   await page.mouse.down();
   await page.mouse.move(dock.x + dock.width / 2, dock.y + dock.height / 2, {steps: 4});
+  assert.equal(await page.locator('#main .base').evaluate(el => getComputedStyle(el).maskImage), 'none',
+    'the moving lens must not mask text or icons on Android');
   await page.mouse.up();
   assert.deepEqual(await page.evaluate(() => calls.at(-1)), ['navigate', 'plan']);
   await buttons.nth(4).press('Enter');
@@ -281,8 +321,10 @@ async function run(browser, width, height, reducedMotion) {
     await input.fill('Тест');
     assert.ok(await page.locator('#send').isHidden());
     await page.setViewportSize({width:320,height:304});
+    await input.focus();
     await checkControls(page, main + ',#text,#clear,#plus',8);
     await buttons.last().tap();
+    assert.ok(await input.evaluate(field => document.activeElement !== field));
     await checkControls(page, main + ',#more .base button',9);
     await page.tap('#more [data-key="open"]');
     assert.deepEqual(await page.evaluate(() => calls.at(-1)),['apps']);

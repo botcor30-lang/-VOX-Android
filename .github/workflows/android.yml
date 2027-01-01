@@ -35,6 +35,7 @@ jobs:
           unzip -q VOX_Android_MVP.zip -d /tmp/vox
           test -f /tmp/vox/VOX_Android/app/src/main/AndroidManifest.xml
           test -f /tmp/vox/VOX_Android/app/build.gradle.kts -o -f /tmp/vox/VOX_Android/app/build.gradle
+          cp overrides/VoxControls.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/VoxControls.kt
           cp overrides/MainActivity.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/MainActivity.kt
           cp overrides/FloatingService.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/FloatingService.kt
           cp overrides/ScheduledActionReceiver.kt /tmp/vox/VOX_Android/app/src/main/java/com/botcore/vox/ScheduledActionReceiver.kt
@@ -110,45 +111,6 @@ jobs:
           s = main.read_text(encoding="utf-8")
 
           import re
-          def once(old, new, label):
-              global s
-              pattern = r"\s+".join(re.escape(part) for part in old.split())
-              s, count = re.subn(pattern, lambda _: new, s, count=1)
-              if count != 1:
-                  raise SystemExit("Required source patch " + label + " expected exactly one match, got " + str(count))
-                  return
-
-          once('''        AlertDialog.Builder(this)
-                      .setTitle("Подтверди сообщение")''', '''        if (prefs.getBoolean("auto_prepare_message", true)) {
-                      launchTelegramShare(message, recipient, toFavorites, raw)
-                      return
-                  }
-
-                  AlertDialog.Builder(this)
-                      .setTitle("Подтверди сообщение")''', "auto-message-route")
-
-          once('''    private fun searchYandex(raw: String) {''', '''    private fun launchTelegramShare(message: String, recipient: String, toFavorites: Boolean, raw: String) {
-                  try {
-                      val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                          type = "text/plain"
-                          putExtra(Intent.EXTRA_TEXT, message)
-                          setPackage("org.telegram.messenger")
-                      }
-                      if (sendIntent.resolveActivity(packageManager) != null) {
-                          startActivity(sendIntent)
-                          setStatus(if (toFavorites) "Текст передан в Telegram. Выбери «Избранное» и отправь" else "Текст передан в Telegram. Выбери чат $recipient и отправь")
-                          addHistory(raw, "Текст подготовлен: $recipient")
-                      } else {
-                          setStatus("Не найдено приложение Telegram")
-                          speak("Не найдено приложение Telegram")
-                      }
-                  } catch (_: Exception) {
-                      setStatus("Не удалось открыть отправку в Telegram")
-                  }
-              }
-
-              private fun searchYandex(raw: String) {''', "telegram-share-helper")
-
           required_main_markers = ["auto_prepare_message", "private fun launchTelegramShare(", "VoxCommandRouter(this", "private fun execute(raw: String)", "private fun handleExternalIntent(source: Intent?)"]
           missing = [marker for marker in required_main_markers if marker not in s]
           if missing:

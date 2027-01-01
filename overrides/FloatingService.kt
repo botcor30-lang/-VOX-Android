@@ -2,7 +2,9 @@ package com.botcore.vox
 
 import android.Manifest
 import android.app.Service
-import android.app.AlertDialog
+import android.app.Dialog
+import android.widget.ImageButton
+import com.botcore.vox.VoxControls.Icon
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -57,9 +59,11 @@ class FloatingService : Service() {
     private var startX = 0
     private var startY = 0
     private var stateLabel: TextView? = null
-    private var mic: TextView? = null
+    private var mic: ImageButton? = null
+    private var titleLabel: TextView? = null
+    private var commandDialog: Dialog? = null
+    private val controls by lazy { VoxControls(this, Color.rgb(170,207,207)) }
     private var pixelOrbit: RainbowPixelOrbitView? = null
-    private var pulse: AnimatorSet? = null
     private var islandBorder: IslandRainbowBorderDrawable? = null
     private var shuttingDown = false
     private val commandScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -137,9 +141,9 @@ class FloatingService : Service() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(11), dp(7))
+            setPadding(dp(4), dp(2), dp(4), dp(2))
             background = black(30)
-            elevation = dp(16).toFloat()
+            elevation = dp(4).toFloat()
             alpha = 0f
             scaleX = .88f
             scaleY = .88f
@@ -160,50 +164,45 @@ class FloatingService : Service() {
         markContainer.addView(mark, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
         pixelOrbit = RainbowPixelOrbitView(this)
         markContainer.addView(pixelOrbit, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
-        root.addView(markContainer, LinearLayout.LayoutParams(dp(40), dp(40)))
+        markContainer.apply {
+            contentDescription = "Ввести команду текстом"
+            tooltipText = contentDescription
+            background = controls.press(24)
+            isFocusable = true
+            setOnClickListener { showTextInput() }
+        }
+        mark.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        root.addView(markContainer, LinearLayout.LayoutParams(dp(48),dp(48)))
 
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(9), 0, dp(7), 0)
         }
-        textCol.addView(TextView(this).apply {
+        titleLabel = TextView(this).apply {
             text = "VOX"
-            textSize = 12f
+            textSize = 13f
             setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            letterSpacing = .08f
-        })
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        textCol.addView(titleLabel)
         stateLabel = TextView(this).apply {
             text = "ГОТОВ"
-            textSize = 8f
-            setTextColor(Color.rgb(145, 148, 151))
-            letterSpacing = .10f
+            textSize = 12f
+            setTextColor(Color.rgb(201,209,218))
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         textCol.addView(stateLabel)
         root.addView(textCol, LinearLayout.LayoutParams(0, -2, 1f))
 
-        mic = TextView(this).apply {
-            text = "●"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.rgb(22, 23, 24))
-                setStroke(dp(1), Color.rgb(62, 64, 66))
-            }
+        mic = controls.iconButton(Icon.MIC, "Голосовой ввод") {
+            if (listening) stopListening() else startListening()
         }
-        root.addView(mic, LinearLayout.LayoutParams(dp(32), dp(32)))
-        val close = TextView(this).apply {
-            text = "×"
-            textSize = 19f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(155, 158, 160))
-            contentDescription = "Выключить островок"
-            setOnClickListener { stopSelf() }
-        }
-        root.addView(close, LinearLayout.LayoutParams(dp(24), dp(32)))
+        root.addView(mic, LinearLayout.LayoutParams(dp(48),dp(48)))
+        val close = controls.iconButton(Icon.CLOSE, "Выключить островок") { stopSelf() }
+        root.addView(close, LinearLayout.LayoutParams(dp(48),dp(48)))
 
         root.setOnClickListener { if (listening) stopListening() else startListening() }
         root.setOnLongClickListener { showTextInput(); true }
@@ -239,7 +238,7 @@ class FloatingService : Service() {
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                    else WindowManager.LayoutParams.TYPE_PHONE
         params = WindowManager.LayoutParams(
-            dp(176), dp(50), type,
+            minOf(dp(276),resources.displayMetrics.widthPixels - dp(16)), WindowManager.LayoutParams.WRAP_CONTENT, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; x = 0; y = dp(12) }
@@ -299,7 +298,16 @@ class FloatingService : Service() {
                 cornerRadius = dp(30).toFloat(); setColor(Color.rgb(12, 17, 22)); setStroke(dp(1), Color.rgb(119, 178, 190))
             }
         }
-        root.background = bg
+        val light = config.style == IslandStyle.LIGHT_MINIMAL
+        val content = if (light) Color.rgb(22,27,34) else Color.WHITE
+        titleLabel?.setTextColor(content)
+        stateLabel?.setTextColor(if (light) Color.rgb(40,52,60) else Color.rgb(220,228,237))
+        mic?.setImageDrawable(controls.icon(Icon.MIC, content))
+        (root.getChildAt(3) as? ImageButton)?.setImageDrawable(controls.icon(Icon.CLOSE, content))
+        // Preserve the selected finish. A local scrim keeps controls legible on
+        // bright apps without blurring the other app's entire window.
+        root.background = if (light || config.style == IslandStyle.CLASSIC_BLACK) bg else
+            android.graphics.drawable.LayerDrawable(arrayOf(bg, controls.surface(30,Color.argb(148,10,14,19))))
         islandBorder?.setOptions(config.thinkingBorderEnabled, config.rainbowEdgeEnabled,
             config.conversationColorEnabled, config.glowIntensity, config.animationSpeed)
         islandBorder?.setEnabled(config.thinkingBorderEnabled)
@@ -316,21 +324,8 @@ class FloatingService : Service() {
             config.holidayGarlandBlinkIntervalMs,
             config.holidaySnowClearToken
         )
-        islandBorder?.setActive(listening || stateLabel?.text?.toString() == "ДУМАЮ")
+        islandBorder?.setActive(listening || stateLabel?.text?.toString().equals("Думаю",true))
         pixelOrbit?.setOrbitEnabled(config.pixelOrbitEnabled)
-        val p = params
-        if (p != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (config.style == IslandStyle.FROSTED_GLASS || config.style == IslandStyle.MATTE_GLASS ||
-                config.style == IslandStyle.DISTORTED_GLASS || config.style == IslandStyle.LIQUID_GLASS ||
-                config.style == IslandStyle.APPLE_GLASS) {
-                p.flags = p.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                p.blurBehindRadius = dp(if (config.style == IslandStyle.DISTORTED_GLASS) 28 else if (config.style == IslandStyle.LIQUID_GLASS) 24 else 18)
-            } else {
-                p.flags = p.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-                p.blurBehindRadius = 0
-            }
-            try { wm?.updateViewLayout(root, p) } catch (_: Exception) { }
-        }
     }
 
     private fun startListening() {
@@ -411,7 +406,11 @@ class FloatingService : Service() {
     }
 
     private fun setState(value: String) {
-        stateLabel?.text = value
+        stateLabel?.text = if (value.length < 36 && value == value.uppercase(Locale("ru"))) {
+            value.lowercase(Locale("ru")).replaceFirstChar { it.uppercase() }
+        } else value
+        mic?.contentDescription = if (listening) "Остановить голосовой ввод" else "Голосовой ввод"
+        island?.contentDescription = "VOX. $value. Нажмите для голосового ввода."
         islandBorder?.setActive(value == "СЛУШАЮ" || value == "ГОВОРИ" || value == "ОБРАБОТКА" || value == "ДУМАЮ" || value == "ВЫПОЛНЯЮ")
     }
 
@@ -624,23 +623,11 @@ class FloatingService : Service() {
     }
 
     private fun animateMic(active: Boolean) {
-        pulse?.cancel()
-        pulse = null
         val target = mic ?: return
-        if (active) {
-            val x = ObjectAnimator.ofFloat(target, "scaleX", 1f, 1.16f).apply {
-                duration = 520; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-            }
-            val y = ObjectAnimator.ofFloat(target, "scaleY", 1f, 1.16f).apply {
-                duration = 520; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE
-            }
-            pulse = AnimatorSet().apply { playTogether(x, y); start() }
-        } else {
-            target.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
-        }
+        target.animate().cancel()
+        target.animate().scaleX(if (active) 1.08f else 1f).scaleY(if (active) 1.08f else 1f).setDuration(140).start()
+        target.background = controls.press(24, if (active) Color.argb(65,145,204,205) else Color.TRANSPARENT)
     }
-
-
 
     private fun startIslandForeground(includeMicrophone: Boolean): Boolean {
         return try {
@@ -696,28 +683,32 @@ class FloatingService : Service() {
     }
 
     private fun showTextInput() {
+        if (commandDialog?.isShowing == true) return
         try {
             val field = EditText(this).apply {
-                hint = "Команда или: в 10:40 ..."
+                hint = "Команда или «в 10:40 …»"
                 setTextColor(Color.WHITE)
-                setHintTextColor(Color.LTGRAY)
+                setHintTextColor(Color.rgb(195,202,212))
+                textSize = 16f
+                minHeight = dp(52)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = black(14)
+                setPadding(dp(14),dp(12),dp(14),dp(12))
+                background = controls.field()
             }
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("Команда VOX")
-                .setView(field)
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Выполнить") { _, _ ->
-                    val value = field.text?.toString()?.trim().orEmpty()
-                    if (value.isNotBlank()) handleCommand(value)
-                }.create()
-            dialog.window?.setType(if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE)
-            dialog.show()
-            dialog.window?.setType(if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE)
-            dialog.window?.setLayout(dp(320), -2)
+            commandDialog = controls.prompt("Команда VOX", "", "Выполнить", input = field, overlay = true) {
+                val value = field.text.toString().trim()
+                if (value.isNotEmpty()) handleCommand(value)
+            }.apply {
+                setOnDismissListener {
+                    commandDialog = null
+                    if (!shuttingDown && stateLabel?.text.toString().equals("Ввод текста",true)) setState("ГОТОВ")
+                }
+            }
             field.requestFocus()
+            field.post {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
             setState("ВВОД ТЕКСТА")
         } catch (_: Exception) { setState("НЕ УДАЛОСЬ ОТКРЫТЬ ВВОД") }
     }
@@ -930,6 +921,8 @@ class FloatingService : Service() {
 
     override fun onDestroy() {
         shuttingDown = true
+        commandDialog?.dismiss()
+        commandDialog = null
         pixelOrbit?.setActive(false)
         islandBorder?.setActive(false)
         stopListening()

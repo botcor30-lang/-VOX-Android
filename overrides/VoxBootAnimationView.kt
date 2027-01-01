@@ -5,148 +5,138 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.os.SystemClock
+import android.util.Log
 import android.view.View
-import android.view.animation.LinearInterpolator
-import kotlin.math.PI
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 
-/**
- * Minimal black-and-white particle boot sequence. It never reports fake progress:
- * the final lock-up remains animated until the real initialization callback arrives.
- */
+/** Draws only while the local panel is initializing. No minimum display time. */
 class VoxBootAnimationView(context: Context) : View(context) {
     var onFinished: (() -> Unit)? = null
-    private val startedAt = SystemClock.elapsedRealtime()
-    private var ready = false
-    private var finishStartedAt = 0L
-    private var finished = false
-    private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-        duration = 16_000L
-        repeatCount = ValueAnimator.INFINITE
-        interpolator = LinearInterpolator()
-        addUpdateListener { invalidate() }
-    }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        alpha = 45
-        maskFilter = android.graphics.BlurMaskFilter(5f, android.graphics.BlurMaskFilter.Blur.NORMAL)
-    }
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-        textSize = 42f * resources.displayMetrics.density
-        letterSpacingCompat()
-    }
-    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(64, 151, 255)
-        strokeWidth = 2f * resources.displayMetrics.density
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val density = resources.displayMetrics.density
-    private val particleCount = if (resources.configuration.smallestScreenWidthDp < 360) 125 else 210
 
-    private fun Paint.letterSpacingCompat() { }
+    private val sphere = BootSphere()
+    private val point = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        color = Color.rgb(226, 246, 248)
+    }
+    private var startedAt = -1L
+    private var ready = false
+
+    init {
+        // Do not dispatch taps to invisible dock buttons during initialization.
+        isClickable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
 
     fun markReady() {
-        if (!ready) {
-            ready = true
-            // Do not cut the sequence off mid-transition.
-            finishStartedAt = 0L
-            invalidate()
+        if (ready) return
+        ready = true
+        isClickable = false
+        Log.i("VOX-Boot", "ready")
+        if (startedAt < 0 || !isShown || !ValueAnimator.areAnimatorsEnabled()) {
+            finish()
+            return
         }
+        animate().alpha(0f).setDuration(180L)
+            .setInterpolator(DecelerateInterpolator())
+            .withEndAction { finish() }.start()
     }
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (!animator.isStarted) animator.start()
+    private fun finish() {
+        val callback = onFinished
+        onFinished = null
+        visibility = GONE
+        callback?.invoke()
     }
 
     override fun onDetachedFromWindow() {
-        animator.cancel()
+        animate().cancel()
         super.onDetachedFromWindow()
     }
 
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        canvas.drawColor(Color.BLACK)
-        val now = SystemClock.elapsedRealtime()
-        val elapsed = (now - startedAt) / 1000f
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val cx = w * 0.5f
-        val cy = h * 0.5f
-        val scale = min(w, h) / 390f
-        val dissolve = smooth((elapsed - 1.65f) / 1.35f)
-        val vortex = smooth((elapsed - 2.45f) / 2.1f)
-        val lockup = smooth((elapsed - 5.2f) / 1.1f)
-        val textAlpha = (1f - dissolve).coerceIn(0f, 1f)
-        val logoAlpha = lockup.coerceIn(0f, 1f)
-
-        // The original wordmark dissolves into the same points that form the vortex.
-        textPaint.textSize = 42f * density
-        textPaint.alpha = (255f * textAlpha).toInt()
-        canvas.drawText("VOX", cx, cy + 14f * scale, textPaint)
-
-        val rotation = elapsed * 0.78f
-        for (i in 0 until particleCount) {
-            val seed = i.toFloat() / particleCount
-            val angle = seed * (PI.toFloat() * 2f) * 5.0f + rotation * (0.65f + seed * 0.5f)
-            val band = (i % 7) / 6f
-            val radius = (20f + band * 82f) * scale
-            val depth = sin(angle * 0.47f + seed * 19f)
-            val ringX = cx + cos(angle) * radius * (1f + depth * 0.17f)
-            val ringY = cy + sin(angle) * radius * 0.43f + depth * 17f * scale
-            val startX = cx + (seed - 0.5f) * 118f * scale
-            val startY = cy + sin(seed * 31f) * 21f * scale
-            val x = startX + (ringX - startX) * vortex
-            val y = startY + (ringY - startY) * vortex
-            val finalRadius = (17f + band * 13f) * scale
-            val finalAngle = angle * 0.42f + rotation * 0.18f
-            val finalX = cx - 74f * scale + cos(finalAngle) * finalRadius
-            val finalY = cy + sin(finalAngle) * finalRadius * 0.9f
-            val px = x + (finalX - x) * lockup
-            val py = y + (finalY - y) * lockup
-            val alpha = (65f + (0.5f + 0.5f * sin(angle * 1.7f)) * 190f).toInt()
-            val size = (0.65f + (i % 4) * 0.32f) * density
-            dotPaint.alpha = alpha
-            glowPaint.alpha = (alpha * 0.22f).toInt()
-            canvas.drawCircle(px, py, size * 2.8f, glowPaint)
-            canvas.drawCircle(px, py, size, dotPaint)
-        }
-
-        if (lockup > 0.01f) {
-            textPaint.alpha = (255f * logoAlpha).toInt()
-            textPaint.textSize = 39f * density
-            canvas.drawText("VOX", cx + 31f * scale, cy + 13f * scale, textPaint)
-            linePaint.alpha = (255f * logoAlpha).toInt()
-            val lineWidth = 34f * scale
-            canvas.drawLine(cx + 13f * scale, cy + 31f * scale, cx + 13f * scale + lineWidth, cy + 31f * scale, linePaint)
-        }
-
-        if (ready && elapsed >= 6.4f) {
-            if (finishStartedAt == 0L) finishStartedAt = now
-            val fade = ((now - finishStartedAt) / 620f).coerceIn(0f, 1f)
-            alpha = 1f - fade
-            if (fade >= 1f && !finished) {
-                finished = true
-                visibility = GONE
-                onFinished?.invoke()
-            }
-        } else {
-            alpha = 1f
-        }
-        if (!finished) postInvalidateOnAnimation()
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible && !ready) invalidate()
     }
 
-    private fun smooth(value: Float): Float {
-        val x = value.coerceIn(0f, 1f)
-        return x * x * (3f - 2f * x)
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        val now = SystemClock.uptimeMillis()
+        val first = startedAt < 0
+        if (first) startedAt = now
+        val moving = ValueAnimator.areAnimatorsEnabled()
+        val age = if (moving) (now - startedAt) * .001f else 0f
+        val radius = min(min(width, height) * .204f, 92f * resources.displayMetrics.density)
+        if (radius <= 0f) return
+        sphere.project(age, width * .5f, height * .5f, radius)
+        // Each layer is a single batch. Only the near particles cast a soft fringe.
+        for (i in sphere.layers.indices) {
+            val count = sphere.lengths[i]
+            if (count == 0) continue
+            val light = i.toFloat() / sphere.layers.lastIndex
+            val size = radius * (.009f + .016f * light)
+            if (light > .5f) {
+                point.strokeWidth = size * 3.2f
+                point.alpha = (11f * light).toInt()
+                canvas.drawPoints(sphere.layers[i], 0, count, point)
+                point.strokeWidth = size * 1.8f
+                point.alpha = (25f * light).toInt()
+                canvas.drawPoints(sphere.layers[i], 0, count, point)
+            }
+            point.strokeWidth = size
+            point.alpha = 32 + (223f * light).toInt()
+            canvas.drawPoints(sphere.layers[i], 0, count, point)
+        }
+        if (first) Log.i("VOX-Boot", "sphere-first-frame")
+        if (!ready && moving && windowVisibility == VISIBLE && isShown) postInvalidateOnAnimation()
+    }
+}
+
+/** Fibonacci sampling keeps the poles as dense as the equator. Reuse all buffers. */
+internal class BootSphere {
+    private val count = 800
+    private val x = FloatArray(count)
+    private val y = FloatArray(count)
+    private val z = FloatArray(count)
+    val layers = Array(12) { FloatArray(count * 2) }
+    val lengths = IntArray(layers.size)
+
+    init {
+        for (i in 0 until count) {
+            val vertical = 1f - (2f * i + 1f) / count
+            val latitude = sqrt(1f - vertical * vertical)
+            val longitude = i * 2.39996323f
+            x[i] = latitude * cos(longitude)
+            y[i] = vertical
+            z[i] = latitude * sin(longitude)
+        }
+    }
+
+    fun project(seconds: Float, cx: Float, cy: Float, radius: Float) {
+        lengths.fill(0)
+        val yaw = seconds * .59f
+        val c = cos(yaw)
+        val s = sin(yaw)
+        val pitch = .42f + .18f * sin(seconds * .7f)
+        val cp = cos(pitch)
+        val sp = sin(pitch)
+        for (i in 0 until count) {
+            val u = c * x[i] + s * z[i]
+            val d = c * z[i] - s * x[i]
+            val v = cp * y[i] - sp * d
+            val depth = cp * d + sp * y[i]
+            // Perspective plus an upper-left key light distinguishes near and far.
+            val scale = radius * .98f / (1f - .19f * depth)
+            val brightness = .5f + .37f * depth - .13f * u - .25f * v
+            val layer = (brightness * layers.size).toInt().coerceIn(0, layers.lastIndex)
+            val start = lengths[layer]
+            layers[layer][start] = cx + u * scale
+            layers[layer][start + 1] = cy + v * scale
+            lengths[layer] = start + 2
+        }
     }
 }

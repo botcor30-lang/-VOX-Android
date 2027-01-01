@@ -30,6 +30,13 @@ adb install -r VOX.apk
 # system permission sheet cannot cover the app during automated checks.
 adb shell pm grant com.botcore.vox android.permission.POST_NOTIFICATIONS || true
 adb shell am force-stop com.botcore.vox
+# Capture the first available frame in parallel. Never require the app to hold its intro for CI.
+(
+  if timeout 20 adb logcat -m 1 -e sphere-first-frame -v raw -s VOX-Boot:I > /dev/null; then
+    adb exec-out screencap -p > vox-screens/00-startup.png
+  fi
+) &
+capture_pid=$!
 adb shell am start -n com.botcore.vox/.MainActivity
 # Deliberately tap the hidden bottom-dock region immediately after
 # launch, before waiting for the app process or WebView readiness.
@@ -44,10 +51,10 @@ adb shell input tap 480 1187
 for i in $(seq 1 45); do pid="$(adb shell pidof com.botcore.vox | tr -d '\r')"; if [ -n "$pid" ]; then echo "$pid" > "$RUNNER_TEMP/vox-first-start.pid"; break; fi; sleep 2; done
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-first-start.pid"
 # Repeat taps while startup may still be settling.
-sleep 8
+sleep 3
 echo "Checking first launch"
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-bottom-taps.pid"
-adb exec-out screencap -p > vox-screens/startup.png
+adb exec-out screencap -p > vox-screens/00b-after-launch.png
 # Exercise all five dock positions repeatedly after readiness as well.
 for round in 1 2 3 4 5 6; do
   echo "Dock tap round $round"
@@ -59,6 +66,10 @@ for round in 1 2 3 4 5 6; do
 done
 sleep 3
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-navigation-stress.pid"
+wait "$capture_pid" || true
+adb logcat -d -v threadtime -s VOX-Boot:I > vox-screens/boot.log
+adb shell dumpsys gfxinfo com.botcore.vox > vox-screens/frames-startup.txt
+adb shell dumpsys meminfo com.botcore.vox > vox-screens/memory-startup.txt
 adb logcat -d -v time -t 6000 > "$RUNNER_TEMP/vox-first-start-logcat.txt"
 echo "===== FIRST START PROCESS ====="
 cat "$RUNNER_TEMP/vox-first-start.pid"

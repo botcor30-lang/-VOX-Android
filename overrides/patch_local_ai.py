@@ -28,12 +28,12 @@ s = once(s, '    fun catalog(): List<VoxModelInfo> = models\n',
           '        else -> model\n' +
           '    } }\n' +
           '    fun compatibilityReason(context: Context, id: String): String? {\n' +
-          '        val model = models.firstOrNull { it.id == id } ?: return "Модель не найдена"\n' +
+          '        val model = catalog().firstOrNull { it.id == id } ?: return "Модель не найдена"\n' +
           '        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager\n' +
           '        val memory = android.app.ActivityManager.MemoryInfo()\n' +
           '        activityManager?.getMemoryInfo(memory)\n' +
           '        val totalGb = memory.totalMem / (1024.0 * 1024.0 * 1024.0)\n' +
-          '        if (totalGb > 0 && totalGb < model.recommendedRamGb) return "Нужно не менее " + model.recommendedRamGb + " ГБ RAM; в телефоне около " + totalGb.toInt() + " ГБ"\n' +
+          '        if (totalGb > 0 && totalGb < model.recommendedRamGb) return "Для запуска нужно " + model.recommendedRamGb + " ГБ памяти. Доступно на устройстве около " + totalGb.toInt() + " ГБ."\n' +
           '        val free = android.os.StatFs(context.filesDir.absolutePath).availableBytes\n' +
           '        if (free < model.minimumBytes + 350_000_000L) return "Недостаточно свободного места для загрузки и запуска"\n' +
           '        return null\n' +
