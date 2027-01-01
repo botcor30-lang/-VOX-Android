@@ -24,7 +24,9 @@ def shell(*args):
 
 
 def capture(name):
-    time.sleep(.35)
+    # A WebView accessibility update can precede its composited frame on the
+    # software GPU. Wait here only in the screenshot test, never in the app.
+    time.sleep(1.35 if name.startswith(("01", "02", "04b", "06-")) else .35)
     image = adb("exec-out", "screencap", "-p")
     if not image.startswith(b"\x89PNG"):
         raise RuntimeError("adb did not return a PNG")
@@ -95,6 +97,16 @@ def launch():
     status = shell("am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
     with (OUT / "launch-times.txt").open("a", encoding="utf-8") as file:
         print(status, file=file)
+    # The WebView exists behind the startup sphere. Do not lose the first
+    # tap by sending it before this process publishes its ready event.
+    pid = shell("pidof", PACKAGE).split()[0]
+    for _ in range(40):
+        log = shell("logcat", "-d", "--pid=" + pid, "-v", "raw", "-s", "VOX-Boot:I")
+        if "ready" in log.splitlines():
+            break
+        time.sleep(.25)
+    else:
+        raise AssertionError("This launch did not finish initializing the panel")
     for _ in range(5):
         web = dump(refresh=True).find(".//node[@class='android.webkit.WebView']")
         if web is not None:
@@ -187,8 +199,8 @@ def more(index, screenshot=False):
     dock(4)
     if screenshot:
         capture("06-more")
-    # More replaces the input at the same height on all screens.
-    tap(width / 2 + (index - 1) * (panel - 28 * dp) / 3, base - 110 * dp)
+    # Three 70dp destinations in the compact, centered tray.
+    tap(width / 2 + (index - 1) * 70 * dp, base - 109 * dp)
     locate(["Цепи", "Создать", "Настройки"][index])
 
 

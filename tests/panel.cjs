@@ -254,6 +254,8 @@ async function run(browser, width, height, reducedMotion) {
   await page.waitForSelector('#more[aria-hidden="false"]');
   assert.ok(await input.isHidden(), 'More must occupy the composer slot');
   await checkControls(page, main + ', #more .base button', 8);
+  assert.deepEqual(await page.locator('#more').evaluate(el => [el.clientWidth, el.clientHeight]), [210,46]);
+  assert.equal(await page.locator('#more .items svg').first().evaluate(el => el.clientWidth), 17);
   assert.ok(await page.evaluate(() => {
     const feed = document.querySelector('.feed');
     return feed.scrollWidth <= feed.clientWidth &&
@@ -299,6 +301,25 @@ async function run(browser, width, height, reducedMotion) {
     await page.evaluate(() => { calls.length = 0; });
     await page.tap('#plus');
     await page.tap('#menu [data-k="smart"]');
+    // A provider can revoke access after the chooser returns. Never report
+    // unreadable text as an attachment, and leave the draft available for retry.
+    await input.fill('Сравни с прошлой версией');
+    await page.tap('#plus');
+    await page.evaluate(() => {
+      const read = FileReader.prototype.readAsText;
+      FileReader.prototype.readAsText = function () {
+        FileReader.prototype.readAsText = read;
+        queueMicrotask(() => this.dispatchEvent(new ProgressEvent('error')));
+      };
+    });
+    const retry = page.waitForEvent('filechooser');
+    await page.tap('#menu [data-k="file"]');
+    await (await retry).setFiles({ name:'test.txt', mimeType:'text/plain', buffer:Buffer.from('текст') });
+    await page.waitForFunction(() => calls.some(([key]) => key === 'file') ||
+      document.getElementById('toast').textContent.includes('прочитать файл'));
+    assert.deepEqual(await page.evaluate(() => calls), [['models']], 'read failure must not attach metadata');
+    assert.match(await page.locator('#toast').innerText(), /прочитать файл/);
+    assert.equal(await input.inputValue(), 'Сравни с прошлой версией');
     await page.tap('#plus');
     const chooser = page.waitForEvent('filechooser');
     await page.tap('#menu [data-k="file"]');
@@ -354,6 +375,7 @@ async function run(browser, width, height, reducedMotion) {
     await buttons.last().tap();
     assert.ok(await input.evaluate(field => document.activeElement !== field));
     await checkControls(page, main + ',#more .base button',9);
+    assert.equal(await page.locator('#more').evaluate(el => el.clientWidth), 280);
     await page.tap('#more [data-key="open"]');
     assert.deepEqual(await page.evaluate(() => calls.at(-1)),['apps']);
     await page.setViewportSize({width:390,height:900});

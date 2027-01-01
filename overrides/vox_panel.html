@@ -59,8 +59,13 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .feed p.me{margin-left:auto;background:var(--user-bubble,#285fc7);color:var(--user-ink,white)}
 .dock{
   position:absolute;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));
-  display:flex;flex-direction:column;gap:14px;z-index:5;pointer-events:none;
+  /* Keep the moving controls in one composited layer when Android resizes
+     the transparent WebView for the IME. The tray and input share a row. */
+  display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto 58px;
+  gap:14px;z-index:5;pointer-events:none;transform:translateZ(0);
 }
+#inputRow,#more{grid-area:1/1}
+#main{grid-area:2/1;justify-self:center;width:100%}
 .dock .composer,.dock .nav{pointer-events:auto}
 /* More uses the same slot as the composer. Never stack three bars. */
 .vox-native-screen #inputRow,.tray-open #inputRow{display:none}
@@ -144,13 +149,13 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 }
 .nav.moving .lens{opacity:1;transition-duration:.09s}
 #more{
-  width:100%;max-width:460px;align-self:center;height:48px;--nav-icon:18px;--nav-label:10px;
+  width:min(100%,var(--tray-width,210px));justify-self:center;align-self:center;height:46px;--nav-icon:17px;--nav-label:9px;
   opacity:0;visibility:hidden;pointer-events:none;transform:translateY(8px);
   transition:opacity .16s,visibility .16s,transform .2s var(--ease);
 }
 #more.open{opacity:1;visibility:visible;pointer-events:auto;transform:none}
-#more .items{height:48px}
-#more .lens{width:58px;height:58px;top:-5px}
+#more .items{height:46px}
+#more .lens{width:58px;height:58px;top:-6px}
 @media(max-width:360px){.nav{--nav-label:10px}}
 @media(max-width:319px){.dock{left:10px;right:10px}.nav{--nav-label:9px}}
 
@@ -469,7 +474,7 @@ const motionOff = () => reduceMotion.matches || document.body.classList.contains
 
 function makeNav(nav, onPick) {
   const small = nav.id === 'more', diameter = small ? 58 : 72;
-  const height = small ? 48 : 58, pad = 16;
+  const height = small ? 46 : 58, pad = 16;
   let list = [], count = 0;
   const uid = 'nb_' + nav.id;
   nav.innerHTML = `
@@ -624,6 +629,7 @@ function makeNav(nav, onPick) {
     if (keys.join(',') === list.join(',')) return;
     list = keys;
     count = list.length;
+    if (small) nav.style.setProperty('--tray-width', (count * 70) + 'px');
     base.replaceChildren();
     list.forEach((key, index) => {
       const title = navNames[key];
@@ -641,7 +647,6 @@ function makeNav(nav, onPick) {
       base.append(button);
       if (key === 'more') button.setAttribute('aria-controls', 'more');
     });
-    if (small) nav.style.width = count > 3 ? '280px' : '';
     reset();
   }
   const resizeIfNeeded = () => { if (width !== nav.clientWidth) reset(); };

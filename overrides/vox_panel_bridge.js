@@ -506,7 +506,6 @@
       const reader = new FileReader();
       reader.onload = () => send(String(reader.result || ''));
       reader.onerror = () => toast('Не удалось прочитать файл. Выберите его ещё раз.');
-      reader.onerror = () => send('');
       reader.readAsText(file);
     } else send('');
     event.target.value = '';
