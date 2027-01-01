@@ -33,9 +33,11 @@ button:disabled{opacity:.52;cursor:default}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .feed{
   --header:calc(68px + env(safe-area-inset-top));
-  position:relative;top:var(--header);height:calc(100% - var(--header));
+  /* Stop scrolling text above the controls, including the space between them. */
+  --dock-space:calc(150px + env(safe-area-inset-bottom));
+  position:relative;top:var(--header);height:calc(100% - var(--header) - var(--dock-space));
   overflow:auto;overscroll-behavior:contain;
-  padding:0 16px calc(164px + env(safe-area-inset-bottom));scroll-padding-bottom:164px;
+  padding:0 16px 14px;scroll-padding-bottom:14px;
 }
 .feed-inner{display:flex;flex-direction:column;min-height:100%}
 .feed-inner:empty{display:none}
@@ -67,7 +69,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
   display:flex;flex-direction:column;gap:14px;z-index:5;pointer-events:none;
 }
 .dock .composer,.dock .nav{pointer-events:auto}
-body.tray-open .feed{padding-bottom:calc(226px + env(safe-area-inset-bottom));scroll-padding-bottom:226px}
+body.tray-open .feed{--dock-space:calc(212px + env(safe-area-inset-bottom))}
 .vox-native-screen #inputRow{display:none}
 
 /* Keep separate actions quiet. Only the send button has a solid fill. */
@@ -328,7 +330,8 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
 
   .feed{
     --header:0px;
-    padding:36px 28px 180px;
+    --dock-space:154px;
+    padding:36px 28px 26px;
   }
   .feed-inner{
     max-width:740px;
@@ -361,7 +364,7 @@ button.chat-name{min-height:var(--tap);touch-action:pan-y}
 
   #toast{left:314px;right:14px;max-width:calc(100% - 360px)}
   .feed{min-width:0}
-  body.tray-open .feed{padding-bottom:228px}
+  body.tray-open .feed{--dock-space:214px;padding-bottom:14px}
 }
 
 @media (hover:hover) {

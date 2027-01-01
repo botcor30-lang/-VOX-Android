@@ -224,12 +224,21 @@ async function run(browser, width, height, reducedMotion) {
       return menu.bottom <= feed.top || menu.right <= feed.left + parseFloat(getComputedStyle(document.querySelector('.feed')).paddingLeft);
     }), true, 'scrolled messages must never overlap the menu button');
   }
+  assert.ok(await page.evaluate(() => {
+    const feed = document.querySelector('.feed');
+    const before = feed.scrollTop;
+    feed.scrollTop = feed.scrollHeight / 2;
+    const visible = feed.getBoundingClientRect().bottom <= document.querySelector('#composer').getBoundingClientRect().top;
+    feed.scrollTop = before;
+    return visible;
+  }), 'long messages must not show through the gaps between floating controls');
   await buttons.nth(4).tap();
   await page.waitForSelector('#more[aria-hidden="false"]');
   await checkControls(page, main + ', #more .base button, #plus, #text', 10);
   assert.ok(await page.evaluate(() => {
     const feed = document.querySelector('.feed');
     return feed.scrollWidth <= feed.clientWidth &&
+      feed.getBoundingClientRect().bottom <= document.getElementById('more').getBoundingClientRect().top &&
       document.querySelector('#feedInner p:last-child').getBoundingClientRect().bottom <=
       document.getElementById('more').getBoundingClientRect().top;
   }), 'last message should fit above the expanded tray');

@@ -116,6 +116,12 @@ def measure(stage):
                 print(stage, line, flush=True)
 
 
+def activity():
+    focused = [s for s in shell("dumpsys", "activity", "activities").splitlines() if "resumedactivity" in s.lower()]
+    print("Foreground", focused[:1], flush=True)
+    return any(PACKAGE + "/" in line for line in focused)
+
+
 def check_chats():
     # Local arithmetic keeps the foreground tests independent of AI or the network.
     left = (width - panel) / 2
@@ -126,13 +132,31 @@ def check_chats():
             tap(*menu)
             tap(left + drawer - 36 * dp, start + 34 * dp)
         tap(width / 2, base - 114 * dp)
+        # Gboard can take several seconds to initialize on its first appearance.
+        # Wait for the resized WebView before sending text or measuring the dock.
+        for _ in range(5):
+            web = dump(refresh=True).find(".//node[@class='android.webkit.WebView']")
+            if web is not None and bounds(web)[3] < base - dp * 80:
+                break
+            time.sleep(.35)
+        else:
+            raise AssertionError("Keyboard did not resize the chat viewport")
         shell("input", "text", phrase)
+        time.sleep(.7)
         if not index:
             capture("01b-chat-keyboard")
         shell("input", "keyevent", "KEYCODE_ENTER")
-        time.sleep(.85)
+        # Sending blurs the field. A second Back during the hide animation exits VOX.
+        for _ in range(6):
+            time.sleep(.6)
+            if not keyboard():
+                break
+        if not activity():
+            raise AssertionError("VOX lost foreground after sending a chat")
         if keyboard():
-            back()
+            raise AssertionError("Chat IME remained open after Send")
+        time.sleep(.5)
+        capture("01c-first-answer" if not index else "01d-second-answer")
     tap(*menu)
     capture("02-chats")
     # Select the older chat, then verify both saved titles again via native History after restart.
@@ -201,10 +225,8 @@ def check_preferences():
         if image == "14-personality":
             check_switch("Короткие ответы")
         if image == "19-history":
-            locate("21-7")
-            locate("36-5")
-            locate("= 14")
-            locate("= 31")
+            for value in ("21-7", "36-5", "= 14", "= 31"):
+                locate(value, scroll=True)
             print("Both submitted chat titles survived restart.", flush=True)
         if image == "21-settings":
             tap(*locate("Локальный профиль", scroll=True))
@@ -260,7 +282,15 @@ def run():
     shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     launch()
     capture("01-home")
-    check_chats()
+    failures = []
+    try:
+        check_chats()
+    except Exception as error:
+        print("Chat check failed", repr(error), flush=True)
+        capture("chat-failure")
+        failures.append(error)
+    # Keep other tab and settings checks independent of transient IME conditions.
+    launch()
     for index, title, filename in [(1, "Команды", "03-commands"),
                                    (2, "Планы", "04-plans"), (3, "Умно", "05-smart")]:
         dock(index)
@@ -318,6 +348,18 @@ def run():
         capture(image)
         back()
         locate("Цепи")
+    tap(*locate("Библиотека"))
+    tap(*locate("Добавить в профиль", scroll=True))
+    locate("Фокус на учёбе")
+    capture("07h-saved")
+    tap(*locate("Действия со сценарием"))
+    locate("Изменить")
+    capture("07i-context")
+    tap(*locate("Изменить"))
+    locate("Изменить цепочку")
+    capture("07j-edit")
+    back()
+    locate("Цепи")
     more(1)
     capture("08-create")
     more(2)
@@ -345,7 +387,14 @@ def run():
     capture("13-persisted")
     print("Navigation, Android Back and saved palette and accent after cold start passed.", flush=True)
     back()
-    check_preferences()
+    try:
+        check_preferences()
+    except Exception as error:
+        print("Preference check failed", repr(error), flush=True)
+        capture("preferences-failure")
+        failures.append(error)
+        launch()
+        more(2, home=True)
     shell("input", "swipe", width // 2, int(start + 125 * dp), width // 2, int(base - 150 * dp), 300)
     time.sleep(1)
     appearance()
@@ -359,6 +408,8 @@ def run():
         locate("10", scroll=True)
         capture("24-photo-persisted")
         print("Photo selection, dimming and blur settings survived restart.", flush=True)
+    if failures:
+        raise AssertionError("Failed Android checks", failures)
 
 
 if __name__ == "__main__":

@@ -33,7 +33,11 @@ adb shell am force-stop com.botcore.vox
 # Capture the first available frame in parallel. Never require the app to hold its intro for CI.
 (
   if timeout 20 adb logcat -m 1 -e sphere-first-frame -v raw -s VOX-Boot:I > /dev/null; then
+    # Android publishes the drawn buffer to SurfaceFlinger after onDraw.
+    sleep .35
     adb exec-out screencap -p > vox-screens/00-startup.png
+    sleep .35
+    adb exec-out screencap -p > vox-screens/00a-loading.png
   fi
 ) &
 capture_pid=$!
@@ -51,7 +55,11 @@ adb shell input tap 480 1187
 for i in $(seq 1 45); do pid="$(adb shell pidof com.botcore.vox | tr -d '\r')"; if [ -n "$pid" ]; then echo "$pid" > "$RUNNER_TEMP/vox-first-start.pid"; break; fi; sleep 2; done
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-first-start.pid"
 # Repeat taps while startup may still be settling.
-sleep 3
+for i in $(seq 1 30); do
+  if adb logcat -d -v raw -s VOX-Boot:I | grep -Fxq 'ready'; then break; fi
+  sleep .5
+done
+sleep .5
 echo "Checking first launch"
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-bottom-taps.pid"
 adb exec-out screencap -p > vox-screens/00b-after-launch.png
@@ -68,6 +76,7 @@ sleep 3
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-navigation-stress.pid"
 wait "$capture_pid" || true
 adb logcat -d -v threadtime -s VOX-Boot:I > vox-screens/boot.log
+grep -F 'ready' vox-screens/boot.log
 adb shell dumpsys gfxinfo com.botcore.vox > vox-screens/frames-startup.txt
 adb shell dumpsys meminfo com.botcore.vox > vox-screens/memory-startup.txt
 adb logcat -d -v time -t 6000 > "$RUNNER_TEMP/vox-first-start-logcat.txt"

@@ -162,7 +162,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ensureBundledRollbackBackup()
+        // The APK can be several MB. Never copy or parse it on the first frame.
+        Thread({ ensureBundledRollbackBackup() }, "VOX-Backup").start()
+        if (Build.VERSION.SDK_INT >= 31) splashScreen.setOnExitAnimationListener { splash -> splash.remove() }
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
         @Suppress("DEPRECATION")
@@ -834,6 +836,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         @JavascriptInterface fun submitQuickReply(value: String, answer: String) {
             runIfWebUiReady {
                 if (value.isBlank() || answer.isBlank()) return@runIfWebUiReady
+                hideKeyboard()
                 appendChatMessage("user", value)
                 appendChatMessage("assistant", answer)
                 addHistory(value, answer)
@@ -844,7 +847,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         @JavascriptInterface fun submitCommand(value: String) {
-            runIfWebUiReady { if (value.isNotBlank()) execute(value) }
+            runIfWebUiReady {
+                if (value.isBlank()) return@runIfWebUiReady
+                hideKeyboard()
+                execute(value)
+            }
         }
         @JavascriptInterface fun startVoice() {
             runIfWebUiReady { if (isListening) stopListening() else startListening() }
@@ -941,8 +948,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         promptHandler.postDelayed(task, (nextHour - System.currentTimeMillis()).coerceAtLeast(1000L))
     }
 
+    private var returningFromNotificationSettings = false
+
     override fun onResume() {
         super.onResume()
+        if (returningFromNotificationSettings) {
+            returningFromNotificationSettings = false
+            if (currentTab == "settings") showSettings()
+        }
         snowActivityResumed = true
         syncSnowShakeSensor()
         refreshHomePrompt()
@@ -980,19 +993,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, dp(12))
         }
-        // Compact hamburger control, matching the approved side-drawer reference.
-        top.addView(TextView(this).apply {
-            text = "☰"
-            textSize = 21f
-            gravity = Gravity.CENTER
-            setTextColor(white)
-            background = glassCircle(18, 44)
-            contentDescription = "Открыть чаты"
-            setOnClickListener { showChatDrawer() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
-            leftMargin = dp(12)
-            rightMargin = dp(8)
-        })
+        top.addView(controls.iconButton(Icon.MENU,"Открыть чаты") { showChatDrawer() },
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                leftMargin = dp(12)
+                rightMargin = dp(8)
+            })
         val topSpacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         }
@@ -1015,13 +1020,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 background = glass(14)
                 setPadding(dp(12), dp(10), dp(12), dp(10))
             }
-            generationProgressLabel = label("QWEN · $aiProgressPercent%", 10f, accent, true)
+            generationProgressLabel = label("QWEN · $aiProgressPercent%", 14f, accent, true)
             progressBlock.addView(generationProgressLabel)
             val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                 max = 100
                 progress = aiProgressPercent
-                progressTintList = android.content.res.ColorStateList.valueOf(accent)
-                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(48, 52, 54))
+                controls.meter(this)
             }
             generationProgressBar = bar
             progressBlock.addView(bar, LinearLayout.LayoutParams(-1, dp(5)).apply { topMargin = dp(8) })
@@ -4313,7 +4317,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (!allowed && !prefs.getBoolean("notifications_asked",false)) {
                         prefs.edit().putBoolean("notifications_asked",true).apply()
                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),731)
-                    } else startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+                    } else {
+                        returningFromNotificationSettings = true
+                        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,packageName))
+                    }
                 })
             }
             addView(settingAction("Установить обновление", "Выбрать APK на устройстве") { chooseLocalUpdate() }, fullLp())
@@ -5436,26 +5443,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val folder = java.io.File(filesDir, "rollback")
         val backup = java.io.File(folder, "vox_previous.apk")
         if (backup.exists() && backup.length() > 0L) return
+        var pending: java.io.File? = null
         try {
-            if (!folder.exists() && !folder.mkdirs()) return
+            if (!folder.isDirectory && !folder.mkdirs() && !folder.isDirectory) return
+            val staged = java.io.File.createTempFile("vox_seed_", ".apk", folder)
+            pending = staged
             assets.open("rollback/vox_previous.apk").use { input ->
-                backup.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        output.write(buffer, 0, count)
-                    }
-                }
+                staged.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
             }
-            val info = packageManager.getPackageArchiveInfo(backup.absolutePath, 0)
-            if (info != null) {
-                val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            val info = packageManager.getPackageArchiveInfo(staged.absolutePath, 0) ?: return
+            val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+            // Publish only the validated copy. A user-initiated backup always takes priority.
+            runOnUiThread {
+                if (backup.length() > 0L || !staged.renameTo(backup)) {
+                    staged.delete()
+                    return@runOnUiThread
+                }
                 prefs.edit().putLong("rollback_version_code", version)
                     .putString("rollback_version_name", info.versionName ?: "предыдущая").apply()
             }
+            pending = null
         } catch (_: Exception) {
-            try { backup.delete() } catch (_: Exception) {}
+            // Some variants have no bundled backup. Keep the existing copy intact.
+        } finally {
+            pending?.delete()
         }
     }
 
