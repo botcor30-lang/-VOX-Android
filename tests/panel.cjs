@@ -288,6 +288,21 @@ async function run(browser, width, height, reducedMotion) {
     assert.deepEqual(await page.evaluate(() => calls.at(-1)),['apps']);
     await page.setViewportSize({width:390,height:900});
     await checkControls(page, main + ',#text,#clear,#plus',8);
+    await page.evaluate(() => {
+      panelStyle = { order:['gear','chat','cmd','smart','chain','plan','add'] };
+      voxApplyStyle();
+    });
+    assert.equal(await buttons.first().getAttribute('data-key'),'gear');
+    await buttons.first().tap();
+    assert.deepEqual(await page.evaluate(() => calls.at(-1)),['options']);
+    await page.evaluate(() => {
+      panelStyle = { hidden:['gear','chat','cmd','plan','smart','chain','add'] };
+      voxApplyStyle();
+    });
+    await buttons.last().tap();
+    assert.equal(await page.locator('#more .base button').count(),1);
+    await page.tap('#more .base [data-key="gear"]');
+    assert.deepEqual(await page.evaluate(() => calls.at(-1)),['options']);
   }
   if (reducedMotion === 'reduce') assert.equal(await page.locator('.nav.moving').count(), 0);
   await page.waitForFunction(() => !document.querySelector('.nav.moving'));

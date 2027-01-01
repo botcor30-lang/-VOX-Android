@@ -8,6 +8,7 @@ on:
       - 'VOX_Android_MVP.zip'
       - 'overrides/**'
       - 'tests/android-*'
+      - 'tests/search-android/**'
       - '.github/workflows/android.yml'
 
 permissions:
@@ -504,7 +505,7 @@ jobs:
           profile: pixel_2
           disable-animations: false
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader_indirect -no-audio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -feature -Vulkan
           script: bash tests/android-smoke.sh
       - name: Save Android screen captures
         if: always()

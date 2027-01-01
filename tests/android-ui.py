@@ -116,7 +116,68 @@ def appearance():
     locate("Фон и обои")
 
 
+def check_preferences():
+    # Work down the list in display order. Back should restore each scroll position.
+    for row, title, image in [
+        ("Личность VOX", "Характер VOX", "14-personality"),
+        ("Голос и озвучка", "Голос и озвучка", "15-voice"),
+        ("Библиотека ИИ", "Локальные модели", "16-models"),
+        ("Настройки интерфейса", "Настройки интерфейса", "17-interface"),
+        ("Кнопки на экране", "Настройка кнопок", "18-buttons"),
+        ("История", "Сохранённые чаты", "19-history"),
+        ("Поиск по истории", "Поиск по истории", "20-search-history"),
+        ("Настройки VOX", "Управление интерфейсом", "21-settings"),
+    ]:
+        tap(*locate(row, scroll=True))
+        locate(title)
+        capture(image)
+        if image == "21-settings":
+            locate("Обслуживание", scroll=True)
+            capture("22-maintenance")
+        back()
+
+
+def check_photo():
+    # A local fixture from this same clean emulator. Never import external photos.
+    wallpaper = "/sdcard/Download/vox-background.png"
+    adb("push", OUT / "01-home.png", wallpaper)
+    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
+          "-d", "file://" + wallpaper)
+    time.sleep(2)
+    tap(*locate("Выбрать обои"))
+    for _ in range(3):
+        candidate = next((node for node in dump().iter("node")
+                          if "vox-background" in (node.get("text", "") + node.get("content-desc", ""))), None)
+        if candidate is not None:
+            left, top, right, bottom = bounds(candidate)
+            tap((left + right) / 2, (top + bottom) / 2)
+            locate("Сменить фото")
+            break
+        time.sleep(1)
+    else:
+        back()
+        print("System picker did not list the local fixture. No photo test.", flush=True)
+        return False
+    for title in ["Затемнение", "Размытие"]:
+        for _ in range(3):
+            slider = next((node for node in native(dump()) if node.get("content-desc") == title
+                           and node.get("class") == "android.widget.SeekBar"), None)
+            if slider is not None and bounds(slider)[3] - bounds(slider)[1] > 28 * dp:
+                left, top, right, bottom = bounds(slider)
+                tap((left + right) / 2, (top + bottom) / 2)
+                break
+            shell("input", "swipe", width // 2, int(base - 160 * dp),
+                  width // 2, int(base - 305 * dp), 620)
+        else:
+            raise AssertionError(f"Cannot adjust {title}")
+    locate("40%")
+    locate("10")
+    capture("23-photo-blur")
+    return True
+
+
 def run():
+    shell("settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     launch()
     capture("01-home")
     menu = ((width - panel) / 2 + 34 * dp, start + 32 * dp)
@@ -135,8 +196,16 @@ def run():
                 tap((x + right) / 2, (y + bottom) / 2)
                 if re.search(r"(?:mInputShown|mIsInputViewShown)=true", shell("dumpsys", "input_method")):
                     capture("04b-keyboard")
+                    shell("input", "text", "VOX")
                     back()
                     locate(title)
+                    tap(*locate("+"))
+                    locate("Выполнено 0 из 1")
+                    tap(*locate("VOX"))
+                    locate("Выполнено 1 из 1")
+                    capture("04c-done")
+                    tap(*locate("VOX"))
+                    locate("Выполнено 0 из 1")
                 else:
                     print("IME not reported as shown, skipping keyboard check.", flush=True)
     more(0, screenshot=True)
@@ -150,7 +219,8 @@ def run():
     tap(*locate("Палитра · 102"))
     locate("Onyx Black")
     capture("11-palette")
-    back()
+    tap(*locate("Midnight Blue"))
+    locate("Midnight Blue")
     tap(*locate("Цвет акцента", scroll=True))
     mint = locate("Мятный")
     capture("12-accent")
@@ -161,9 +231,24 @@ def run():
     launch()
     more(2, home=True)
     appearance()
+    locate("Midnight Blue")
     locate("Мятный", scroll=True)
     capture("13-persisted")
-    print("Navigation, Android Back and saved accent after cold start passed.", flush=True)
+    print("Navigation, Android Back and saved palette and accent after cold start passed.", flush=True)
+    back()
+    check_preferences()
+    shell("input", "swipe", width // 2, int(start + 125 * dp), width // 2, int(base - 150 * dp), 300)
+    time.sleep(1)
+    appearance()
+    if check_photo():
+        launch()
+        more(2, home=True)
+        appearance()
+        locate("Сменить фото")
+        locate("40%", scroll=True)
+        locate("10", scroll=True)
+        capture("24-photo-persisted")
+        print("Photo selection, dimming and blur settings survived restart.", flush=True)
 
 
 if __name__ == "__main__":

@@ -719,12 +719,13 @@ function showMore(open) {
 }
 
 function configureNav(order, hidden) {
-  const defaults = ['chat','cmd','plan','smart','chain','add'];
+  const defaults = ['chat','cmd','plan','smart','chain','add','gear'];
   const keys = [...new Set([...order, ...defaults])].filter(key =>
-    (defaults.includes(key) || key === 'open') && !hidden.includes(key));
-  const split = Math.min(4, keys.length);
+    key === 'gear' || ((defaults.includes(key) || key === 'open') && !hidden.includes(key)));
+  // Keep one destination in the tray even when most shortcuts are hidden.
+  const split = Math.min(4, keys.length - 1);
   mainCtrl.configure([...keys.slice(0, split), 'more']);
-  moreCtrl.configure([...keys.slice(split), 'gear']);
+  moreCtrl.configure(keys.slice(split));
   showMore($('more').classList.contains('open'));
 }
 configureNav([], []);

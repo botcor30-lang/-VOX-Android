@@ -4,6 +4,21 @@ test -s VOX.apk
 adb start-server
 adb wait-for-device
 adb logcat -c
+mkdir -p vox-screens
+adb logcat -v time AndroidRuntime:E ActivityManager:W chromium:E '*:S' > "$RUNNER_TEMP/vox-runtime.log" &
+logger=$!
+diagnose() {
+  result=$?
+  if [ "$result" -ne 0 ]; then
+    echo "VOX Android check stopped at line $1 (status $result)"
+    tail -n 120 "$RUNNER_TEMP/vox-runtime.log" || true
+    timeout 10 adb logcat -d -b crash -t 90 || true
+    timeout 10 adb shell dumpsys activity exit-info com.botcore.vox | head -n 60 || true
+    timeout 10 adb exec-out screencap -p > vox-screens/stopped.png || true
+  fi
+  kill "$logger" 2>/dev/null || true
+}
+trap 'diagnose $LINENO' EXIT
 adb install -r VOX.apk
 # Grant the optional Android 13+ notification permission in CI so the
 # system permission sheet cannot cover the app during automated checks.
@@ -24,9 +39,11 @@ for i in $(seq 1 45); do pid="$(adb shell pidof com.botcore.vox | tr -d '\r')"; 
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-first-start.pid"
 # Repeat taps while startup may still be settling.
 sleep 8
+echo "Checking first launch"
 adb shell pidof com.botcore.vox > "$RUNNER_TEMP/vox-after-bottom-taps.pid"
 # Exercise all five dock positions repeatedly after readiness as well.
 for round in 1 2 3 4 5 6; do
+  echo "Dock tap round $round"
   adb shell input tap 160 1700
   adb shell input tap 360 1700
   adb shell input tap 540 1700
@@ -59,4 +76,7 @@ echo "===== SECOND START DIAGNOSTICS ====="
 grep -Ei -C 4 "FATAL EXCEPTION|Fatal signal|AndroidRuntime|am_crash|am_anr|ANR in com.botcore.vox|Input dispatching timed out|Process: com.botcore.vox|UnsatisfiedLinkError|E chromium|E WebView|com.botcore.vox" "$RUNNER_TEMP/vox-second-start-logcat.txt" | tail -n 300 || true
 if grep -Eq "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|ANR in com.botcore.vox|Input dispatching timed out.*com.botcore.vox" "$RUNNER_TEMP/vox-second-start-logcat.txt"; then exit 1; fi
 echo "VOX cold start, bottom-panel taps and second launch passed on Android API 35 emulator."
-python3 tests/android-ui.py
+result=0
+python3 tests/android-ui.py || result=1
+python3 tests/search-android/run.py || result=1
+exit "$result"
