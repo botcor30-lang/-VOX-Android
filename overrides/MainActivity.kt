@@ -2230,9 +2230,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             addView(settingAction("Включить") { enableFloating() })
             addView(settingAction("Выключить") { disableFloating() })
         }
-        body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
-            setPadding(0, dp(16), 0, dp(8))
-        })
+        settingSection("Telegram", "VOX подготовит текст. Отправку вы подтверждаете в Telegram.") {
+            addView(preferenceSwitch("Готовить сообщения без диалога VOX", prefs.getBoolean("auto_prepare_message", true)) {
+                prefs.edit().putBoolean("auto_prepare_message", it).apply()
+            }, fullLp())
+        }
+        body.addView(sectionLabel("История"))
         body.addView(settingAction("Журнал команд", "Посмотреть историю и управлять записями") {
             openOptionsChild { showHistory() }
         }, fullLp())

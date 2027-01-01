@@ -118,27 +118,6 @@ jobs:
                   raise SystemExit("Required source patch " + label + " expected exactly one match, got " + str(count))
                   return
 
-          once('''        body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
-                      setPadding(0, dp(16), 0, dp(8))
-                  })''', '''        val autoPrepare = Switch(this).apply {
-                      text = "Готовить сообщения без диалога VOX"
-                      textSize = 13f
-                      setTextColor(white)
-                      isChecked = prefs.getBoolean("auto_prepare_message", true)
-                      setOnCheckedChangeListener { _, checked ->
-                          prefs.edit().putBoolean("auto_prepare_message", checked).apply()
-                      }
-                  }
-                  body.addView(card().apply {
-                      addView(autoPrepare)
-                      addView(label("При включении VOX сразу передаст текст в Telegram. Последнее нажатие «Отправить» всё равно остаётся за тобой.", 11f, muted).apply {
-                          setPadding(0, dp(5), 0, 0)
-                      })
-                  }, fullLp(top = 12, bottom = 8))
-                  body.addView(label("ИСТОРИЯ", 10f, muted, true).apply {
-                      setPadding(0, dp(16), 0, dp(8))
-                  })''', "auto-message-setting")
-
           once('''        AlertDialog.Builder(this)
                       .setTitle("Подтверди сообщение")''', '''        if (prefs.getBoolean("auto_prepare_message", true)) {
                       launchTelegramShare(message, recipient, toFavorites, raw)
@@ -505,7 +484,7 @@ jobs:
           profile: pixel_2
           disable-animations: false
           emulator-boot-timeout: 1200
-          emulator-options: -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -feature -Vulkan
+          emulator-options: -no-window -gpu lavapipe -no-audio -no-boot-anim -no-snapshot
           script: bash tests/android-smoke.sh
       - name: Save Android screen captures
         if: always()
