@@ -147,15 +147,17 @@ def check_chats():
             capture("01b-chat-keyboard")
         shell("input", "keyevent", "KEYCODE_ENTER")
         # Sending blurs the field. A second Back during the hide animation exits VOX.
-        for _ in range(6):
-            time.sleep(.6)
-            if not keyboard():
+        # InputMethodService can retain mInputViewShown after the IME is gone.
+        # Measure the actual available height against this launch's full viewport.
+        for _ in range(5):
+            time.sleep(.35)
+            web = dump(refresh=True).find(".//node[@class='android.webkit.WebView']")
+            if web is not None and abs(bounds(web)[3] - base) < 4 * dp:
                 break
+        else:
+            raise AssertionError("Chat viewport did not recover after Send")
         if not activity():
             raise AssertionError("VOX lost foreground after sending a chat")
-        if keyboard():
-            raise AssertionError("Chat IME remained open after Send")
-        time.sleep(.5)
         capture("01c-first-answer" if not index else "01d-second-answer")
     tap(*menu)
     capture("02-chats")

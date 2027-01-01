@@ -53,7 +53,12 @@ internal class VoxControls(private val context: Context, private val tint: Int) 
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setDimAmount(.46f)
-            if (Build.VERSION.SDK_INT >= 31) setBackgroundBlurRadius(dp(if (bottom) 16 else 10))
+            // PhoneWindow applies blur directly to its decor, created by setContentView.
+            // Keep the readable tinted sheet when cross-window blur is unavailable.
+            if (Build.VERSION.SDK_INT >= 31 && peekDecorView() != null &&
+                windowManager.isCrossWindowBlurEnabled) {
+                setBackgroundBlurRadius(dp(if (bottom) 16 else 10))
+            }
             if (bottom) setGravity(Gravity.BOTTOM)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
@@ -223,7 +228,6 @@ internal class VoxControls(private val context: Context, private val tint: Int) 
         val dialog = Dialog(context, android.R.style.Theme_Material_Dialog_NoActionBar)
         dialog.setTitle(title)
         if (overlay) dialog.window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
-        prepare(dialog.window)
         fun text(value: String, size: Float, primary: Boolean) = TextView(context).apply {
             text = value
             textSize = size
@@ -273,6 +277,7 @@ internal class VoxControls(private val context: Context, private val tint: Int) 
             LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(4) })
         root.addView(ScrollView(context).apply { addView(content); isVerticalScrollBarEnabled = false })
         dialog.setContentView(root)
+        prepare(dialog.window)
         dialog.show()
         dialog.window?.setLayout(minOf(context.resources.displayMetrics.widthPixels - dp(32), dp(424)), -2)
         return dialog
